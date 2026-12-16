@@ -144,7 +144,8 @@ function ReportsPage() {
   const topPaymentMethod = useMemo(() => {
     if (!report) return null;
     const sorted = [...report.paymentBreakdown].sort((a, b) => b.amount - a.amount);
-    return sorted[0]?.amount > 0 ? sorted[0] : null;
+    const top = sorted[0];
+    return top && top.amount > 0 ? top : null;
   }, [report]);
 
   const handleRefresh = async () => {

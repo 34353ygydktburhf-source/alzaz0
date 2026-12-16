@@ -1,0 +1,328 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const MAX_BACKUPS_TO_KEEP: usize = 50;
+const BACKUP_FOLDER_NAME: &str = "النسخة الاحتياطية";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BackupEntry {
+    #[serde(rename = "fileName")]
+    pub file_name: String,
+    #[serde(rename = "filePath")]
+    pub file_path: String,
+    pub reason: String,
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    #[serde(rename = "sizeBytes")]
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SaveResult {
+    pub ok: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BackupSaveResult {
+    pub ok: bool,
+    #[serde(rename = "filePath", skip_serializing_if = "Option::is_none")]
+    pub file_path: Option<String>,
+    #[serde(rename = "backupDir", skip_serializing_if = "Option::is_none")]
+    pub backup_dir: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct DesktopConfig {
+    #[serde(rename = "backupDir")]
+    backup_dir: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct BackupPayload {
+    app: String,
+    version: u32,
+    reason: String,
+    #[serde(rename = "createdAt")]
+    created_at: String,
+    snapshot: HashMap<String, String>,
+}
+
+pub struct DesktopStorageManager {
+    data_dir: PathBuf,
+    store_file: PathBuf,
+    config_file: PathBuf,
+    io_lock: Mutex<()>,
+}
+
+impl DesktopStorageManager {
+    pub fn new(app_data_dir: PathBuf) -> Self {
+        let data_dir = app_data_dir.join("data");
+        let store_file = data_dir.join("store-data.json");
+        let config_file = data_dir.join("desktop-config.json");
+        let _ = fs::create_dir_all(&data_dir);
+        Self {
+            data_dir,
+            store_file,
+            config_file,
+            io_lock: Mutex::new(()),
+        }
+    }
+
+    /// Windows-safe atomic JSON write: writes to a temporary file, flushes to disk,
+    /// then replaces the destination with short retries in case antivirus briefly holds a lock.
+    fn atomic_write_json<T: Serialize>(&self, file_path: &Path, payload: &T) -> std::io::Result<()> {
+        if let Some(parent) = file_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let tmp_name = format!(
+            "{}.{}.tmp",
+            file_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("data.json"),
+            nanos
+        );
+        let tmp_path = file_path.with_file_name(tmp_name);
+
+        let serialized = serde_json::to_vec_pretty(payload)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+
+        {
+            let mut file = File::create(&tmp_path)?;
+            file.write_all(&serialized)?;
+            let _ = file.sync_all();
+        }
+
+        let mut last_err = None;
+        for attempt in 0..5 {
+            match fs::rename(&tmp_path, file_path) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    // On Windows, rename fails if target exists and is briefly locked or non-replaceable.
+                    if file_path.exists() {
+                        let _ = fs::remove_file(file_path);
+                        if fs::rename(&tmp_path, file_path).is_ok() {
+                            return Ok(());
+                        }
+                    }
+                    last_err = Some(err);
+                    thread::sleep(Duration::from_millis(40 * (attempt + 1)));
+                }
+            }
+        }
+
+        let _ = fs::remove_file(&tmp_path);
+        Err(last_err.unwrap_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::Other, "Atomic rename failed")
+        }))
+    }
+
+    pub fn get_backup_dir(&self) -> String {
+        if let Ok(content) = fs::read_to_string(&self.config_file) {
+            if let Ok(cfg) = serde_json::from_str::<DesktopConfig>(&content) {
+                if let Some(dir) = cfg.backup_dir {
+                    let path = PathBuf::from(&dir);
+                    if fs::create_dir_all(&path).is_ok() {
+                        return dir;
+                    }
+                }
+            }
+        }
+
+        let default_dir = self
+            .data_dir
+            .parent()
+            .unwrap_or(&self.data_dir)
+            .join(BACKUP_FOLDER_NAME);
+        let _ = fs::create_dir_all(&default_dir);
+        default_dir.to_string_lossy().to_string()
+    }
+
+    pub fn set_backup_dir(&self, dir_path: String) -> Result<String, String> {
+        let _guard = self.io_lock.lock().map_err(|_| "IO lock poisoned".to_string())?;
+        let base = PathBuf::from(&dir_path);
+        let resolved = if base
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|s| s == BACKUP_FOLDER_NAME)
+            .unwrap_or(false)
+        {
+            base
+        } else {
+            base.join(BACKUP_FOLDER_NAME)
+        };
+
+        fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
+        let resolved_str = resolved.to_string_lossy().to_string();
+        let cfg = DesktopConfig {
+            backup_dir: Some(resolved_str.clone()),
+        };
+        self.atomic_write_json(&self.config_file, &cfg)
+            .map_err(|e| e.to_string())?;
+        Ok(resolved_str)
+    }
+
+    pub fn load_store_data(&self) -> Option<HashMap<String, String>> {
+        let _guard = self.io_lock.lock().ok()?;
+        if !self.store_file.exists() {
+            return None;
+        }
+        let content = fs::read_to_string(&self.store_file).ok()?;
+        serde_json::from_str::<HashMap<String, String>>(&content).ok()
+    }
+
+    pub fn save_store_data(&self, snapshot: HashMap<String, String>) -> SaveResult {
+        let _guard = match self.io_lock.lock() {
+            Ok(g) => g,
+            Err(_) => return SaveResult { ok: false },
+        };
+        match self.atomic_write_json(&self.store_file, &snapshot) {
+            Ok(()) => SaveResult { ok: true },
+            Err(_) => SaveResult { ok: false },
+        }
+    }
+
+    pub fn save_backup(&self, snapshot: HashMap<String, String>, reason: String) -> BackupSaveResult {
+        let _guard = match self.io_lock.lock() {
+            Ok(g) => g,
+            Err(_) => {
+                return BackupSaveResult {
+                    ok: false,
+                    file_path: None,
+                    backup_dir: None,
+                }
+            }
+        };
+
+        let backup_dir_str = self.get_backup_dir();
+        let backup_dir = PathBuf::from(&backup_dir_str);
+        let now: DateTime<Utc> = Utc::now();
+        let stamp = now.to_rfc3339().replace([':', '.'], "-");
+        let safe_reason = match reason.as_str() {
+            "shift_close" => "shift_close",
+            "periodic" => "periodic",
+            _ => "manual",
+        };
+        let file_name = format!("liv-backup-{}-{}.json", stamp, safe_reason);
+        let file_path = backup_dir.join(file_name);
+
+        let payload = BackupPayload {
+            app: "LIV Cashier".to_string(),
+            version: 1,
+            reason: safe_reason.to_string(),
+            created_at: now.to_rfc3339(),
+            snapshot,
+        };
+
+        match self.atomic_write_json(&file_path, &payload) {
+            Ok(()) => {
+                self.prune_old_backups(&backup_dir);
+                BackupSaveResult {
+                    ok: true,
+                    file_path: Some(file_path.to_string_lossy().to_string()),
+                    backup_dir: Some(backup_dir_str),
+                }
+            }
+            Err(_) => BackupSaveResult {
+                ok: false,
+                file_path: None,
+                backup_dir: None,
+            },
+        }
+    }
+
+    fn prune_old_backups(&self, backup_dir: &Path) {
+        let entries = match fs::read_dir(backup_dir) {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+
+        let mut files: Vec<(PathBuf, SystemTime)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let name = path.file_name()?.to_str()?;
+                if !(name.starts_with("liv-backup-") && name.ends_with(".json")) {
+                    return None;
+                }
+                let modified = entry.metadata().ok()?.modified().ok()?;
+                Some((path, modified))
+            })
+            .collect();
+
+        files.sort_by(|a, b| b.1.cmp(&a.1));
+
+        for (extra_path, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
+            let _ = fs::remove_file(extra_path);
+        }
+    }
+
+    pub fn list_backups(&self) -> Vec<BackupEntry> {
+        let _guard = match self.io_lock.lock() {
+            Ok(g) => g,
+            Err(_) => return vec![],
+        };
+
+        let backup_dir = PathBuf::from(self.get_backup_dir());
+        let entries = match fs::read_dir(&backup_dir) {
+            Ok(e) => e,
+            Err(_) => return vec![],
+        };
+
+        let mut list: Vec<BackupEntry> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let file_name = path.file_name()?.to_str()?.to_string();
+                if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
+                    return None;
+                }
+                let metadata = entry.metadata().ok()?;
+                let modified = metadata.modified().ok().unwrap_or(SystemTime::UNIX_EPOCH);
+                let created_at: DateTime<Utc> = modified.into();
+                let reason = if file_name.contains("shift_close") {
+                    "shift_close"
+                } else if file_name.contains("periodic") {
+                    "periodic"
+                } else {
+                    "manual"
+                }
+                .to_string();
+
+                Some(BackupEntry {
+                    file_name,
+                    file_path: path.to_string_lossy().to_string(),
+                    reason,
+                    created_at: created_at.to_rfc3339(),
+                    size_bytes: metadata.len(),
+                })
+            })
+            .collect();
+
+        list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        list
+    }
+
+    pub fn restore_backup(&self, file_path: String) -> Option<HashMap<String, String>> {
+        let snapshot = {
+            let _guard = self.io_lock.lock().ok()?;
+            let content = fs::read_to_string(&file_path).ok()?;
+            let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
+            parsed.snapshot
+        };
+        self.save_store_data(snapshot.clone());
+        Some(snapshot)
+    }
+}

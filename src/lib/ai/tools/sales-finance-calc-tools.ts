@@ -44,7 +44,7 @@ export const getMonthlySalesTool = defineAiTool({
         range,
         netSales: report.netSales,
         grossSales: report.grossSales,
-        returnsTotal: report.returnsTotal,
+        refunds: report.refunds,
         invoiceCount: report.invoiceCount,
       },
     };
@@ -71,7 +71,7 @@ export const getSalesSummaryTool = defineAiTool({
         period,
         range,
         grossSales: report.grossSales,
-        returnsTotal: report.returnsTotal,
+        refunds: report.refunds,
         netSales: report.netSales,
         invoiceCount: report.invoiceCount,
         paymentBreakdown: report.paymentBreakdown,
@@ -221,7 +221,7 @@ export const getProfitSummaryTool = defineAiTool({
         period,
         range,
         netSales: report.netSales,
-        totalCost: report.totalCost,
+        estimatedCost: report.estimatedCost,
         netProfit: report.netProfit,
         profitMarginPercent:
           report.netSales > 0 ? round2((report.netProfit / report.netSales) * 100) : 0,
@@ -469,8 +469,8 @@ export const prepareReturnTool = defineAiTool({
     return {
       ok: true,
       data: {
-        invoiceNo: details.invoice_no,
-        saleId: details.id,
+        invoiceNo: details.sale.invoice_no,
+        saleId: details.sale.id,
         itemsCount: details.items.length,
         route: "/returns",
       },

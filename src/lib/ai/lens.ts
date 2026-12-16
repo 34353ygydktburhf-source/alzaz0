@@ -108,12 +108,12 @@ export function resolveLensTarget(
       title: c?.name ?? target.label ?? `عميل #${target.id}`,
       ...(c
         ? {
-            subtitle: `المشتريات: ${formatMoney(c.total_spent)} (${c.purchases_count} فاتورة) · الآجل: ${formatMoney(c.balance)}`,
+            subtitle: `المشتريات: ${formatMoney(c.purchases_total)} (${c.purchases_count} فاتورة) · الآجل: ${formatMoney(c.balance)}`,
           }
         : {}),
       authorized: true,
       metadata: c
-        ? { purchasesCount: c.purchases_count, totalSpent: c.total_spent, balance: c.balance }
+        ? { purchasesCount: c.purchases_count, totalSpent: c.purchases_total, balance: c.balance }
         : {},
     };
   }
@@ -127,11 +127,11 @@ export function resolveLensTarget(
       title: s?.name ?? target.label ?? `مورد #${target.id}`,
       ...(authorized && s
         ? {
-            subtitle: `المشتريات: ${formatMoney(s.total_purchases)} · المستحق: ${formatMoney(s.balance)}`,
+            subtitle: `المشتريات: ${formatMoney(s.purchases_total)} · المستحق: ${formatMoney(s.balance)}`,
           }
         : {}),
       authorized,
-      metadata: authorized && s ? { totalPurchases: s.total_purchases, balance: s.balance } : {},
+      metadata: authorized && s ? { totalPurchases: s.purchases_total, balance: s.balance } : {},
     };
   }
 

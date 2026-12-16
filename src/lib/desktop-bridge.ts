@@ -25,17 +25,66 @@ export interface LivDesktopApi {
   openExternal?: (appUrl: string, webUrl: string) => Promise<{ ok: boolean }>;
 }
 
+type TauriInvoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
 declare global {
   interface Window {
     livDesktop?: LivDesktopApi;
+    __TAURI_INTERNALS__?: {
+      invoke: TauriInvoke;
+    };
   }
 }
 
-export function isDesktopApp(): boolean {
-  return typeof window !== "undefined" && Boolean(window.livDesktop);
+function getTauriInvoke(): TauriInvoke | null {
+  if (typeof window === "undefined") return null;
+  if (window.__TAURI_INTERNALS__ && typeof window.__TAURI_INTERNALS__.invoke === "function") {
+    return window.__TAURI_INTERNALS__.invoke.bind(window.__TAURI_INTERNALS__);
+  }
+  return null;
 }
 
-/** Resolves public asset path safely for both Web routes and Electron file:// protocol. */
+/** Installs the window.livDesktop bridge backed by Tauri v2 Rust commands when running inside Tauri. */
+export function initTauriDesktopBridge(): void {
+  if (typeof window === "undefined" || window.livDesktop) return;
+  const invoke = getTauriInvoke();
+  if (!invoke) return;
+
+  window.livDesktop = {
+    platform: "win32",
+    loadStoreData: () => invoke<Record<string, string> | null>("load_store_data"),
+    saveStoreData: (snapshot) => invoke<{ ok: boolean }>("save_store_data", { snapshot }),
+    // Intentional non-blocking write to avoid freezing the Windows UI thread during unload.
+    saveStoreDataSync: (snapshot) => {
+      void invoke<{ ok: boolean }>("save_store_data", { snapshot });
+      return { ok: true };
+    },
+    saveBackup: (snapshot, reason) =>
+      invoke<{ ok: boolean; filePath?: string; backupDir?: string }>("save_backup", {
+        snapshot,
+        reason,
+      }),
+    getBackupDir: () => invoke<string>("get_backup_dir"),
+    chooseBackupDir: () => invoke<string | null>("choose_backup_dir"),
+    listBackups: () => invoke<DesktopBackupInfo[]>("list_backups"),
+    restoreBackup: (filePath) => invoke<Record<string, string> | null>("restore_backup", { filePath }),
+    setPendingExitState: (pendingCount) => {
+      void invoke<void>("set_pending_exit_state", { pendingCount });
+    },
+    openExternal: (appUrl, webUrl) =>
+      invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
+  };
+}
+
+export function isDesktopApp(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!window.livDesktop && getTauriInvoke()) {
+    initTauriDesktopBridge();
+  }
+  return Boolean(window.livDesktop);
+}
+
+/** Resolves public asset path safely for both Web routes and Tauri desktop protocol. */
 export function assetUrl(fileName: string): string {
   const clean = fileName.replace(/^\/+/, "");
   return isDesktopApp() ? `./${clean}` : `/${clean}`;
@@ -102,7 +151,7 @@ export async function syncSnapshotToDesktopDisk(): Promise<boolean> {
   }
 }
 
-/** Persists all local data synchronously during window unload. */
+/** Persists all local data asynchronously to prevent UI freezes during window unload. */
 export function syncSnapshotToDesktopDiskSync(): boolean {
   if (!isDesktopApp() || !window.livDesktop) return false;
   try {
@@ -133,7 +182,7 @@ export async function triggerDesktopBackup(
   return { ok: false };
 }
 
-/** Notifies Electron's window close guard about pending held invoices. */
+/** Notifies the Rust window close guard about pending held invoices. */
 export function notifyDesktopPendingExit(pendingCount: number) {
   if (isDesktopApp() && window.livDesktop) {
     window.livDesktop.setPendingExitState(pendingCount);

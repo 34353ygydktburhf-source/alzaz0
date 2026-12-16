@@ -108,13 +108,13 @@ export const getInvoiceSummaryTool = defineAiTool({
     return {
       ok: true,
       data: {
-        invoiceNo: details.invoice_no,
-        createdAt: details.created_at,
-        subtotal: details.subtotal,
-        discount: details.discount,
-        total: details.total,
-        paid: details.paid,
-        paymentMethod: details.payment_method,
+        invoiceNo: details.sale.invoice_no,
+        createdAt: details.sale.created_at,
+        subtotal: details.sale.subtotal,
+        discount: details.sale.discount,
+        total: details.sale.total,
+        paid: details.sale.paid_amount,
+        paymentMethod: details.sale.payment_method,
         itemCount: details.items.length,
         returnsCount: details.returns.length,
       },
@@ -139,8 +139,8 @@ export const getInvoiceHistoryTool = defineAiTool({
     return {
       ok: true,
       data: {
-        invoiceNo: details.invoice_no,
-        createdAt: details.created_at,
+        invoiceNo: details.sale.invoice_no,
+        createdAt: details.sale.created_at,
         returns: details.returns,
       },
     };
@@ -233,7 +233,7 @@ export const getCustomerInvoicesTool = defineAiTool({
       input.customerId ?? ctx.appContext.activeSlice?.selectedCustomerId ?? undefined;
     if (!customerId) return { ok: false, error: "يرجى تحديد العميل." };
     const activity = await ctx.queryClient.ensureQueryData(customerActivityQuery(customerId));
-    const invoices = activity.filter((a) => a.type === "sale");
+    const invoices = activity.filter((a) => a.kind === "sale");
     return { ok: true, data: { customerId, invoices } };
   },
 });

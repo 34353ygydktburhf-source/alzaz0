@@ -1,0 +1,191 @@
+mod storage;
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
+use tauri::{Manager, State, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+struct AppState {
+    storage: Arc<DesktopStorageManager>,
+    pending_exit_count: Arc<AtomicUsize>,
+}
+
+#[tauri::command]
+async fn load_store_data(
+    state: State<'_, AppState>,
+) -> Result<Option<HashMap<String, String>>, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.load_store_data())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_store_data(
+    state: State<'_, AppState>,
+    snapshot: HashMap<String, String>,
+) -> Result<SaveResult, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.save_store_data(snapshot))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_backup(
+    state: State<'_, AppState>,
+    snapshot: HashMap<String, String>,
+    reason: String,
+) -> Result<BackupSaveResult, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.save_backup(snapshot, reason))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_backup_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn choose_backup_dir(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("اختر مجلد حفظ النسخة الاحتياطية")
+        .pick_folder(move |folder| {
+            let _ = tx.send(folder);
+        });
+
+    let selected = rx.await.ok().flatten();
+    let Some(folder_path) = selected else {
+        return Ok(None);
+    };
+
+    let path_str = folder_path.to_string();
+    let storage = Arc::clone(&state.storage);
+    let resolved =
+        tauri::async_runtime::spawn_blocking(move || storage.set_backup_dir(path_str))
+            .await
+            .map_err(|e| e.to_string())??;
+
+    Ok(Some(resolved))
+}
+
+#[tauri::command]
+async fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntry>, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.list_backups())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn restore_backup(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<Option<HashMap<String, String>>, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.restore_backup(file_path))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
+    state
+        .pending_exit_count
+        .store(pending_count, Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn open_external(
+    app: tauri::AppHandle,
+    app_url: String,
+    web_url: String,
+) -> Result<SaveResult, String> {
+    if app.opener().open_url(&app_url, None::<&str>).is_ok() {
+        return Ok(SaveResult { ok: true });
+    }
+    if app.opener().open_url(&web_url, None::<&str>).is_ok() {
+        return Ok(SaveResult { ok: true });
+    }
+    Ok(SaveResult { ok: false })
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let app_data_dir = app
+                .path()
+                .app_data_dir()
+                .expect("failed to resolve app data directory");
+
+            let storage = Arc::new(DesktopStorageManager::new(app_data_dir));
+            let pending_exit_count = Arc::new(AtomicUsize::new(0));
+
+            app.manage(AppState {
+                storage,
+                pending_exit_count,
+            });
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<AppState>();
+                let pending = state.pending_exit_count.load(Ordering::Relaxed);
+
+                if pending > 0 {
+                    api.prevent_close();
+                    let msg = format!(
+                        "يوجد {} فاتورة معلقة أو إجراء غير مكتمل في نقطة البيع.\nيرجى استئناف الفواتير المعلقة أو حسمها وإغلاق الوردية قبل إغلاق التطبيق.",
+                        pending
+                    );
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message(msg)
+                        .title("لا يمكن إغلاق النظام حالياً")
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                        .show(|_| {});
+                    return;
+                }
+
+                // Save a final backup without blocking the UI thread.
+                let storage = Arc::clone(&state.storage);
+                std::thread::spawn(move || {
+                    if let Some(latest) = storage.load_store_data() {
+                        let _ = storage.save_backup(latest, "manual".to_string());
+                    }
+                });
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            load_store_data,
+            save_store_data,
+            save_backup,
+            get_backup_dir,
+            choose_backup_dir,
+            list_backups,
+            restore_backup,
+            set_pending_exit_state,
+            open_external
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running LIV Cashier");
+}

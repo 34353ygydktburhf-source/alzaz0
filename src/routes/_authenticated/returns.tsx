@@ -333,11 +333,22 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
   const [replacementLines, setReplacementLines] = useState<CartLine[]>([]);
   const [exchangeMethod, setExchangeMethod] = useState<PaymentMethod>("cash");
 
-  const draft: ReturnDraftLine[] = data.items.map((i) => ({
+  const draftLines = data.items.map((i) => ({
     ...i,
     return_quantity: qtys[i.id] ?? 0,
   }));
-  const refundTotal = returnDraftTotal(draft, data.sale.subtotal, data.sale.discount);
+  const draft: ReturnDraftLine[] = data.items.map((i) => ({
+    name: i.product_name,
+    unitPrice: i.unit_price,
+    sold: i.quantity,
+    returned: i.returned_quantity,
+    quantity: qtys[i.id] ?? 0,
+  }));
+  const refundTotal = returnDraftTotal(draft, {
+    subtotal: data.sale.subtotal,
+    total: data.sale.total,
+    alreadyRefunded: data.refunded ?? 0,
+  });
   const problem = returnDraftError(draft);
   const allReturned =
     data.items.length > 0 &&
@@ -383,7 +394,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
   // Return Mutation
   const submitReturn = useMutation({
     mutationFn: () => {
-      const items = draft
+      const items = draftLines
         .filter((l) => l.return_quantity > 0)
         .map((l) => ({ sale_item_id: l.id, quantity: l.return_quantity }));
       return createReturn(data.sale.id, items, reason.trim());
@@ -398,12 +409,12 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
         cashierName: staff?.fullName ?? "",
         customerName: data.sale.customer_name,
         method: r.refund_method,
-        lines: draft
+        lines: draftLines
           .filter((l) => l.return_quantity > 0)
           .map((l) => ({
             name: l.product_name,
             quantity: l.return_quantity,
-            refund: returnLineRefund(l, l.return_quantity, data.sale.subtotal, data.sale.discount),
+            refund: returnLineRefund(l.unit_price, l.return_quantity, data.sale.subtotal, data.sale.total),
           })),
         total: r.total,
       });
@@ -426,7 +437,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
   // Exchange Mutation (Return old item(s) + Complete sale for replacement item(s))
   const submitExchange = useMutation({
     mutationFn: async () => {
-      const itemsToReturn = draft
+      const itemsToReturn = draftLines
         .filter((l) => l.return_quantity > 0)
         .map((l) => ({ sale_item_id: l.id, quantity: l.return_quantity }));
       if (itemsToReturn.length === 0) throw new Error("اختر المنتج المرتجع من الفاتورة أولاً");
@@ -578,10 +589,10 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                       const rem = remainingQuantity(i.quantity, i.returned_quantity);
                       const chosen = qtys[i.id] ?? 0;
                       const lineRefund = returnLineRefund(
-                        i,
+                        i.unit_price,
                         chosen,
                         data.sale.subtotal,
-                        data.sale.discount,
+                        data.sale.total,
                       );
                       const iconMeta = resolveProductIcon(i.product_name, i.product_id);
                       return (
@@ -846,7 +857,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
         description={`سيتم إرجاع الأصناف المحددة للمخزون ورد مبلغ ${formatNumber(refundTotal)} ج.م (${refundDestination(data.sale.payment_method)}).`}
         confirmLabel="تأكيد المرتجع"
         tone="danger"
-        pending={submitReturn.isPending}
+        loading={submitReturn.isPending}
         onConfirm={() => submitReturn.mutate()}
       />
 

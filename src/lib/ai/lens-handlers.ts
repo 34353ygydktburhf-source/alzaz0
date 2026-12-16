@@ -377,7 +377,7 @@ export async function handleLensCommand(
     }
     return {
       ok: true,
-      reply: `**حساب المورد: ${s.name}**\n- إجمالي المشتريات: **${formatMoney(s.total_purchases)}** (${s.purchases_count} فاتورة)\n- الرصيد المستحق للمورد: **${formatMoney(s.balance)}**`,
+      reply: `**حساب المورد: ${s.name}**\n- إجمالي المشتريات: **${formatMoney(s.purchases_total)}** (${s.purchases_count} فاتورة)\n- الرصيد المستحق للمورد: **${formatMoney(s.balance)}**`,
       source: "local",
       toolsUsed: [],
       structured: {
@@ -385,7 +385,7 @@ export async function handleLensCommand(
         title: s.name,
         metrics: [
           { label: "فواتير التوريد", value: String(s.purchases_count) },
-          { label: "إجمالي المشتريات", value: formatMoney(s.total_purchases) },
+          { label: "إجمالي المشتريات", value: formatMoney(s.purchases_total) },
           { label: "المستحق", value: formatMoney(s.balance) },
         ],
       },

@@ -1,23 +1,24 @@
 {
   "name": "liv-cashier",
   "version": "1.0.4",
-  "description": "LIV Cashier Desktop POS & Store Management",
+  "description": "LIV Cashier Desktop POS & Store Management (Rust / Tauri v2)",
   "author": "LIV Cashier",
   "private": true,
   "sideEffects": false,
   "type": "module",
-  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
-    "desktop:build": "vite build --config vite.desktop.config.ts && tsc -p tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'}))\"",
-    "desktop:pack": "npm run desktop:build && electron-builder --config electron-builder.yml --win && powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\package-windows-archives.ps1",
+    "desktop:build": "vite build --config vite.desktop.config.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
   },
   "overrides": {
     "rolldown": "1.2.1",
@@ -86,8 +87,6 @@
     "@vitejs/plugin-react": "^5.2.0",
     "drizzle-kit": "0.x",
     "drizzle-orm": "0.x",
-    "electron": "^45.6.0",
-    "electron-builder": "^26.18.0",
     "eslint": "^9.32.0",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",
@@ -101,6 +100,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.5",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "@tauri-apps/cli": "^2.5.0"
   }
 }

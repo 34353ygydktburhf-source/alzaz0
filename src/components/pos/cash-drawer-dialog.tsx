@@ -669,7 +669,17 @@ export function CashDrawerIndicator({
   const { data: cashMoves } = useQuery(
     shift
       ? shiftCashMovesQuery(shift.id)
-      : { queryKey: ["none"], queryFn: () => ({ cashRefunds: 0, cashCollections: 0 }) },
+      : {
+          queryKey: ["none"],
+          queryFn: () => ({
+            cashRefunds: 0,
+            cashCollections: 0,
+            onlyCashRefunds: 0,
+            cashExpenses: 0,
+            onlyCashCollections: 0,
+            cashDeposits: 0,
+          }),
+        },
   );
 
   if (!shift) return null;
