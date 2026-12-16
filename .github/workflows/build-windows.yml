@@ -1,0 +1,69 @@
+name: Build Windows Installer (Rust / Tauri)
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build Tauri Windows Installer (.exe)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "LIV Cashier v__VERSION__"
+          releaseBody: "نسخة ويندوز جاهزة للتثبيت والاستخدام (مبنية بـ Rust / Tauri بدون تجميد)."
+          releaseDraft: false
+          prerelease: false
+          args: --bundles nsis
+
+      - name: Package installer into ready-to-share ZIP
+        shell: pwsh
+        run: |
+          $nsisDir = "src-tauri\target\release\bundle\nsis"
+          $exe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path $nsisDir -Filter "*.exe" | Select-Object -First 1
+          }
+          if (-not $exe) {
+            throw "No NSIS setup executable found in $nsisDir"
+          }
+          New-Item -ItemType Directory -Force -Path "release-zip" | Out-Null
+          $zipPath = "release-zip\LIV-Cashier-Windows-Setup.zip"
+          Compress-Archive -LiteralPath $exe.FullName -DestinationPath $zipPath -CompressionLevel Optimal -Force
+          Write-Host "Created portable installer ZIP: $zipPath (contains $($exe.Name))"
+
+      - name: Upload downloadable Windows ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIV-Cashier-Windows-Setup
+          path: release-zip/LIV-Cashier-Windows-Setup.zip
+          retention-days: 90
