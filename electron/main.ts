@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import { DesktopStorageManager, type BackupReason } from "./storage.js";
@@ -9,6 +10,15 @@ let pendingExitCount = 0;
 app.disableHardwareAcceleration();
 
 function createMainWindow(storage: DesktopStorageManager) {
+  const healthLogPath = path.join(app.getPath("userData"), "renderer-health.log");
+  const logRendererHealth = (event: string) => {
+    try {
+      fs.appendFileSync(healthLogPath, `${new Date().toISOString()} ${event}\n`, "utf8");
+    } catch (error) {
+      console.error("Failed to write renderer health log.", error);
+    }
+  };
+
   const iconPath = app.isPackaged
     ? path.join(process.resourcesPath, "livcashier-icon.png")
     : path.join(process.cwd(), "public", "livcashier-icon.png");
@@ -26,7 +36,17 @@ function createMainWindow(storage: DesktopStorageManager) {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: false,
     },
+  });
+
+  logRendererHealth("window-created acceleration=disabled");
+  win.on("unresponsive", () => logRendererHealth("renderer-unresponsive"));
+  win.on("responsive", () => logRendererHealth("renderer-responsive"));
+  win.webContents.on("render-process-gone", (_event, details) => {
+    logRendererHealth(
+      `renderer-process-gone reason=${details.reason} exitCode=${details.exitCode}`,
+    );
   });
 
   win.once("ready-to-show", () => {

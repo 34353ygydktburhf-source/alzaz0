@@ -344,6 +344,10 @@ export function loginAsMockRole(
   return user;
 }
 
+export function ensureDesktopMockUser(): MockUser {
+  return getStoredMockUser() ?? loginAsMockRole("admin");
+}
+
 export function logoutMock() {
   setStoredMockUser(null);
 }

@@ -1,6 +1,6 @@
 {
   "name": "liv-cashier",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "description": "LIV Cashier Desktop POS & Store Management",
   "author": "LIV Cashier",
   "private": true,
@@ -13,7 +13,7 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "desktop:build": "vite build --config vite.desktop.config.ts && tsc -p tsconfig.electron.json && node -e \"require('fs').writeFileSync('dist-electron/package.json', JSON.stringify({type:'commonjs'}))\"",
-    "desktop:pack": "npm run desktop:build && electron-builder --config electron-builder.yml --win",
+    "desktop:pack": "npm run desktop:build && electron-builder --config electron-builder.yml --win && powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\package-windows-archives.ps1",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",

@@ -19,9 +19,6 @@ win:
     - target: nsis
       arch:
         - x64
-    - target: zip
-      arch:
-        - x64
   icon: public/livcashier-icon.ico
 nsis:
   oneClick: false

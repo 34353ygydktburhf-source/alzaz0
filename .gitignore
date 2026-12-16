@@ -13,6 +13,7 @@ dist-ssr
 dist-desktop
 dist-electron
 release
+release-debug/
 .output
 .vinxi
 .tanstack/**
@@ -25,6 +26,7 @@ release
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars
+scratch_cdp_*/
 
 # Editor directories and files
 .vscode/*

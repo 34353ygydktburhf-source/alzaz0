@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { CurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
+import { isDesktopApp } from "@/lib/desktop-bridge";
 import { logoutMock } from "@/lib/mock-auth";
 import { ROLE_LABELS, primaryRole } from "@/lib/navigation";
 import { getStoredStaffList } from "@/lib/permissions";
@@ -115,15 +116,18 @@ export function UserMenu({ staff }: { staff: CurrentStaff | null | undefined }) 
           )}
         </DropdownMenuLabel>
 
-        <DropdownMenuSeparator />
-
-        <DropdownMenuItem
-          onSelect={() => void handleSignOut()}
-          className="gap-2 rounded-lg py-2 text-destructive focus:bg-destructive-soft focus:text-destructive cursor-pointer"
-        >
-          <LogOut className="size-4" />
-          تسجيل الخروج
-        </DropdownMenuItem>
+        {!isDesktopApp() && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => void handleSignOut()}
+              className="gap-2 rounded-lg py-2 text-destructive focus:bg-destructive-soft focus:text-destructive cursor-pointer"
+            >
+              <LogOut className="size-4" />
+              تسجيل الخروج
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

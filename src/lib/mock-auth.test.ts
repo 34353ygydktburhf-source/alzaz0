@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getStoredMockUser, loginAsMockRole, logoutMock, PRESET_PROFILES } from "./mock-auth";
+import {
+  ensureDesktopMockUser,
+  getStoredMockUser,
+  loginAsMockRole,
+  logoutMock,
+  PRESET_PROFILES,
+} from "./mock-auth";
 
 describe("mock auth system", () => {
   beforeEach(() => {
@@ -44,5 +50,17 @@ describe("mock auth system", () => {
     expect(getStoredMockUser()).not.toBeNull();
     logoutMock();
     expect(getStoredMockUser()).toBeNull();
+  });
+
+  it("creates an admin session when desktop login is bypassed", () => {
+    expect(ensureDesktopMockUser()).toMatchObject({
+      role: "admin",
+      fullName: PRESET_PROFILES.admin.name,
+    });
+  });
+
+  it("preserves an existing session when desktop login is bypassed", () => {
+    const existing = loginAsMockRole("cashier");
+    expect(ensureDesktopMockUser()).toEqual(existing);
   });
 });
