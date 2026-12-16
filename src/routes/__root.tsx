@@ -15,6 +15,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
+import { isDesktopApp } from "@/lib/desktop-bridge";
 import { subscribeMockAuth } from "@/lib/mock-auth";
 
 function NotFoundComponent() {
@@ -126,11 +127,19 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
-      void router.invalidate();
-      if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
-    });
+    let unsubscribeSupabase: (() => void) | undefined;
+    if (!isDesktopApp()) {
+      try {
+        const { data } = supabase.auth.onAuthStateChange((event) => {
+          if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
+          void router.invalidate();
+          if (event !== "SIGNED_OUT") void queryClient.invalidateQueries();
+        });
+        unsubscribeSupabase = () => data.subscription.unsubscribe();
+      } catch {
+        // Offline / local desktop mode without Supabase env vars.
+      }
+    }
     const unsubscribeMock = subscribeMockAuth(() => {
       const nextStaff = getMockCurrentStaff();
       queryClient.setQueryData(currentStaffQuery.queryKey, nextStaff);
@@ -138,7 +147,7 @@ function RootComponent() {
       void router.invalidate();
     });
     return () => {
-      data.subscription.unsubscribe();
+      unsubscribeSupabase?.();
       unsubscribeMock();
     };
   }, [router, queryClient]);
