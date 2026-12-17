@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
-import { deleteMockInvoiceCompletely } from "@/lib/mock-data";
+import { deleteMockInvoiceCompletely, resetAllMockInvoices } from "@/lib/mock-data";
 import type { InvoiceRow } from "@/lib/sales-data";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   Receipt as ReceiptIcon,
   RotateCcw,
+  RefreshCw,
   Search,
   Trash2,
   Wallet,
@@ -82,8 +83,9 @@ const STATUSES = Object.keys(INVOICE_STATUS_LABELS) as InvoiceStatus[];
 function InvoicesPage() {
   const { data: staff } = useSuspenseQuery(currentStaffQuery);
   const isManager = canManageCatalog(staff?.roles ?? []);
+  const isOwner = staff?.roles.includes("admin") ?? false;
   const [range, setRange] = useState<DateRange>(defaultInvoiceRange);
-  const { data: invoices = [], isFetching } = useQuery({
+  const { data: invoices = [], isFetching, refetch } = useQuery({
     ...invoicesQuery(range),
     placeholderData: keepPreviousData,
   });
@@ -94,6 +96,7 @@ function InvoicesPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState<number | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
+  const [resetAllOpen, setResetAllOpen] = useState(false);
 
   useRegisterAiContext({
     module: "invoices",
@@ -174,16 +177,47 @@ function InvoicesPage() {
             : "فواتيرك في الفترة المختارة. ابحث برقم أي فاتورة لفتحها."
         }
         actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleExport}
-            disabled={!filtered.length}
-            className="gap-1.5 font-bold"
-          >
-            <FileSpreadsheet className="size-4 text-success" />
-            <span>تصدير Excel</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              onClick={async () => {
+                await qc.invalidateQueries({ queryKey: ["invoices"] });
+                await refetch();
+                toast.success("تم تحديث قائمة الفواتير");
+              }}
+              className="gap-1.5 font-semibold"
+              title="إعادة تحميل أحدث الفواتير فوراً"
+            >
+              <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin text-primary" : ""}`} />
+              <span>تحديث</span>
+            </Button>
+
+            {isOwner && getStoredMockUser() && invoices.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setResetAllOpen(true)}
+                className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
+                title="تصفير جميع الفواتير (للمالك فقط)"
+              >
+                <Trash2 className="size-3.5" />
+                <span>تصفير جميع الفواتير</span>
+              </Button>
+            )}
+
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleExport}
+              disabled={!filtered.length}
+              className="gap-1.5 font-bold"
+            >
+              <FileSpreadsheet className="size-4 text-success" />
+              <span>تصدير Excel</span>
+            </Button>
+          </div>
         }
       />
 
@@ -438,6 +472,26 @@ function InvoicesPage() {
             toast.error("تعذر حذف الفاتورة");
           }
           setDeletingInvoice(null);
+        }}
+      />
+      <ConfirmDialog
+        open={resetAllOpen}
+        onOpenChange={setResetAllOpen}
+        title="تصفير جميع الفواتير نهائياً؟"
+        description="سيتم حذف كل الفواتير المسجلة ومبيعات الورديات والمرتجعات وحركات المخزن المرتبطة بها بالكامل. هذا الإجراء متاح للمالك فقط ولا يمكن التراجع عنه."
+        confirmLabel="نعم، صفّر جميع الفواتير"
+        tone="danger"
+        onConfirm={() => {
+          const res = resetAllMockInvoices();
+          void qc.invalidateQueries({ queryKey: ["invoices"] });
+          void qc.invalidateQueries({ queryKey: ["financial-report"] });
+          void qc.invalidateQueries({ queryKey: ["today-sales"] });
+          void qc.invalidateQueries({ queryKey: ["pos-shift"] });
+          void qc.invalidateQueries({ queryKey: ["shift-sales"] });
+          void qc.invalidateQueries({ queryKey: ["returns"] });
+          void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
+          toast.success(`تم تصفير جميع الفواتير (${res.clearedInvoices} فاتورة)`);
+          setResetAllOpen(false);
         }}
       />
     </div>

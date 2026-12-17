@@ -1061,3 +1061,18 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
 
   return { ok: Boolean(targetId || targetNo !== undefined), invoiceNo: targetNo, restoredItems };
 }
+
+/** Owner-only: clears ALL invoices, shift sales, returns, and invoice-related movements. */
+export function resetAllMockInvoices(): { clearedInvoices: number } {
+  if (typeof window === "undefined") return { clearedInvoices: 0 };
+  const count = getMockInvoices().length;
+  saveMockInvoices([]);
+  resetAllMockSales();
+  saveMockReturns([]);
+  const moves = getMockMovements();
+  const nextMoves = moves.filter((m) => !(m.reason && m.reason.includes("فاتورة")));
+  if (nextMoves.length !== moves.length) {
+    saveMockMovements(nextMoves);
+  }
+  return { clearedInvoices: count };
+}

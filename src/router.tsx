@@ -21,10 +21,10 @@ export const getRouter = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
-        staleTime: 5 * 60 * 1000, // 5 minutes freshness: instant sub-second navigation between sections!
+        staleTime: 0, // Instant real-time freshness across every screen
         gcTime: 30 * 60 * 1000,
-        refetchOnWindowFocus: false, // Don't freeze and refetch on window focus
-        refetchOnMount: false, // Use cache immediately on route transition
+        refetchOnWindowFocus: true,
+        refetchOnMount: "always",
         refetchOnReconnect: false,
         retry: 0,
       },
