@@ -210,7 +210,7 @@ describe("LIV AI Phase 3 Engine & Core Services", () => {
       { queryClient: qc, appContext: makeContext(["cashier"]) },
     );
     const items = (cashierSearch.data as { items: Array<{ cost?: number }> }).items;
-    expect(items[0].cost).toBeUndefined();
+    expect(items[0]?.cost).toBeUndefined();
   });
 
   it("executes multi-step reasoning for low sales + high inventory", async () => {

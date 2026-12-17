@@ -210,7 +210,7 @@ export const getCustomerHistoryTool = defineAiTool({
   inputSchema: z.object({
     customerId: z.string().optional(),
   }),
-  execute: async (input, ctx) => {
+  execute: async (input, ctx): Promise<any> => {
     const customerId =
       input.customerId ?? ctx.appContext.activeSlice?.selectedCustomerId ?? undefined;
     if (!customerId) return { ok: false, error: "يرجى تحديد العميل." };
@@ -247,7 +247,7 @@ export const getOutstandingBalanceTool = defineAiTool({
   inputSchema: z.object({
     customerId: z.string().optional(),
   }),
-  execute: async (input, ctx) => {
+  execute: async (input, ctx): Promise<any> => {
     const customers = await ctx.queryClient.ensureQueryData(customerSummariesQuery);
     const targetId =
       input.customerId ?? ctx.appContext.activeSlice?.selectedCustomerId ?? undefined;

@@ -7,7 +7,7 @@ import { financialReportQuery, getPeriodRange } from "@/lib/reports-data";
 import { stockStatus, stockStatusLabel } from "@/lib/stock";
 
 async function loadProducts(
-  ctx: Parameters<typeof productsQuery.queryFn>[0] | null,
+  ctx: unknown,
   qc: { ensureQueryData: (opts: typeof productsQuery) => Promise<Product[]> },
 ) {
   void ctx;

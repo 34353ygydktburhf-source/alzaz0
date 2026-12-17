@@ -1149,5 +1149,17 @@ export function resetAllMockInvoices(): { clearedInvoices: number } {
   if (nextMoves.length !== moves.length) {
     saveMockMovements(nextMoves);
   }
+  // Also clear damaged goods records tied to deleted invoice returns
+  try {
+    const rawDmg = localStorage.getItem("liv:damaged-goods-v1");
+    if (rawDmg) {
+      const dmg = JSON.parse(rawDmg) as Array<{ source?: string }>;
+      const keptDmg = Array.isArray(dmg) ? dmg.filter((d) => d.source !== "return_defect") : [];
+      localStorage.setItem("liv:damaged-goods-v1", JSON.stringify(keptDmg));
+      window.dispatchEvent(new CustomEvent("liv:damaged-goods-updated"));
+    }
+  } catch {
+    // ignore damaged goods cleanup errors
+  }
   return { clearedInvoices: count };
 }

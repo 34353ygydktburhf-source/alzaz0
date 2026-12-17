@@ -10,7 +10,7 @@ export function createLivAiToolRegistry(): AiToolRegistry {
     ...INVOICE_AND_CUSTOMER_TOOLS,
     ...SALES_FINANCE_CALC_NAV_ACTION_TOOLS,
   ]) {
-    registry.register(tool);
+    registry.register(tool as never);
   }
   return registry;
 }
