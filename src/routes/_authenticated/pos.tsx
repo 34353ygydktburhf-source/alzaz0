@@ -1,3 +1,4 @@
+import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { QuickOperationsDialog, type QuickOperationTab } from "@/components/pos/quick-operations-dialog";
 import { allocateFromBatchesLIFO, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -352,6 +353,7 @@ function Register({ shift }: { shift: Shift }) {
       const next = exists ? prev.filter((id) => id !== catId) : [catId, ...prev];
       try {
         localStorage.setItem("liv:pinned-categories-v1", JSON.stringify(next));
+        void syncSnapshotToDesktopDisk();
       } catch {
         // ignore
       }
@@ -363,6 +365,7 @@ function Register({ shift }: { shift: Shift }) {
       const next = { ...prev, [catId]: (prev[catId] ?? 0) + 1 };
       try {
         localStorage.setItem("liv:category-usage-v1", JSON.stringify(next));
+        void syncSnapshotToDesktopDisk();
       } catch {
         // ignore
       }
