@@ -1,3 +1,4 @@
+import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
 import { round2 } from "./pos";
@@ -674,13 +675,33 @@ export function addMockReturn(
       !item.product_id.startsWith("custom-") &&
       !item.product_id.startsWith("service-")
     ) {
-      adjustMockStock(item.product_id, req.quantity);
-      addMockMovement({
-        product_id: item.product_id,
-        movement_type: "in",
-        quantity: req.quantity,
-        reason: `مرتجع فاتورة #${inv.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
-      });
+      if (isDefectReason(reason)) {
+        const prod = getMockProducts().find((p) => p.id === item.product_id);
+        addDamagedGood({
+          productId: item.product_id,
+          productName: item.product_name,
+          quantity: req.quantity,
+          unitCost: prod?.cost ?? 0,
+          unitPrice: item.unit_price,
+          source: "return_defect",
+          reason: reason.trim() || "عيب تصنيع",
+          invoiceNo: inv.sale.invoice_no,
+        });
+        addMockMovement({
+          product_id: item.product_id,
+          movement_type: "out",
+          quantity: req.quantity,
+          reason: `هالك / عيب تصنيع (مرتجع فاتورة #${inv.sale.invoice_no} — لا يُعاد للمخزون)`,
+        });
+      } else {
+        adjustMockStock(item.product_id, req.quantity);
+        addMockMovement({
+          product_id: item.product_id,
+          movement_type: "in",
+          quantity: req.quantity,
+          reason: `مرتجع فاتورة #${inv.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
+        });
+      }
     }
 
     return {

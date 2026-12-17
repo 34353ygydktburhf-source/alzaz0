@@ -1,3 +1,4 @@
+import { getDamagedGoods } from "@/lib/damaged-goods";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -246,7 +247,10 @@ export const financialReportQuery = (range: DateRange) =>
 
         const estimatedCost = round2(totalCost);
         const grossProfit = round2(netSales - estimatedCost);
-        const netProfit = round2(grossProfit - periodExpenses);
+        const periodDamagedLoss = getDamagedGoods()
+          .filter((d) => d.created_at >= fromIso && d.created_at < toIso)
+          .reduce((sum, d) => sum + (Number(d.totalCostLoss) || 0), 0);
+        const netProfit = round2(grossProfit - periodExpenses - periodDamagedLoss);
         const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
         const invoiceCount = periodInvoices.length + legacySales.length;
         const averageOrderValue = invoiceCount > 0 ? round2(totalCollected / invoiceCount) : 0;

@@ -1,3 +1,4 @@
+import { DamagedGoodsTab } from "@/components/inventory/damaged-goods-tab";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -468,6 +469,9 @@ function InventoryPage() {
           <TabsTrigger value="stock" className="font-bold text-xs">
             الكميات ({rows.length})
           </TabsTrigger>
+          <TabsTrigger value="damaged" className="font-bold text-xs">
+            الهوالك والتالف
+          </TabsTrigger>
           <TabsTrigger value="moves" className="font-bold text-xs">
             آخر الحركات ({movements.length})
           </TabsTrigger>
@@ -692,6 +696,9 @@ function InventoryPage() {
               </Table>
             )}
           </Card>
+        </TabsContent>
+        <TabsContent value="damaged" className="mt-4">
+          <DamagedGoodsTab products={products} />
         </TabsContent>
       </Tabs>
 

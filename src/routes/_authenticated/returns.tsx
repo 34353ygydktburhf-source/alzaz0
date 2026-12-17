@@ -666,6 +666,24 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="مثال: مقاس غير مناسب، تالف، رغبة العميل…"
                     />
+                                      <label className="mt-2 flex items-center gap-2 cursor-pointer rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] font-bold text-destructive">
+                      <input
+                        type="checkbox"
+                        checked={reason.includes("عيب تصنيع") || reason.includes("تالف") || reason.includes("هالك")}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setReason(reason.trim() ? `${reason.trim()} - عيب تصنيع` : "عيب تصنيع");
+                          } else {
+                            setReason(
+                              reason
+                                .replace(/\s*-\s*عيب تصنيع|عيب تصنيع|تالف|هالك/g, "")
+                                .trim(),
+                            );
+                          }
+                        }}
+                      />
+                      <span>عيب تصنيع / تالف (يُضاف للهوالك ولا يعود للمخزون)</span>
+                    </label>
                   </Field>
                   <div className="flex items-center justify-between rounded-xl bg-surface-subtle p-4 border border-border">
                     <div>
