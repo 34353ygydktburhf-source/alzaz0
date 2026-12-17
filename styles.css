@@ -1,0 +1,372 @@
+/*
+ * Tailwind v4 entry: config lives here, with no tailwind.config.js or PostCSS plugin.
+ * - Keep every @import in this top block. Never @import a remote URL: fonts load via <link> in __root.tsx.
+ */
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * LIV Cashier design system.
+ * Light-first retail/ERP palette. All colors are oklch tokens; components use the
+ * semantic names only (bg-primary, text-success, bg-warning-soft ...).
+ */
+
+@theme inline {
+  --font-sans: "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --font-display: "Cairo", "IBM Plex Sans Arabic", system-ui, sans-serif;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+  --radius-3xl: calc(var(--radius) + 12px);
+  --radius-4xl: calc(var(--radius) + 16px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-google: var(--google-bg);
+  --color-google-border: var(--google-border);
+  --color-google-foreground: var(--google-text);
+
+  --shadow-xs: var(--elev-xs);
+  --shadow-sm: var(--elev-sm);
+  --shadow-md: var(--elev-md);
+  --shadow-lg: var(--elev-lg);
+
+  /* Layout tokens */
+  --spacing-header: var(--header-height);
+  --spacing-page: var(--page-gutter);
+  --spacing-touch: var(--touch-target);
+}
+
+:root {
+  --radius: 0.625rem;
+
+  /* Layout */
+  --header-height: 4rem; /* 64px */
+  --page-gutter: 1.5rem; /* 24px */
+  --touch-target: 3rem; /* 48px POS touch target */
+
+  /* Surfaces & text */
+  --background: oklch(0.976 0.006 264.5); /* #F5F7FB */
+  --surface: oklch(1 0 0); /* #FFFFFF */
+  --surface-subtle: oklch(0.966 0.007 260.7); /* #F1F4F9 */
+  --foreground: oklch(0.245 0.039 264.4); /* #172033 */
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.245 0.039 264.4);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.245 0.039 264.4);
+
+  /* Brand */
+  --primary: oklch(0.546 0.215 262.9); /* #2563EB */
+  --primary-hover: oklch(0.488 0.217 264.4); /* #1D4ED8 */
+  --primary-soft: oklch(0.97 0.014 254.6); /* #EFF6FF */
+  --primary-foreground: oklch(1 0 0);
+
+  --secondary: oklch(0.966 0.007 260.7);
+  --secondary-foreground: oklch(0.245 0.039 264.4);
+  --muted: oklch(0.966 0.007 260.7);
+  --muted-foreground: oklch(0.554 0.041 257.4); /* #64748B */
+  --accent: oklch(0.97 0.014 254.6);
+  --accent-foreground: oklch(0.488 0.217 264.4);
+
+  /* Semantic */
+  --success: oklch(0.627 0.17 149.2);
+  --success-foreground: oklch(1 0 0);
+  --success-soft: oklch(0.979 0.022 160.2);
+  --warning: oklch(0.666 0.157 58.3);
+  --warning-foreground: oklch(1 0 0);
+  --warning-soft: oklch(0.987 0.021 95.3);
+  --destructive: oklch(0.577 0.215 27.3);
+  --destructive-foreground: oklch(1 0 0);
+  --destructive-soft: oklch(0.971 0.013 17.4);
+  --info: oklch(0.588 0.139 242);
+  --info-foreground: oklch(1 0 0);
+  --info-soft: oklch(0.977 0.012 236.6);
+
+  /* Lines */
+  --border: oklch(0.935 0.011 256.7); /* #E5EAF1 */
+  --border-strong: oklch(0.885 0.016 256.7);
+  --input: oklch(0.905 0.014 256.7);
+  --ring: oklch(0.546 0.215 262.9);
+
+  /* Elevation: quiet, single-layer */
+  --elev-xs: 0 1px 2px 0 oklch(0.245 0.039 264.4 / 0.04);
+  --elev-sm:
+    0 1px 3px 0 oklch(0.245 0.039 264.4 / 0.06), 0 1px 2px -1px oklch(0.245 0.039 264.4 / 0.04);
+  --elev-md: 0 4px 12px -2px oklch(0.245 0.039 264.4 / 0.08);
+  --elev-lg: 0 12px 32px -8px oklch(0.245 0.039 264.4 / 0.14);
+
+  /* Charts */
+  --chart-1: oklch(0.546 0.215 262.9);
+  --chart-2: oklch(0.627 0.17 149.2);
+  --chart-3: oklch(0.666 0.157 58.3);
+  --chart-4: oklch(0.588 0.139 242);
+  --chart-5: oklch(0.554 0.041 257.4);
+
+  /* Sidebar */
+  --sidebar: oklch(1 0 0);
+  --sidebar-foreground: oklch(0.372 0.039 257.3);
+  --sidebar-primary: oklch(0.546 0.215 262.9);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.97 0.014 254.6);
+  --sidebar-accent-foreground: oklch(0.488 0.217 264.4);
+  --sidebar-border: oklch(0.935 0.011 256.7);
+  --sidebar-ring: oklch(0.546 0.215 262.9);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: auto;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    line-height: 1.3;
+    color: var(--color-foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Typography scale */
+@utility text-display {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  font-weight: 800;
+}
+@utility text-title {
+  font-size: 1.375rem;
+  line-height: 1.35;
+  font-weight: 700;
+}
+@utility text-heading {
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  font-weight: 700;
+}
+@utility text-body {
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+@utility text-caption {
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+@utility text-overline {
+  font-size: 0.75rem;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Financial values: fixed-width digits, LTR order so "1,250.00" never flips. */
+@utility num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings:
+    "tnum" 1,
+    "lnum" 1;
+  unicode-bidi: isolate;
+}
+@utility text-money-lg {
+  font-size: 2rem;
+  line-height: 1.1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+@utility surface-card {
+  background-color: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--elev-xs);
+}
+
+@utility page-container {
+  width: 100%;
+  max-width: 96rem;
+  margin-inline: auto;
+  padding: 1rem;
+  @media (min-width: 768px) {
+    padding: var(--page-gutter);
+  }
+}
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+/* Third-party sign-in buttons: brand-mandated colors live here, not in components. */
+:root {
+  --google-bg: #ffffff;
+  --google-border: #747775;
+  --google-text: #1f1f1f;
+}
+
+/* Auth brand panel */
+@utility auth-panel {
+  background-color: var(--color-primary);
+  background-image:
+    radial-gradient(circle at 15% 20%, oklch(1 0 0 / 0.1) 0, transparent 40%),
+    linear-gradient(oklch(1 0 0 / 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, oklch(1 0 0 / 0.06) 1px, transparent 1px);
+  background-size:
+    auto,
+    32px 32px,
+    32px 32px;
+  color: var(--color-primary-foreground);
+}
+
+/* 80 mm thermal receipt. Only the receipt prints; everything else is hidden on paper. */
+@utility receipt-paper {
+  width: 72mm;
+  margin-inline: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-foreground);
+  background-color: var(--color-surface);
+}
+.receipt-print-root {
+  display: none;
+}
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 4mm;
+  }
+  body > *:not(.receipt-print-root) {
+    display: none !important;
+  }
+  .receipt-print-root {
+    display: block;
+  }
+  html,
+  body {
+    background: var(--color-surface);
+  }
+}
+
+/* POS product tiles: large touch targets */
+@utility pos-tile {
+  display: flex;
+  min-height: 6.5rem;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  padding: 0.75rem;
+  text-align: start;
+  transition:
+    border-color 150ms,
+    background-color 150ms,
+    transform 150ms;
+  &:hover {
+    border-color: color-mix(in oklch, var(--color-primary) 40%, transparent);
+    background-color: var(--color-primary-soft);
+  }
+  &:active {
+    transform: scale(0.98);
+  }
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+/* Lightweight GPU-only message entrance animation for LIV AI mini-chat */
+@keyframes liv-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.liv-msg-animate {
+  animation: liv-msg-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
