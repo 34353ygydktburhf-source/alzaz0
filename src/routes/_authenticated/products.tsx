@@ -1333,7 +1333,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const [name, setName] = useState("");
   const [iconKey, setIconKey] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [showList, setShowList] = useState(false);
+  const [showList, setShowList] = useState(true);
   const [confirmCatId, setConfirmCatId] = useState<string | null>(null);
 
   const removeCat = useMutation({
@@ -1491,12 +1491,12 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
               </div>
             )}
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>
-              إلغاء
+              إغلاق
             </Button>
-            <Button type="submit" loading={save.isPending}>
-              حفظ
+            <Button type="submit" disabled={!name.trim()} loading={save.isPending}>
+              إضافة التصنيف
             </Button>
           </DialogFooter>
         </form>

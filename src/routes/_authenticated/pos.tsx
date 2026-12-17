@@ -1,3 +1,4 @@
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { getMockReturns } from "@/lib/mock-data";
 import { getMockExpenses } from "@/lib/mock-data";
 import { getMockCustomerPayments } from "@/lib/mock-data";
@@ -769,7 +770,7 @@ function Register({ shift }: { shift: Shift }) {
           }
 
           setDialog(null);
-          deductDisplayStockAfterSale(snapshot, products);
+          if (!getStoredMockUser()) deductDisplayStockAfterSale(snapshot, products);
           setLines([]);
           setDiscount(null);
           toast.success(`تم البيع — فاتورة رقم ${r.invoice_no}`);

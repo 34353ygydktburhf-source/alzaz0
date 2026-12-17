@@ -59,12 +59,34 @@ function syncMockProductTotalStock(productId: string, totalStock: number) {
 export function getProductStockSplit(product: Pick<Product, "id" | "stock">): ProductStockSplit {
   const map = readMap();
   const saved = map[product.id];
+  const actualTotal = Math.max(0, round3(product.stock));
   if (!saved) {
-    const d = Math.max(0, round3(product.stock));
-    return { displayStock: d, warehouseStock: 0, totalStock: d };
+    return { displayStock: actualTotal, warehouseStock: 0, totalStock: actualTotal };
   }
-  const displayStock = Math.max(0, round3(saved.displayStock));
-  const warehouseStock = Math.max(0, round3(saved.warehouseStock));
+  let displayStock = Math.max(0, round3(saved.displayStock));
+  let warehouseStock = Math.max(0, round3(saved.warehouseStock));
+  const savedTotal = round3(displayStock + warehouseStock);
+  const diff = round3(actualTotal - savedTotal);
+  if (Math.abs(diff) > 0.0001) {
+    if (diff > 0) {
+      displayStock = round3(displayStock + diff);
+    } else {
+      let toDeduct = Math.abs(diff);
+      const fromDisplay = Math.min(displayStock, toDeduct);
+      displayStock = round3(displayStock - fromDisplay);
+      toDeduct = round3(toDeduct - fromDisplay);
+      warehouseStock = Math.max(0, round3(warehouseStock - toDeduct));
+    }
+    // Keep stored split in sync when reconciled (self-healing)
+    if (typeof window !== "undefined") {
+      try {
+        map[product.id] = { displayStock, warehouseStock };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }
   return {
     displayStock,
     warehouseStock,

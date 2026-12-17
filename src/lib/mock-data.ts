@@ -379,14 +379,51 @@ export function deleteMockCategory(id: string): void {
     return p;
   });
   if (changed) saveMockProducts(nextProds);
+  // Ensure deletion persists to desktop disk immediately
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new CustomEvent("liv:categories-updated"));
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function adjustMockStock(productId: string, delta: number) {
   const current = getMockProducts();
   const p = current.find((x) => x.id === productId);
   if (p) {
-    p.stock = Math.max(0, p.stock + delta);
+    p.stock = Math.max(0, Math.round((p.stock + delta) * 1000) / 1000);
     saveMockProducts([...current]);
+    // Keep display/warehouse stock split map synchronized with actual total stock
+    if (typeof window !== "undefined" && delta !== 0) {
+      try {
+        const key = "liv:stock-locations-v1";
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const map = JSON.parse(raw) as Record<string, { displayStock: number; warehouseStock: number }>;
+          const saved = map[productId];
+          if (saved) {
+            let d = Math.max(0, Math.round((Number(saved.displayStock) || 0) * 1000) / 1000);
+            let w = Math.max(0, Math.round((Number(saved.warehouseStock) || 0) * 1000) / 1000);
+            if (delta > 0) {
+              d = Math.round((d + delta) * 1000) / 1000;
+            } else {
+              let toDeduct = Math.abs(delta);
+              const fromD = Math.min(d, toDeduct);
+              d = Math.round((d - fromD) * 1000) / 1000;
+              toDeduct = Math.round((toDeduct - fromD) * 1000) / 1000;
+              w = Math.max(0, Math.round((w - toDeduct) * 1000) / 1000);
+            }
+            map[productId] = { displayStock: d, warehouseStock: w };
+            localStorage.setItem(key, JSON.stringify(map));
+            window.dispatchEvent(new CustomEvent("liv:stock-locations-updated"));
+          }
+        }
+      } catch {
+        // ignore split sync errors
+      }
+    }
   }
 }
 
