@@ -13,8 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
-import { round2 } from "@/lib/pos";
 import { addMockExpense } from "@/lib/mock-data";
+import { round2 } from "@/lib/pos";
 import {
   addTreasuryEvent,
   calcTierFee,
@@ -98,39 +98,43 @@ export function WalletTransferDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Wallet className="size-5 text-primary" />
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Wallet className="size-4.5 text-emerald-600 dark:text-emerald-400" />
             تحويل محفظة (خدمة سريعة)
           </DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5 min-w-0">
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setMode("withdraw")}
-              className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition ${
+              className={`flex flex-col items-center gap-0.5 rounded-xl border px-3 py-2 text-center transition ${
                 mode === "withdraw"
                   ? "border-primary bg-primary/10 text-primary font-bold"
                   : "border-border bg-surface text-muted-foreground hover:bg-surface-subtle"
               }`}
             >
-              <ArrowDownLeft className="size-4" />
-              <span className="text-xs font-bold">سحب نقدي</span>
+              <span className="flex items-center gap-1 text-xs font-bold">
+                <ArrowDownLeft className="size-3.5" />
+                سحب نقدي
+              </span>
               <span className="text-[10px]">العميل يحوّلك ← تديه كاش</span>
             </button>
             <button
               type="button"
               onClick={() => setMode("deposit")}
-              className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition ${
+              className={`flex flex-col items-center gap-0.5 rounded-xl border px-3 py-2 text-center transition ${
                 mode === "deposit"
                   ? "border-primary bg-primary/10 text-primary font-bold"
                   : "border-border bg-surface text-muted-foreground hover:bg-surface-subtle"
               }`}
             >
-              <ArrowUpRight className="size-4" />
-              <span className="text-xs font-bold">تحويل / إيداع</span>
+              <span className="flex items-center gap-1 text-xs font-bold">
+                <ArrowUpRight className="size-3.5" />
+                تحويل / إيداع
+              </span>
               <span className="text-[10px]">تحوّل للعميل ← يديك كاش</span>
             </button>
           </div>
@@ -147,7 +151,7 @@ export function WalletTransferDialog({
                 placeholder="0"
               />
             </Field>
-            <Field label="العمولة (تلقائية من الإعدادات)">
+            <Field label="العمولة (تلقائية)">
               <Input
                 type="number"
                 step="any"
@@ -170,28 +174,43 @@ export function WalletTransferDialog({
             />
           </Field>
 
-          {amount > 0 && (
-            <div className="rounded-xl border border-border bg-surface-subtle/60 p-3 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">تأثير الدرج النقدي:</span>
-                <span className={`font-bold ${mode === "withdraw" ? "text-destructive" : "text-emerald-600"}`}>
-                  {mode === "withdraw" ? `-${formatCurrency(amount)}` : `+${formatCurrency(amount + fee)}`} (المتبقي: {formatCurrency(nextCash)})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">تأثير المحفظة الإلكترونية:</span>
-                <span className={`font-bold ${mode === "withdraw" ? "text-emerald-600" : "text-destructive"}`}>
-                  {mode === "withdraw" ? `+${formatCurrency(amount + fee)}` : `-${formatCurrency(amount)}`} (المتبقي: {formatCurrency(nextWallet)})
-                </span>
-              </div>
-              <div className="flex justify-between border-t border-border/60 pt-1.5">
-                <span className="font-bold">صافي ربح العمولة:</span>
-                <span className="font-bold text-primary">+{formatCurrency(fee)}</span>
-              </div>
+          {/* Fixed-height compact 3-column preview — prevents layout jump or overflow */}
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-2.5 text-center text-[11px]">
+            <div className="min-w-0">
+              <p className="text-[10px] text-muted-foreground truncate">الدرج بعد العملية</p>
+              <p
+                className={`font-black num truncate ${
+                  amount > 0
+                    ? mode === "withdraw"
+                      ? "text-destructive"
+                      : "text-emerald-600 dark:text-emerald-400"
+                    : "text-foreground"
+                }`}
+              >
+                {formatCurrency(nextCash)}
+              </p>
             </div>
-          )}
+            <div className="min-w-0 border-x border-border/60 px-1">
+              <p className="text-[10px] text-muted-foreground truncate">المحفظة بعد العملية</p>
+              <p
+                className={`font-black num truncate ${
+                  amount > 0
+                    ? mode === "withdraw"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-destructive"
+                    : "text-foreground"
+                }`}
+              >
+                {formatCurrency(nextWallet)}
+              </p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] text-muted-foreground truncate">ربح العمولة</p>
+              <p className="font-black text-primary num truncate">+{formatCurrency(fee)}</p>
+            </div>
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
@@ -238,7 +257,11 @@ export function MachineTransactionDialog({
     }
   }, [amount, autoFee, feeTouched]);
 
-  const serviceObj = MACHINE_SERVICES.find((s) => s.id === serviceId) ?? { id: "airtime", label: "شحن رصيد", shortDesc: "" };
+  const serviceObj = MACHINE_SERVICES.find((s) => s.id === serviceId) ?? {
+    id: "airtime",
+    label: "شحن رصيد",
+    shortDesc: "",
+  };
   const nextMachine = round2(currentMachine - amount);
   const nextCash = round2(currentCash + amount + fee);
   const totalFromCustomer = round2(amount + fee);
@@ -267,33 +290,34 @@ export function MachineTransactionDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="sm:max-w-xl max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5">
         <DialogHeader>
-          <DialogTitle className="flex items-center justify-between gap-2 pe-6">
+          <DialogTitle className="flex items-center justify-between gap-2 pe-7 text-base">
             <span className="flex items-center gap-2">
-              <Smartphone className="size-5 text-primary" />
+              <Smartphone className="size-4.5 text-violet-600 dark:text-violet-400" />
               معاملات المكنة
             </span>
-            <span className="text-xs font-bold text-muted-foreground">
-              الرصيد الحالي: {formatCurrency(currentMachine)}
+            <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 num">
+              رصيد المكنة: {formatCurrency(currentMachine)}
             </span>
           </DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <form onSubmit={handleSubmit} className="space-y-3.5 min-w-0">
+          {/* Compact 4-col service pills — no tall descriptions, fits cleanly without scrolling */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             {MACHINE_SERVICES.map((srv) => (
               <button
                 key={srv.id}
                 type="button"
+                title={srv.shortDesc}
                 onClick={() => setServiceId(srv.id)}
-                className={`rounded-xl border p-2.5 text-right transition ${
+                className={`rounded-xl border px-2 py-2 text-center text-[11px] font-bold leading-tight transition truncate ${
                   serviceId === srv.id
-                    ? "border-primary bg-primary/10 text-primary"
+                    ? "border-primary bg-primary text-primary-foreground shadow-2xs"
                     : "border-border bg-surface hover:bg-surface-subtle text-foreground"
                 }`}
               >
-                <p className="text-xs font-bold leading-snug">{srv.label}</p>
-                <p className="text-[10px] text-muted-foreground truncate mt-0.5">{srv.shortDesc}</p>
+                {srv.label}
               </button>
             ))}
           </div>
@@ -333,35 +357,39 @@ export function MachineTransactionDialog({
             />
           </Field>
 
-          {amount > 0 && (
-            <div className="rounded-xl border border-border bg-surface-subtle/60 p-3 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">المطلوب من العميل كاش:</span>
-                <span className="text-sm font-black text-primary">
-                  {formatCurrency(totalFromCustomer)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">خصم من رصيد المكنة:</span>
-                <span className={`font-bold ${nextMachine < 0 ? "text-destructive" : "text-foreground"}`}>
-                  -{formatCurrency(amount)} (المتبقي: {formatCurrency(nextMachine)})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">إضافة للدرج النقدي:</span>
-                <span className="font-bold text-emerald-600">
-                  +{formatCurrency(totalFromCustomer)} (المتبقي: {formatCurrency(nextCash)})
-                </span>
-              </div>
-              {nextMachine < 0 && (
-                <p className="text-[11px] font-bold text-destructive pt-1">
-                  تنبيه: رصيد المكنة الحالي أقل من قيمة المعاملة — يمكنك تغذيته من زر «إيداع / مصروف».
-                </p>
-              )}
+          {/* Compact fixed 3-column summary */}
+          <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-surface-subtle/60 p-2.5 text-center text-[11px]">
+            <div className="min-w-0">
+              <p className="text-[10px] text-muted-foreground truncate">المطلوب كاش</p>
+              <p className="font-black text-primary num truncate">
+                {formatCurrency(totalFromCustomer)}
+              </p>
             </div>
+            <div className="min-w-0 border-x border-border/60 px-1">
+              <p className="text-[10px] text-muted-foreground truncate">المكنة بعد العملية</p>
+              <p
+                className={`font-black num truncate ${
+                  nextMachine < 0 ? "text-destructive" : "text-foreground"
+                }`}
+              >
+                {formatCurrency(nextMachine)}
+              </p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[10px] text-muted-foreground truncate">الدرج بعد العملية</p>
+              <p className="font-black text-emerald-600 dark:text-emerald-400 num truncate">
+                {formatCurrency(nextCash)}
+              </p>
+            </div>
+          </div>
+
+          {nextMachine < 0 && amount > 0 && (
+            <p className="text-[11px] font-bold text-destructive text-center">
+              تنبيه: رصيد المكنة أقل من قيمة المعاملة — غذّيه من زر «مصروف / إيداع».
+            </p>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
@@ -441,19 +469,19 @@ export function QuickTreasuryEntryDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto overflow-x-hidden p-5">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Landmark className="size-5 text-primary" />
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Landmark className="size-4.5 text-sky-600 dark:text-sky-400" />
             إيداع / مصروف / تغذية المكنة
           </DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5 min-w-0">
           <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => setKind("expense")}
-              className={`rounded-xl border px-2 py-2.5 text-xs font-bold transition ${
+              className={`rounded-xl border px-2 py-2 text-xs font-bold transition ${
                 kind === "expense"
                   ? "border-destructive bg-destructive/10 text-destructive"
                   : "border-border bg-surface text-muted-foreground hover:bg-surface-subtle"
@@ -464,7 +492,7 @@ export function QuickTreasuryEntryDialog({
             <button
               type="button"
               onClick={() => setKind("deposit")}
-              className={`rounded-xl border px-2 py-2.5 text-xs font-bold transition ${
+              className={`rounded-xl border px-2 py-2 text-xs font-bold transition ${
                 kind === "deposit"
                   ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                   : "border-border bg-surface text-muted-foreground hover:bg-surface-subtle"
@@ -475,7 +503,7 @@ export function QuickTreasuryEntryDialog({
             <button
               type="button"
               onClick={() => setKind("fund_machine")}
-              className={`rounded-xl border px-2 py-2.5 text-xs font-bold transition ${
+              className={`rounded-xl border px-2 py-2 text-xs font-bold transition ${
                 kind === "fund_machine"
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-surface text-muted-foreground hover:bg-surface-subtle"
@@ -511,33 +539,34 @@ export function QuickTreasuryEntryDialog({
             </p>
           )}
 
-          <Field label="المبلغ (ج.م)">
-            <Input
-              type="number"
-              step="any"
-              min="0"
-              autoFocus
-              value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value)}
-              placeholder="0"
-            />
-          </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="المبلغ (ج.م)">
+              <Input
+                type="number"
+                step="any"
+                min="0"
+                autoFocus
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                placeholder="0"
+              />
+            </Field>
+            <Field label="الوصف / السبب">
+              <Input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder={
+                  kind === "expense"
+                    ? "مثال: كهرباء، شاي..."
+                    : kind === "deposit"
+                      ? "مثال: زيادة عهدة"
+                      : "مثال: شحن فوري"
+                }
+              />
+            </Field>
+          </div>
 
-          <Field label="الوصف / السبب">
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                kind === "expense"
-                  ? "مثال: كهرباء، شاي، مشتريات..."
-                  : kind === "deposit"
-                    ? "مثال: زيادة عهدة / إيداع رأس مال"
-                    : "مثال: شحن رصيد مكنة فوري"
-              }
-            />
-          </Field>
-
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>

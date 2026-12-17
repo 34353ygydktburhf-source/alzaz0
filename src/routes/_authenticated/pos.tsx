@@ -1327,7 +1327,7 @@ function Register({ shift }: { shift: Shift }) {
                 title="تحويل محفظة (سحب أو إيداع)"
               >
                 <Wallet className="size-3" />
-                <span className="hidden xl:inline">محفظة</span>
+                <span>محفظة</span>
               </button>
 
               <button
@@ -1337,7 +1337,7 @@ function Register({ shift }: { shift: Shift }) {
                 title="معاملات المكنة (شحن / كروت / فواتير)"
               >
                 <Smartphone className="size-3" />
-                <span className="hidden xl:inline">المكنة</span>
+                <span>المكنة</span>
               </button>
 
               <button
@@ -1347,7 +1347,7 @@ function Register({ shift }: { shift: Shift }) {
                 title="إيداع / مصروف / تغذية المكنة"
               >
                 <Landmark className="size-3" />
-                <span className="hidden xl:inline">إيداع / مصروف</span>
+                <span>مصروف</span>
               </button>
 
               <button

@@ -275,7 +275,8 @@ function SettingsPage() {
           setLocalAccounts(getLocalAccounts());
           await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
-          toast.success("تمت استعادة النسخة الاحتياطية الكاملة بنجاح");
+          toast.success("تمت استعادة النسخة الاحتياطية الكاملة — جاري تحديث الشاشة...");
+          setTimeout(() => window.location.reload(), 600);
           return;
         }
 
@@ -972,7 +973,8 @@ function SettingsPage() {
                           void qc.invalidateQueries();
                           const list = await window.livDesktop.listBackups();
                           if (list) setDesktopBackups(list);
-                          toast.success("تم حفظ نسخة أمان واستعادة النسخة الاحتياطية بنجاح");
+                          toast.success("تم حفظ نسخة أمان واستعادة البيانات — جاري تحديث الشاشة...");
+                          setTimeout(() => window.location.reload(), 600);
                           setRestoreTarget(null);
                         } else {
                           toast.error("تعذر قراءة ملف النسخة الاحتياطية");

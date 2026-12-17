@@ -1,3 +1,4 @@
+import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
@@ -186,6 +187,17 @@ export const MOCK_SUPPLIERS: MockSupplier[] = [
   },
 ];
 
+
+function safeWriteStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(key, value);
+    void syncSnapshotToDesktopDisk();
+  } catch (err) {
+    console.warn("Storage write failed:", key, err);
+  }
+}
+
 const STORAGE_PRODUCTS_KEY = "liv:mock-products";
 const STORAGE_CATEGORIES_KEY = "liv:mock-categories";
 const STORAGE_CUSTOMERS_KEY = "liv:mock-customers";
@@ -208,7 +220,7 @@ export function getMockProducts(): Product[] {
 
 export function saveMockProducts(products: Product[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_PRODUCTS_KEY, JSON.stringify(products));
+  safeWriteStorage(STORAGE_PRODUCTS_KEY, JSON.stringify(products));
 }
 
 export function getMockCategories(): Category[] {
@@ -360,7 +372,7 @@ export function addMockCategory(name: string): Category {
   };
   const updated = [...current, newCat];
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(updated));
+    safeWriteStorage(STORAGE_CATEGORIES_KEY, JSON.stringify(updated));
   }
   return newCat;
 }
@@ -368,7 +380,7 @@ export function addMockCategory(name: string): Category {
 export function deleteMockCategory(id: string): void {
   const remaining = getMockCategories().filter((c) => c.id !== id);
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(remaining));
+    safeWriteStorage(STORAGE_CATEGORIES_KEY, JSON.stringify(remaining));
   }
   const prods = getMockProducts();
   let changed = false;
@@ -457,7 +469,7 @@ export function getMockHeldSales(): MockHeldSale[] {
 
 export function saveMockHeldSales(sales: MockHeldSale[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_HELD_SALES_KEY, JSON.stringify(sales));
+  safeWriteStorage(STORAGE_HELD_SALES_KEY, JSON.stringify(sales));
 }
 
 export function addMockHeldSale(
@@ -500,7 +512,7 @@ export function getMockMovements(): Movement[] {
 
 export function saveMockMovements(moves: Movement[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_MOVEMENTS_KEY, JSON.stringify(moves));
+  safeWriteStorage(STORAGE_MOVEMENTS_KEY, JSON.stringify(moves));
 }
 
 export function addMockMovement(input: {
@@ -581,7 +593,7 @@ export function getMockInvoices(): InvoiceDetails[] {
 
 export function saveMockInvoices(list: InvoiceDetails[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_MOCK_INVOICES_KEY, JSON.stringify(list));
+  safeWriteStorage(STORAGE_MOCK_INVOICES_KEY, JSON.stringify(list));
 }
 
 export function addMockInvoice(details: InvoiceDetails): void {

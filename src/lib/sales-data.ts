@@ -323,18 +323,28 @@ export const shiftCashMovesQuery = (shiftId: string) =>
   queryOptions({
     queryKey: ["pos-shift", shiftId, "cash-moves"],
     queryFn: async () => {
-      if (getStoredMockUser()) {
+      const mockUser = getStoredMockUser();
+      if (mockUser) {
+        let openedMs = 0;
+        try {
+          const rawShift = localStorage.getItem(`liv:mock-shift-${mockUser.id}`);
+          const parsed = rawShift ? (JSON.parse(rawShift) as { opened_at?: string }) : null;
+          openedMs = parsed?.opened_at ? new Date(parsed.opened_at).getTime() : 0;
+        } catch {
+          openedMs = 0;
+        }
+        const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
         const cashRefunds = getMockReturns()
-          .filter((r) => r.refund_method === "cash")
+          .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
           .reduce((a, r) => a + r.total, 0);
         const custCollections = getMockCustomerPayments()
-          .filter((p) => p.method === "cash")
+          .filter((p) => p.method === "cash" && inShift(p.created_at))
           .reduce((a, p) => a + p.amount, 0);
         const cashDeposits = getMockExpenses()
-          .filter((e) => e.kind === "deposit" && e.method === "cash")
+          .filter((e) => e.kind === "deposit" && e.method === "cash" && inShift(e.created_at))
           .reduce((a, e) => a + e.amount, 0);
         const cashExpenses = getMockExpenses()
-          .filter((e) => e.kind === "expense" && e.method === "cash")
+          .filter((e) => e.kind === "expense" && e.method === "cash" && inShift(e.created_at))
           .reduce((a, e) => a + e.amount, 0);
         return {
           cashRefunds: cashRefunds + cashExpenses,
