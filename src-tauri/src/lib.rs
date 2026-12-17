@@ -142,6 +142,10 @@ pub fn run() {
                 pending_exit_count,
             });
 
+            if let Some(win) = app.get_webview_window("main") {
+                win.open_devtools();
+            }
+
             Ok(())
         })
         .on_window_event(|window, event| {
