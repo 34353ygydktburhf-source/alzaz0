@@ -453,4 +453,21 @@ impl DesktopStorageManager {
             None
         }
     }
+
+    pub fn delete_backup(&self, file_path: String) -> bool {
+        let _guard = match self.io_lock.lock() {
+            Ok(g) => g,
+            Err(_) => return false,
+        };
+
+        let target = PathBuf::from(&file_path);
+        let file_name = match target.file_name().and_then(|n| n.to_str()) {
+            Some(name) => name,
+            None => return false,
+        };
+        if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
+            return false;
+        }
+        fs::remove_file(&target).is_ok()
+    }
 }

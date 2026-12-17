@@ -38,7 +38,9 @@ import { currentStaffQuery } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
 import {
   applyLocalStoreSnapshot,
+  collectLocalStoreSnapshot,
   isDesktopApp,
+  syncSnapshotToDesktopDisk,
   triggerDesktopBackup,
   type DesktopBackupInfo,
 } from "@/lib/desktop-bridge";
@@ -112,6 +114,9 @@ function SettingsPage() {
   const [desktopBackups, setDesktopBackups] = useState<DesktopBackupInfo[]>([]);
   const [restoreTarget, setRestoreTarget] = useState<DesktopBackupInfo | null>(null);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DesktopBackupInfo | null>(null);
+  const [deletingBackup, setDeletingBackup] = useState(false);
+  const [isDraggingBackup, setIsDraggingBackup] = useState(false);
   const [localAccounts, setLocalAccounts] = useState<LocalAccountPublic[]>(() =>
     getLocalAccounts(),
   );
@@ -193,8 +198,15 @@ function SettingsPage() {
   };
 
   const handleExportBackup = () => {
+    const nowIso = new Date().toISOString();
+    const snapshot = collectLocalStoreSnapshot();
     const payload = {
-      exportedAt: new Date().toISOString(),
+      app: "LIV Cashier",
+      version: 1,
+      reason: "manual",
+      created_at: nowIso,
+      exportedAt: nowIso,
+      snapshot,
       storeProfile: getStoreProfileSettings(),
       rolePermissions: localStorage.getItem("liv:role-permissions-v1"),
       staffList: localStorage.getItem("liv:staff-directory-v1"),
@@ -203,33 +215,109 @@ function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `liv-settings-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `liv-backup-${nowIso.replace(/[:.]/g, "-")}-manual.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success("تم تصدير نسخة احتياطية من الإعدادات والصلاحيات");
+    toast.success("تم تصدير نسخة احتياطية كاملة (تعمل على أي جهاز)");
+  };
+
+  const processBackupFile = (file: File) => {
+    if (!isAdmin) {
+      toast.error("استعادة النسخة الاحتياطية متاحة لحساب المالك فقط");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const raw = String(reader.result ?? "").replace(/^\uFEFF/, "");
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          toast.error("ملف النسخة الاحتياطية غير صالح");
+          return;
+        }
+
+        const isFullSnapshot =
+          parsed.snapshot && typeof parsed.snapshot === "object" && !Array.isArray(parsed.snapshot);
+        const hasLegacyFields = Boolean(
+          parsed.storeProfile || parsed.rolePermissions || parsed.staffList,
+        );
+        const rawSnapshotKeys = Object.keys(parsed).filter(
+          (k) => (k.startsWith("liv:") || k.startsWith("liv_")) && typeof parsed[k] === "string",
+        );
+
+        if (isFullSnapshot) {
+          if (isDesktopApp()) {
+            await triggerDesktopBackup("manual");
+          }
+          const cleanSnap: Record<string, string> = {};
+          for (const [k, v] of Object.entries(parsed.snapshot as Record<string, unknown>)) {
+            if (typeof v === "string") cleanSnap[k] = v;
+            else if (v !== null && v !== undefined) cleanSnap[k] = JSON.stringify(v);
+          }
+          applyLocalStoreSnapshot(cleanSnap);
+          setProfile(getStoreProfileSettings());
+          setLocalAccounts(getLocalAccounts());
+          await syncSnapshotToDesktopDisk();
+          void qc.invalidateQueries();
+          toast.success("تمت استعادة النسخة الاحتياطية الكاملة بنجاح");
+          return;
+        }
+
+        if (hasLegacyFields) {
+          if (parsed.storeProfile && typeof parsed.storeProfile === "object") {
+            saveStoreProfileSettings({
+              ...DEFAULT_STORE_PROFILE,
+              ...(parsed.storeProfile as Record<string, unknown>),
+            });
+            setProfile(getStoreProfileSettings());
+          }
+          if (typeof parsed.rolePermissions === "string") {
+            localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
+          } else if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
+            localStorage.setItem("liv:role-permissions-v1", JSON.stringify(parsed.rolePermissions));
+          }
+          if (typeof parsed.staffList === "string") {
+            localStorage.setItem("liv:staff-directory-v1", parsed.staffList);
+          } else if (parsed.staffList && typeof parsed.staffList === "object") {
+            localStorage.setItem("liv:staff-directory-v1", JSON.stringify(parsed.staffList));
+          }
+          setLocalAccounts(getLocalAccounts());
+          await syncSnapshotToDesktopDisk();
+          void qc.invalidateQueries();
+          toast.success("تمت استعادة إعدادات النسخة الاحتياطية بنجاح");
+          return;
+        }
+
+        if (rawSnapshotKeys.length > 0) {
+          if (isDesktopApp()) {
+            await triggerDesktopBackup("manual");
+          }
+          const cleanSnap: Record<string, string> = {};
+          for (const k of rawSnapshotKeys) {
+            cleanSnap[k] = String(parsed[k]);
+          }
+          applyLocalStoreSnapshot(cleanSnap);
+          setProfile(getStoreProfileSettings());
+          setLocalAccounts(getLocalAccounts());
+          await syncSnapshotToDesktopDisk();
+          void qc.invalidateQueries();
+          toast.success("تمت استعادة بيانات النسخة الاحتياطية بنجاح");
+          return;
+        }
+
+        toast.error("ملف النسخة الاحتياطية غير مدعوم أو لا يحتوي على بيانات LIV Cashier");
+      } catch {
+        toast.error("تعذر قراءة ملف JSON — تأكد أنه ملف نسخة احتياطية صالح");
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleImportBackup = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        if (parsed.storeProfile) {
-          saveStoreProfileSettings({ ...DEFAULT_STORE_PROFILE, ...parsed.storeProfile });
-          setProfile(getStoreProfileSettings());
-        }
-        if (parsed.rolePermissions)
-          localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
-        if (parsed.staffList) localStorage.setItem("liv:staff-directory-v1", parsed.staffList);
-        void qc.invalidateQueries();
-        toast.success("تمت استعادة النسخة الاحتياطية بنجاح");
-      } catch {
-        toast.error("ملف النسخة الاحتياطية غير صالح");
-      }
-    };
-    reader.readAsText(file);
+    processBackupFile(file);
   };
 
   const handleResetProfile = () => {
@@ -637,29 +725,77 @@ function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <DatabaseBackup className="size-5 text-primary" />
-                النسخ الاحتياطي واستعادة الإعدادات
+                النسخ الاحتياطي والاستعادة الشاملة
               </CardTitle>
               <CardDescription>
-                احتفظ بنسخة احتياطية من إعدادات المتجر، البانر، مصفوفة الصلاحيات، ودليل الموظفين في
-                ملف JSON.
+                تصدير واستيراد نسخة كاملة (المنتجات، الفواتير، العملاء، الموردين، الإعدادات،
+                والصلاحيات) بصيغة JSON متوافقة بين جميع الأجهزة، مع دعم السحب والإفلات.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-wrap items-center gap-3">
-              <Button type="button" onClick={handleExportBackup} className="gap-2">
-                <Download className="size-4" />
-                <span>تصدير نسخة احتياطية (JSON)</span>
-              </Button>
-              {isAdmin && (
-                <label className="cursor-pointer inline-flex items-center gap-2 rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold hover:bg-secondary/80 transition">
-                  <Upload className="size-4" />
-                  <span>استيراد نسخة احتياطية</span>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="button" onClick={handleExportBackup} className="gap-2">
+                  <Download className="size-4" />
+                  <span>تصدير نسخة احتياطية كاملة (JSON)</span>
+                </Button>
+                {isAdmin && (
+                  <label className="cursor-pointer inline-flex items-center gap-2 rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold hover:bg-secondary/80 transition">
+                    <Upload className="size-4" />
+                    <span>اختيار ملف للاستعادة</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={handleImportBackup}
+                    />
+                  </label>
+                )}
+              </div>
+
+              {isAdmin ? (
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!isDraggingBackup) setIsDraggingBackup(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingBackup(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setIsDraggingBackup(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) processBackupFile(file);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-6 text-center cursor-pointer transition ${
+                    isDraggingBackup
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-surface-subtle/40 hover:border-primary/50 hover:bg-surface-subtle/70 text-muted-foreground"
+                  }`}
+                >
+                  <Upload className="size-6" />
+                  <p className="text-xs font-bold text-foreground">
+                    اسحب وأفلت ملف النسخة الاحتياطية (.json) هنا للاستعادة الفورية
+                  </p>
+                  <p className="text-[11px]">
+                    يدعم ملفات النسخ الكامل من جهاز آخر (liv-backup-*.json) أو ملفات الإعدادات
+                    القديمة
+                  </p>
                   <input
                     type="file"
-                    accept="application/json"
+                    accept=".json,application/json"
                     className="hidden"
                     onChange={handleImportBackup}
                   />
                 </label>
+              ) : (
+                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  استعادة وحذف النسخ الاحتياطية متاح لحساب المالك فقط لحماية بيانات المحل.
+                </div>
               )}
             </CardContent>
           </Card>
@@ -739,8 +875,8 @@ function SettingsPage() {
                       <p className="text-xs font-bold text-foreground">
                         آخر النسخ المحفوظة على القرص ({desktopBackups.length}):
                       </p>
-                      <div className="max-h-48 overflow-y-auto space-y-1.5">
-                        {desktopBackups.slice(0, 10).map((b) => (
+                      <div className="max-h-60 overflow-y-auto space-y-1.5">
+                        {desktopBackups.map((b) => (
                           <div
                             key={b.filePath}
                             className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-xs"
@@ -759,14 +895,26 @@ function SettingsPage() {
                               </p>
                             </div>
                             {isAdmin && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => setRestoreTarget(b)}
-                              >
-                                استعادة
-                              </Button>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => setRestoreTarget(b)}
+                                >
+                                  استعادة
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="size-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  title="حذف هذه النسخة الاحتياطية"
+                                  onClick={() => setDeleteTarget(b)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </div>
                             )}
                           </div>
                         ))}
@@ -805,6 +953,38 @@ function SettingsPage() {
                         }
                       } finally {
                         setRestoringBackup(false);
+                      }
+                    }}
+                  />
+                  <ConfirmDialog
+                    open={Boolean(deleteTarget)}
+                    onOpenChange={(open) => {
+                      if (!open && !deletingBackup) setDeleteTarget(null);
+                    }}
+                    title="حذف النسخة الاحتياطية؟"
+                    description={
+                      deleteTarget
+                        ? `سيتم حذف الملف (${deleteTarget.fileName}) نهائياً من مجلد النسخ الاحتياطية ولا يمكن التراجع عن ذلك.`
+                        : undefined
+                    }
+                    confirmLabel="حذف نهائي"
+                    tone="danger"
+                    loading={deletingBackup}
+                    onConfirm={async () => {
+                      if (!deleteTarget || !window.livDesktop?.deleteBackup) return;
+                      setDeletingBackup(true);
+                      try {
+                        const ok = await window.livDesktop.deleteBackup(deleteTarget.filePath);
+                        if (ok) {
+                          const list = await window.livDesktop.listBackups();
+                          setDesktopBackups(list);
+                          toast.success("تم حذف النسخة الاحتياطية");
+                          setDeleteTarget(null);
+                        } else {
+                          toast.error("تعذر حذف ملف النسخة الاحتياطية");
+                        }
+                      } finally {
+                        setDeletingBackup(false);
                       }
                     }}
                   />

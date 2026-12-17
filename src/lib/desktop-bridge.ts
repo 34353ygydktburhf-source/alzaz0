@@ -22,6 +22,7 @@ export interface LivDesktopApi {
   chooseBackupDir: () => Promise<string | null>;
   listBackups: () => Promise<DesktopBackupInfo[]>;
   restoreBackup: (filePath: string) => Promise<Record<string, string> | null>;
+  deleteBackup?: (filePath: string) => Promise<boolean>;
   setPendingExitState: (pendingCount: number) => void;
   openExternal?: (appUrl: string, webUrl: string) => Promise<{ ok: boolean }>;
 }
@@ -70,6 +71,7 @@ export function initTauriDesktopBridge(): void {
     chooseBackupDir: () => invoke<string | null>("choose_backup_dir"),
     listBackups: () => invoke<DesktopBackupInfo[]>("list_backups"),
     restoreBackup: (filePath) => invoke<Record<string, string> | null>("restore_backup", { filePath }),
+    deleteBackup: (filePath) => invoke<boolean>("delete_backup", { filePath }),
     setPendingExitState: (pendingCount) => {
       void invoke<void>("set_pending_exit_state", { pendingCount });
     },
