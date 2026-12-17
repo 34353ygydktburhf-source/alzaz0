@@ -173,6 +173,22 @@
 
   html {
     -webkit-tap-highlight-color: transparent;
+    font-size: 16px;
+  }
+  @media (min-width: 1536px) {
+    html {
+      font-size: 17px;
+    }
+  }
+  @media (min-width: 1920px) {
+    html {
+      font-size: 18.5px;
+    }
+  }
+  @media (min-width: 2300px) {
+    html {
+      font-size: 20px;
+    }
   }
 
   body {
@@ -182,7 +198,7 @@
     font-size: 0.9375rem;
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;
-    text-rendering: optimizeLegibility;
+    text-rendering: auto;
   }
 
   h1,
@@ -264,7 +280,7 @@
 
 @utility page-container {
   width: 100%;
-  max-width: 96rem;
+  max-width: 112rem;
   margin-inline: auto;
   padding: 1rem;
   @media (min-width: 768px) {

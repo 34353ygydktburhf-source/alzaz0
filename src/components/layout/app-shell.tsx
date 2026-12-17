@@ -75,9 +75,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     notifyDesktopPendingExit(heldSales.length);
   }, [heldSales.length]);
 
-  // Desktop mode: schedule periodic backups every 30 min & flush synchronously on close
+  // Desktop mode: ensure a backup exists at least every 3 days, plus periodic 30 min backups
   useEffect(() => {
     if (!isDesktopApp()) return;
+    if (window.livDesktop) {
+      void window.livDesktop
+        .listBackups()
+        .then((list) => {
+          const latest = list[0];
+          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+          if (!latest || Date.now() - new Date(latest.createdAt).getTime() >= threeDaysMs) {
+            void triggerDesktopBackup("periodic");
+          }
+        })
+        .catch(() => {
+          // ignore
+        });
+    }
     const periodic = window.setInterval(
       () => {
         void triggerDesktopBackup("periodic");

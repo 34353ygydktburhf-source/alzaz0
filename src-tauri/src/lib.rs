@@ -55,6 +55,25 @@ async fn get_backup_dir(state: State<'_, AppState>) -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn open_backup_dir(state: State<'_, AppState>) -> Result<SaveResult, String> {
+    let storage = Arc::clone(&state.storage);
+    let dir = tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
+        .await
+        .map_err(|e| e.to_string())?;
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = std::process::Command::new("explorer").arg(&dir).spawn();
+        return Ok(SaveResult { ok: status.is_ok() });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dir;
+        Ok(SaveResult { ok: false })
+    }
+}
+
+#[tauri::command]
 async fn choose_backup_dir(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -181,6 +200,7 @@ pub fn run() {
             save_store_data,
             save_backup,
             get_backup_dir,
+            open_backup_dir,
             choose_backup_dir,
             list_backups,
             restore_backup,

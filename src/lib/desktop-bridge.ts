@@ -18,6 +18,7 @@ export interface LivDesktopApi {
     reason: BackupReason,
   ) => Promise<{ ok: boolean; filePath?: string; backupDir?: string }>;
   getBackupDir: () => Promise<string>;
+  openBackupDir?: () => Promise<{ ok: boolean }>;
   chooseBackupDir: () => Promise<string | null>;
   listBackups: () => Promise<DesktopBackupInfo[]>;
   restoreBackup: (filePath: string) => Promise<Record<string, string> | null>;
@@ -65,6 +66,7 @@ export function initTauriDesktopBridge(): void {
         reason,
       }),
     getBackupDir: () => invoke<string>("get_backup_dir"),
+    openBackupDir: () => invoke<{ ok: boolean }>("open_backup_dir"),
     chooseBackupDir: () => invoke<string | null>("choose_backup_dir"),
     listBackups: () => invoke<DesktopBackupInfo[]>("list_backups"),
     restoreBackup: (filePath) => invoke<Record<string, string> | null>("restore_backup", { filePath }),

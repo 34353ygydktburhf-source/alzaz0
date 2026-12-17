@@ -655,6 +655,17 @@ function SettingsPage() {
                         size="sm"
                         variant="outline"
                         onClick={async () => {
+                          const res = await window.livDesktop?.openBackupDir?.();
+                          if (!res?.ok) toast.error("تعذر فتح مجلد النسخ الاحتياطية");
+                        }}
+                      >
+                        فتح المجلد
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
                           const dir = await window.livDesktop?.chooseBackupDir();
                           if (dir) {
                             setDesktopBackupDir(dir);

@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { CurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
-import { isDesktopApp } from "@/lib/desktop-bridge";
 import { shouldUseSupabase } from "@/lib/runtime-mode";
 import { logoutMock } from "@/lib/mock-auth";
 import { ROLE_LABELS, primaryRole } from "@/lib/navigation";
@@ -84,7 +83,7 @@ export function UserMenu({ staff }: { staff: CurrentStaff | null | undefined }) 
   }
 
   return (
-    <DropdownMenu dir="rtl">
+    <DropdownMenu dir="rtl" modal={false}>
       <DropdownMenuTrigger className="flex items-center gap-2 rounded-xl p-1 pe-2 transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Avatar className="size-9 rounded-lg border border-border">
           {avatarUrl && (
@@ -119,18 +118,14 @@ export function UserMenu({ staff }: { staff: CurrentStaff | null | undefined }) 
           )}
         </DropdownMenuLabel>
 
-        {!isDesktopApp() && (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => void handleSignOut()}
-              className="gap-2 rounded-lg py-2 text-destructive focus:bg-destructive-soft focus:text-destructive cursor-pointer"
-            >
-              <LogOut className="size-4" />
-              تسجيل الخروج
-            </DropdownMenuItem>
-          </>
-        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => void handleSignOut()}
+          className="gap-2 rounded-lg py-2 text-destructive focus:bg-destructive-soft focus:text-destructive cursor-pointer"
+        >
+          <LogOut className="size-4" />
+          تسجيل الخروج
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
