@@ -655,6 +655,8 @@ function Register({ shift }: { shift: Shift }) {
     requestedQty: number,
     maxStock: number,
     name: string,
+    batchId?: string | null,
+    unitPrice?: number,
   ) => {
     if (
       requestedQty > maxStock &&
@@ -665,7 +667,29 @@ function Register({ shift }: { shift: Shift }) {
         `المطلوب (${requestedQty}) يتجاوز المعروض/المتوفر (${maxStock}) من "${name}" — سيتم التحقق قبل الدفع.`,
       );
     }
-    setLines((c) => setLineQuantity(c, productId, requestedQty, { allowBackorder: true }));
+    setLines((c) => {
+      const sameProductCount = c.filter((x) => x.productId === productId).length;
+      if (sameProductCount <= 1 || unitPrice === undefined) {
+        return setLineQuantity(c, productId, requestedQty, { allowBackorder: true });
+      }
+      if (!Number.isFinite(requestedQty) || requestedQty <= 0) {
+        return c.filter(
+          (x) =>
+            !(
+              x.productId === productId &&
+              (x.batchId ?? null) === (batchId ?? null) &&
+              Math.abs(x.price - unitPrice) < 0.001
+            ),
+        );
+      }
+      return c.map((x) =>
+        x.productId === productId &&
+        (x.batchId ?? null) === (batchId ?? null) &&
+        Math.abs(x.price - unitPrice) < 0.001
+          ? { ...x, quantity: round2(requestedQty) }
+          : x,
+      );
+    });
   };
 
   const stockValidation = useMemo(
@@ -1486,6 +1510,8 @@ function Register({ shift }: { shift: Shift }) {
                             round2(l.quantity - (isWeightUnit(l.unit) ? 0.25 : 1)),
                             l.stock,
                             l.name,
+                            l.batchId ?? null,
+                            l.price,
                           )
                         }
                         className="size-7 rounded-lg border border-border bg-surface flex items-center justify-center text-foreground hover:bg-surface-subtle active:scale-95 transition"
@@ -1501,7 +1527,14 @@ function Register({ shift }: { shift: Shift }) {
                         step="any"
                         value={l.quantity}
                         onChange={(e) =>
-                          updateQuantity(l.productId, Number(e.target.value), l.stock, l.name)
+                          updateQuantity(
+                            l.productId,
+                            Number(e.target.value),
+                            l.stock,
+                            l.name,
+                            l.batchId ?? null,
+                            l.price,
+                          )
                         }
                       />
 
@@ -1515,6 +1548,8 @@ function Register({ shift }: { shift: Shift }) {
                             round2(l.quantity + (isWeightUnit(l.unit) ? 0.25 : 1)),
                             l.stock,
                             l.name,
+                            l.batchId ?? null,
+                            l.price,
                           )
                         }
                         className="size-7 rounded-lg border border-border bg-surface flex items-center justify-center text-foreground hover:bg-surface-subtle active:scale-95 transition disabled:opacity-40"
@@ -1873,15 +1908,29 @@ function Register({ shift }: { shift: Shift }) {
           onClose={() => setScaleProduct(null)}
           onConfirm={(weightKg) => {
             const eff = getEffectiveProductPrice(scaleProduct);
-            const r = addToCart(
-              lines,
-              {
-                ...scaleProduct,
-                price: eff.effectivePrice,
-                originalPrice: eff.hasDiscount ? eff.originalPrice : undefined,
-              },
-              weightKg,
-            );
+            const sellable = {
+              ...scaleProduct,
+              price: eff.effectivePrice,
+              originalPrice: eff.hasDiscount ? eff.originalPrice : undefined,
+            };
+            const batches = getProductBatchesLIFO(scaleProduct.id);
+            if (batches.length > 0) {
+              const currentQty = lines
+                .filter((l) => l.productId === scaleProduct.id)
+                .reduce((acc, l) => acc + l.quantity, 0);
+              const nextQty = round2(currentQty + weightKg);
+              const allocations = allocateFromBatchesLIFO(
+                scaleProduct.id,
+                nextQty,
+                eff.effectivePrice,
+                Number(scaleProduct.cost ?? 0),
+              );
+              const nextLines = applyBatchAllocationsToCart(lines, sellable, allocations);
+              setLines(nextLines);
+              setScaleProduct(null);
+              return;
+            }
+            const r = addToCart(lines, sellable, weightKg);
             if (r.ok) {
               setLines(r.lines);
               setScaleProduct(null);
