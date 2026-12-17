@@ -470,4 +470,41 @@ impl DesktopStorageManager {
         }
         fs::remove_file(&target).is_ok()
     }
+
+    pub fn save_export_file(&self, file_name: String, content: String) -> BackupSaveResult {
+        let _guard = match self.io_lock.lock() {
+            Ok(g) => g,
+            Err(_) => {
+                return BackupSaveResult {
+                    ok: false,
+                    file_path: None,
+                    backup_dir: None,
+                }
+            }
+        };
+
+        let safe_name = Path::new(&file_name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("liv-export.txt");
+
+        let backup_dir_str = self.get_backup_dir();
+        let backup_dir = PathBuf::from(&backup_dir_str);
+        let _ = fs::create_dir_all(&backup_dir);
+        let file_path = backup_dir.join(safe_name);
+
+        match fs::write(&file_path, content.as_bytes()) {
+            Ok(()) => BackupSaveResult {
+                ok: true,
+                file_path: Some(file_path.to_string_lossy().to_string()),
+                backup_dir: Some(backup_dir_str),
+            },
+            Err(_) => BackupSaveResult {
+                ok: false,
+                file_path: None,
+                backup_dir: None,
+            },
+        }
+    }
 }

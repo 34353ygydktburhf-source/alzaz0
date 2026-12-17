@@ -23,6 +23,10 @@ export interface LivDesktopApi {
   listBackups: () => Promise<DesktopBackupInfo[]>;
   restoreBackup: (filePath: string) => Promise<Record<string, string> | null>;
   deleteBackup?: (filePath: string) => Promise<boolean>;
+  saveExportFile?: (
+    fileName: string,
+    content: string,
+  ) => Promise<{ ok: boolean; filePath?: string; backupDir?: string }>;
   setPendingExitState: (pendingCount: number) => void;
   openExternal?: (appUrl: string, webUrl: string) => Promise<{ ok: boolean }>;
 }
@@ -72,6 +76,11 @@ export function initTauriDesktopBridge(): void {
     listBackups: () => invoke<DesktopBackupInfo[]>("list_backups"),
     restoreBackup: (filePath) => invoke<Record<string, string> | null>("restore_backup", { filePath }),
     deleteBackup: (filePath) => invoke<boolean>("delete_backup", { filePath }),
+    saveExportFile: (fileName, content) =>
+      invoke<{ ok: boolean; filePath?: string; backupDir?: string }>("save_export_file", {
+        fileName,
+        content,
+      }),
     setPendingExitState: (pendingCount) => {
       void invoke<void>("set_pending_exit_state", { pendingCount });
     },
@@ -191,4 +200,34 @@ export function notifyDesktopPendingExit(pendingCount: number) {
   if (isDesktopApp() && window.livDesktop) {
     window.livDesktop.setPendingExitState(pendingCount);
   }
+}
+
+/** Saves an exported file (CSV or JSON). On Windows Desktop it writes to the backup folder and opens it. */
+export async function saveExportedFile(
+  fileName: string,
+  content: string,
+  mimeType: string,
+  openFolder = true,
+): Promise<{ mode: "desktop" | "browser"; filePath?: string; backupDir?: string }> {
+  if (isDesktopApp() && window.livDesktop?.saveExportFile) {
+    try {
+      const res = await window.livDesktop.saveExportFile(fileName, content);
+      if (res.ok) {
+        if (openFolder) {
+          void window.livDesktop.openBackupDir?.();
+        }
+        return { mode: "desktop", filePath: res.filePath, backupDir: res.backupDir };
+      }
+    } catch {
+      // Fall back to browser download below.
+    }
+  }
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+  return { mode: "browser" };
 }

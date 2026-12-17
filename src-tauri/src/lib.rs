@@ -129,6 +129,18 @@ async fn delete_backup(state: State<'_, AppState>, file_path: String) -> Result<
 }
 
 #[tauri::command]
+async fn save_export_file(
+    state: State<'_, AppState>,
+    file_name: String,
+    content: String,
+) -> Result<BackupSaveResult, String> {
+    let storage = Arc::clone(&state.storage);
+    tauri::async_runtime::spawn_blocking(move || storage.save_export_file(file_name, content))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
     state
         .pending_exit_count
@@ -213,6 +225,7 @@ pub fn run() {
             list_backups,
             restore_backup,
             delete_backup,
+            save_export_file,
             set_pending_exit_state,
             open_external
         ])

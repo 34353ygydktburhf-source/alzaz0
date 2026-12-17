@@ -40,6 +40,7 @@ import {
   applyLocalStoreSnapshot,
   collectLocalStoreSnapshot,
   isDesktopApp,
+  saveExportedFile,
   syncSnapshotToDesktopDisk,
   triggerDesktopBackup,
   type DesktopBackupInfo,
@@ -197,8 +198,9 @@ function SettingsPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleExportBackup = () => {
+  const handleExportBackup = async () => {
     const nowIso = new Date().toISOString();
+    const fileName = `liv-backup-${nowIso.replace(/[:.]/g, "-")}-manual.json`;
     const snapshot = collectLocalStoreSnapshot();
     const payload = {
       app: "LIV Cashier",
@@ -211,14 +213,27 @@ function SettingsPage() {
       rolePermissions: localStorage.getItem("liv:role-permissions-v1"),
       staffList: localStorage.getItem("liv:staff-directory-v1"),
     };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `liv-backup-${nowIso.replace(/[:.]/g, "-")}-manual.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("تم تصدير نسخة احتياطية كاملة (تعمل على أي جهاز)");
+    const res = await saveExportedFile(
+      fileName,
+      JSON.stringify(payload, null, 2),
+      "application/json",
+      true,
+    );
+    if (res.mode === "desktop") {
+      if (window.livDesktop) {
+        const list = await window.livDesktop.listBackups();
+        setDesktopBackups(list);
+      }
+      toast.success(`تم حفظ النسخة الكاملة وفتح المجلد: ${fileName}`, {
+        description: res.filePath,
+        action: {
+          label: "فتح المجلد",
+          onClick: () => void window.livDesktop?.openBackupDir?.(),
+        },
+      });
+    } else {
+      toast.success(`تم تنزيل النسخة الكاملة في مجلد التنزيلات: ${fileName}`);
+    }
   };
 
   const processBackupFile = (file: File) => {
@@ -736,7 +751,7 @@ function SettingsPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <Button type="button" onClick={handleExportBackup} className="gap-2">
                   <Download className="size-4" />
-                  <span>تصدير نسخة احتياطية كاملة (JSON)</span>
+                  <span>تصدير ملف لنقله لجهاز آخر (JSON)</span>
                 </Button>
                 {isAdmin && (
                   <label className="cursor-pointer inline-flex items-center gap-2 rounded-lg border border-border bg-secondary px-4 py-2 text-sm font-semibold hover:bg-secondary/80 transition">
@@ -857,7 +872,13 @@ function SettingsPage() {
                         onClick={async () => {
                           const res = await triggerDesktopBackup("manual");
                           if (res.ok) {
-                            toast.success("تم حفظ نسخة احتياطية جديدة على القرص");
+                            toast.success("تم حفظ نسخة كاملة على هذا الجهاز", {
+                              description: res.filePath,
+                              action: {
+                                label: "فتح المجلد",
+                                onClick: () => void window.livDesktop?.openBackupDir?.(),
+                              },
+                            });
                             const list = await window.livDesktop?.listBackups();
                             if (list) setDesktopBackups(list);
                           } else {
@@ -865,7 +886,7 @@ function SettingsPage() {
                           }
                         }}
                       >
-                        نسخ احتياطي الآن
+                        حفظ نسخة على هذا الجهاز
                       </Button>
                     </div>
                   </div>

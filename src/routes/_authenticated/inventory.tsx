@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
@@ -243,14 +244,20 @@ function InventoryPage() {
     const csv =
       "\uFEFF" +
       csvRows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `جرد-المخزون.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success("تم تصدير جرد المخزون بنجاح");
+    const fileName = "جرد-المخزون.csv";
+    void saveExportedFile(fileName, csv, "text/csv;charset=utf-8;", true).then((res) => {
+      if (res.mode === "desktop") {
+        toast.success(`تم حفظ ${fileName} وفتح المجلد`, {
+          description: res.filePath,
+          action: {
+            label: "فتح المجلد",
+            onClick: () => void window.livDesktop?.openBackupDir?.(),
+          },
+        });
+      } else {
+        toast.success(`تم تنزيل الملف في مجلد التنزيلات: ${fileName}`);
+      }
+    });
   };
 
   const handlePrintShortageSheet = () => {
