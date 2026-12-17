@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -56,7 +57,8 @@ struct BackupPayload {
 
 pub struct DesktopStorageManager {
     data_dir: PathBuf,
-    store_file: PathBuf,
+    db_file: PathBuf,
+    legacy_store_file: PathBuf,
     config_file: PathBuf,
     io_lock: Mutex<()>,
 }
@@ -64,19 +66,85 @@ pub struct DesktopStorageManager {
 impl DesktopStorageManager {
     pub fn new(app_data_dir: PathBuf) -> Self {
         let data_dir = app_data_dir.join("data");
-        let store_file = data_dir.join("store-data.json");
+        let db_file = data_dir.join("store.db");
+        let legacy_store_file = data_dir.join("store-data.json");
         let config_file = data_dir.join("desktop-config.json");
         let _ = fs::create_dir_all(&data_dir);
-        Self {
+
+        let manager = Self {
             data_dir,
-            store_file,
+            db_file,
+            legacy_store_file,
             config_file,
             io_lock: Mutex::new(()),
-        }
+        };
+
+        let _ = manager.init_and_migrate_db();
+        manager
     }
 
-    /// Windows-safe atomic JSON write: writes to a temporary file, flushes to disk,
-    /// then replaces the destination with short retries in case antivirus briefly holds a lock.
+    fn open_db(&self) -> rusqlite::Result<Connection> {
+        let conn = Connection::open(&self.db_file)?;
+        conn.busy_timeout(Duration::from_millis(5000))?;
+        let _ = conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             CREATE TABLE IF NOT EXISTS kv_store (
+               key TEXT PRIMARY KEY,
+               value TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );",
+        )?;
+        Ok(conn)
+    }
+
+    /// Initializes SQLite schema and performs a one-time safe migration from legacy store-data.json
+    /// if the database is empty and the JSON file exists.
+    fn init_and_migrate_db(&self) -> Result<(), String> {
+        let _guard = self.io_lock.lock().map_err(|_| "IO lock poisoned".to_string())?;
+        let mut conn = self.open_db().map_err(|e| e.to_string())?;
+
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))
+            .unwrap_or(0);
+
+        if count == 0 && self.legacy_store_file.exists() {
+            if let Ok(raw) = fs::read_to_string(&self.legacy_store_file) {
+                if let Ok(snapshot) = serde_json::from_str::<HashMap<String, String>>(&raw) {
+                    if !snapshot.is_empty() {
+                        let now = Utc::now().to_rfc3339();
+                        let tx = conn.transaction().map_err(|e| e.to_string())?;
+                        {
+                            let mut stmt = tx
+                                .prepare(
+                                    "INSERT INTO kv_store (key, value, updated_at)
+                                     VALUES (?1, ?2, ?3)
+                                     ON CONFLICT(key) DO UPDATE SET
+                                       value = excluded.value,
+                                       updated_at = excluded.updated_at",
+                                )
+                                .map_err(|e| e.to_string())?;
+                            for (key, value) in &snapshot {
+                                stmt.execute(params![key, value, now])
+                                    .map_err(|e| e.to_string())?;
+                            }
+                        }
+                        tx.commit().map_err(|e| e.to_string())?;
+
+                        // Keep legacy JSON safely as a backup copy after successful migration.
+                        let migrated_path = self.data_dir.join("store-data.json.migrated");
+                        if !migrated_path.exists() {
+                            let _ = fs::rename(&self.legacy_store_file, migrated_path);
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Windows-safe atomic JSON write (used for desktop-config.json and backup files).
     fn atomic_write_json<T: Serialize>(&self, file_path: &Path, payload: &T) -> std::io::Result<()> {
         if let Some(parent) = file_path.parent() {
             fs::create_dir_all(parent)?;
@@ -110,7 +178,6 @@ impl DesktopStorageManager {
             match fs::rename(&tmp_path, file_path) {
                 Ok(()) => return Ok(()),
                 Err(err) => {
-                    // On Windows, rename fails if target exists and is briefly locked or non-replaceable.
                     if file_path.exists() {
                         let _ = fs::remove_file(file_path);
                         if fs::rename(&tmp_path, file_path).is_ok() {
@@ -176,22 +243,79 @@ impl DesktopStorageManager {
 
     pub fn load_store_data(&self) -> Option<HashMap<String, String>> {
         let _guard = self.io_lock.lock().ok()?;
-        if !self.store_file.exists() {
-            return None;
+        let conn = self.open_db().ok()?;
+        let mut stmt = conn.prepare("SELECT key, value FROM kv_store").ok()?;
+        let rows = stmt
+            .query_map([], |row| {
+                let key: String = row.get(0)?;
+                let value: String = row.get(1)?;
+                Ok((key, value))
+            })
+            .ok()?;
+
+        let mut map = HashMap::new();
+        for row in rows.flatten() {
+            map.insert(row.0, row.1);
         }
-        let content = fs::read_to_string(&self.store_file).ok()?;
-        serde_json::from_str::<HashMap<String, String>>(&content).ok()
+
+        if map.is_empty() {
+            None
+        } else {
+            Some(map)
+        }
     }
 
+    /// Writes only changed/added keys and removes deleted keys inside one atomic SQLite transaction.
     pub fn save_store_data(&self, snapshot: HashMap<String, String>) -> SaveResult {
         let _guard = match self.io_lock.lock() {
             Ok(g) => g,
             Err(_) => return SaveResult { ok: false },
         };
-        match self.atomic_write_json(&self.store_file, &snapshot) {
-            Ok(()) => SaveResult { ok: true },
-            Err(_) => SaveResult { ok: false },
-        }
+
+        let result = (|| -> rusqlite::Result<()> {
+            let mut conn = self.open_db()?;
+            let now = Utc::now().to_rfc3339();
+            let tx = conn.transaction()?;
+
+            // Remove keys that are no longer present in the snapshot.
+            let existing_keys: Vec<String> = {
+                let mut stmt = tx.prepare("SELECT key FROM kv_store")?;
+                let keys = stmt
+                    .query_map([], |row| row.get::<_, String>(0))?
+                    .flatten()
+                    .collect();
+                keys
+            };
+            let incoming_keys: HashSet<&String> = snapshot.keys().collect();
+            {
+                let mut del_stmt = tx.prepare("DELETE FROM kv_store WHERE key = ?1")?;
+                for key in existing_keys {
+                    if !incoming_keys.contains(&key) {
+                        del_stmt.execute(params![key])?;
+                    }
+                }
+            }
+
+            // Upsert only keys whose value actually changed.
+            {
+                let mut upsert_stmt = tx.prepare(
+                    "INSERT INTO kv_store (key, value, updated_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(key) DO UPDATE SET
+                       value = excluded.value,
+                       updated_at = excluded.updated_at
+                     WHERE kv_store.value != excluded.value",
+                )?;
+                for (key, value) in &snapshot {
+                    upsert_stmt.execute(params![key, value, now])?;
+                }
+            }
+
+            tx.commit()?;
+            Ok(())
+        })();
+
+        SaveResult { ok: result.is_ok() }
     }
 
     pub fn save_backup(&self, snapshot: HashMap<String, String>, reason: String) -> BackupSaveResult {
@@ -322,7 +446,11 @@ impl DesktopStorageManager {
             let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
             parsed.snapshot
         };
-        self.save_store_data(snapshot.clone());
-        Some(snapshot)
+        let saved = self.save_store_data(snapshot.clone());
+        if saved.ok {
+            Some(snapshot)
+        } else {
+            None
+        }
     }
 }
