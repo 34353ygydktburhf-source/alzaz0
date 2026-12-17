@@ -1458,29 +1458,20 @@ function Register({ shift }: { shift: Shift }) {
         }}
       >
         <DialogContent className="sm:max-w-md p-0 overflow-hidden gap-0">
-          <DialogHeader className="border-b border-border bg-emerald-500/10 px-5 py-4 text-start">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <DialogTitle className="text-base font-extrabold text-emerald-700 dark:text-emerald-300">
-                  تم البيع بنجاح
-                </DialogTitle>
-                <DialogDescription className="mt-0.5 text-xs">
-                  {receipt
-                    ? `فاتورة #${receipt.invoiceNo} — معاينة الإيصال قبل الطباعة أو المشاركة`
-                    : "اطبع الإيصال للعميل أو ابدأ بيعًا جديدًا."}
-                </DialogDescription>
-              </div>
+          <DialogHeader className="border-b border-border bg-emerald-500/10 px-5 py-4 pe-12 text-start">
+            <DialogTitle className="flex items-center gap-2 text-base font-extrabold text-emerald-700 dark:text-emerald-300">
+              <span>تم البيع بنجاح</span>
               {receipt && (
-                <div className="rounded-xl bg-emerald-600/15 px-3 py-1.5 text-end">
-                  <span className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                    الإجمالي
-                  </span>
-                  <span className="text-sm font-extrabold num text-emerald-800 dark:text-emerald-200">
-                    <Money value={receipt.total} />
-                  </span>
-                </div>
+                <span className="rounded-full bg-emerald-600/15 px-2.5 py-0.5 text-xs font-bold num text-emerald-800 dark:text-emerald-200">
+                  <Money value={receipt.total} />
+                </span>
               )}
-            </div>
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-xs">
+              {receipt
+                ? `فاتورة رقم #${receipt.invoiceNo} — راجع الإيصال أو اطبعه للعميل`
+                : "اطبع الإيصال للعميل أو ابدأ بيعًا جديدًا."}
+            </DialogDescription>
           </DialogHeader>
           <div className="max-h-[54dvh] overflow-y-auto bg-surface-subtle/50 p-5">
             <div

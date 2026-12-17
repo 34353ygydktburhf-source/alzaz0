@@ -1,0 +1,15 @@
+LIV Cashier v1.0.4 — نظام إدارة المتجر ونقطة البيع
+================================================
+
+مرحباً بك في معالج تثبيت LIV Cashier.
+تطبيق سطح مكتب سريع ومستقر يعمل بالكامل بدون إنترنت (SQLite)، مصمم للمحلات التجارية ونقاط البيع.
+
+المطوّر / الناشر: Abdullah Mustafa (ALORD Store)
+- واتساب الدعم الفني: https://wa.me/201063006506
+- فيسبوك: https://www.facebook.com/share/p/1U38UkuyTM/
+- إنستجرام: https://www.instagram.com/alord_store0?knvt=bnAzc2NyNXpleGN0
+- دعم المطوّر (InstaPay): https://ipn.eg/S/abdullahmustafasaab/instapay/3rCqDi
+
+حقوق الملكية الفكرية:
+جميع حقوق التصميم والبرمجة والواجهة محفوظة © 2026 Abdullah Mustafa / ALORD Store.
+لا يجوز إعادة توزيع أو تعديل أو نسخ البرنامج تجارياً دون إذن كتابي مسبق من المطوّر.
