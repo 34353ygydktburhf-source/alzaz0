@@ -2,7 +2,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getStoredMockUser } from "@/lib/mock-auth";
-import { getAllMockSales, getMockExpenses, getMockProducts } from "@/lib/mock-data";
+import {
+  getAllMockSales,
+  getMockExpenses,
+  getMockInvoices,
+  getMockProducts,
+  getMockReturns,
+} from "@/lib/mock-data";
 import { PAYMENT_LABELS, PAYMENT_METHODS, round2, type PaymentMethod } from "@/lib/pos";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { localDay, type DateRange } from "@/lib/sales-data";
@@ -143,107 +149,27 @@ export const financialReportQuery = (range: DateRange) =>
       const toIso = dayStartIso(range.to, 1);
 
       if (mockUser) {
-        const allSales = getAllMockSales().filter(
-          (s) => s.created_at >= fromIso && s.created_at < toIso,
-        );
         const products = getMockProducts();
-        // Estimate average margin from catalog (e.g., ~20% if no line items in mock shift sales)
-        const avgMarginRatio = products.length
-          ? products.reduce(
-              (acc, p) => acc + (p.price > 0 ? (p.price - p.cost) / p.price : 0.2),
-              0,
-            ) / products.length
-          : 0.2;
-
-        const grossSales = round2(allSales.reduce((acc, s) => acc + Number(s.total), 0));
-        const netSales = grossSales;
-        const grossProfit = round2(netSales * avgMarginRatio);
-        const periodExpenses = round2(
-          getMockExpenses()
-            .filter((e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso)
-            .reduce((acc, e) => acc + Number(e.amount), 0),
+        const costByProduct = new Map<string, number>(
+          products.map((p) => [p.id, Number(p.cost ?? 0)]),
         );
-        const netProfit = round2(grossProfit - periodExpenses);
-        const estimatedCost = round2(netSales - grossProfit);
-        const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
-        const invoiceCount = allSales.length;
-        const averageOrderValue = invoiceCount > 0 ? round2(netSales / invoiceCount) : 0;
 
-        // Payment breakdown
-        const paymentBreakdown: PaymentBreakdownRow[] = PAYMENT_METHODS.map((m) => {
-          const matching = allSales.filter((s) => s.payment_method === m);
-          const amount = round2(matching.reduce((acc, s) => acc + Number(s.total), 0));
-          return {
-            method: m,
-            label: PAYMENT_LABELS[m],
-            amount,
-            profit: round2(amount * avgMarginRatio),
-            count: matching.length,
-            percent: netSales > 0 ? round2((amount / netSales) * 100) : 0,
-          };
-        });
+        const periodInvoices = getMockInvoices().filter(
+          (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
+        );
+        const invoiceIds = new Set(periodInvoices.map((d) => d.sale.id));
 
-        // Daily series
-        const byDay = new Map<string, { sales: number; count: number }>();
-        for (const s of allSales) {
-          const day = localDay(new Date(s.created_at));
-          const prev = byDay.get(day) ?? { sales: 0, count: 0 };
-          byDay.set(day, { sales: round2(prev.sales + Number(s.total)), count: prev.count + 1 });
-        }
-        const dailySeries: DailyPoint[] = daysList.map((day) => {
-          const row = byDay.get(day) ?? { sales: 0, count: 0 };
-          return {
-            date: day,
-            label: shortDayLabel(day),
-            sales: row.sales,
-            profit: round2(row.sales * avgMarginRatio),
-            count: row.count,
-          };
-        });
+        // Legacy fallback: include any shift sale that lacks a full InvoiceDetails record
+        const legacySales = getAllMockSales().filter(
+          (s) => s.created_at >= fromIso && s.created_at < toIso && !invoiceIds.has(s.id),
+        );
 
-        // Cashier performance
-        const cashierPerformance: CashierPerformanceRow[] =
-          invoiceCount > 0
-            ? [
-                {
-                  cashierId: mockUser.id,
-                  cashierName: mockUser.fullName,
-                  invoiceCount,
-                  totalSales: netSales,
-                },
-              ]
-            : [];
-
-        // Top products (in mock mode, show active catalog insights if sales exist or top stocked products)
-        const topProducts: TopProductRow[] = products
-          .slice(0, 8)
-          .map((p, idx) => {
-            const estQty =
-              invoiceCount > 0 ? Math.max(1, Math.round((invoiceCount * (8 - idx)) / 3)) : 0;
-            const revenue = round2(estQty * p.price);
-            const cost = round2(estQty * p.cost);
-            return {
-              productId: p.id,
-              name: p.name,
-              quantity: estQty,
-              revenue,
-              cost,
-              profit: round2(revenue - cost),
-            };
-          })
-          .filter((r) => r.quantity > 0);
-
-        const recentInvoices: RecentInvoiceRow[] = [...allSales]
-          .sort((a, b) => b.created_at.localeCompare(a.created_at))
-          .slice(0, 6)
-          .map((s) => ({
-            id: s.id,
-            invoice_no: s.invoice_no,
-            created_at: s.created_at,
-            payment_method: s.payment_method,
-            total: Number(s.total),
-            cashier_name: mockUser.fullName,
-          }));
+        const periodReturns = getMockReturns().filter(
+          (r) => r.created_at >= fromIso && r.created_at < toIso,
+        );
+        const periodExpensesList = getMockExpenses().filter(
+          (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
+        );
 
         const productDiscounts = round2(
           getProductDiscountLogs()
@@ -251,11 +177,228 @@ export const financialReportQuery = (range: DateRange) =>
             .reduce((acc, l) => acc + l.discountAmount, 0),
         );
 
+        const subtotalSum = round2(
+          periodInvoices.reduce((acc, d) => acc + Number(d.sale.subtotal), 0) +
+            legacySales.reduce((acc, s) => acc + Number(s.total), 0),
+        );
+        const discounts = round2(
+          periodInvoices.reduce((acc, d) => acc + Number(d.sale.discount ?? 0), 0),
+        );
+        const totalCollected = round2(
+          periodInvoices.reduce((acc, d) => acc + Number(d.sale.total), 0) +
+            legacySales.reduce((acc, s) => acc + Number(s.total), 0),
+        );
+        const refunds = round2(
+          periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
+        );
+        const netSales = round2(Math.max(0, totalCollected - refunds));
+        const periodExpenses = round2(
+          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
+        );
+
+        // Compute real COGS & real top products from actual invoice line items
+        let totalCost = 0;
+        const costBySale = new Map<string, number>();
+        const productAgg = new Map<string, TopProductRow>();
+
+        for (const inv of periodInvoices) {
+          let saleCost = 0;
+          for (const item of inv.items) {
+            const qty = Number(item.quantity ?? 0);
+            const returnedQty = Number(item.returned_quantity ?? 0);
+            const netQty = Math.max(0, qty - returnedQty);
+            if (netQty <= 0) continue;
+
+            const unitCost = item.product_id ? (costByProduct.get(item.product_id) ?? 0) : 0;
+            const unitPrice = Number(item.unit_price ?? 0);
+            const itemCost = round2(unitCost * netQty);
+            const itemRevenue = round2(
+              qty > 0 && returnedQty > 0
+                ? unitPrice * netQty
+                : Number(item.line_total ?? unitPrice * netQty),
+            );
+
+            saleCost += itemCost;
+            totalCost += itemCost;
+
+            const key = item.product_id ?? item.product_name;
+            const prev = productAgg.get(key) ?? {
+              productId: key,
+              name: item.product_name,
+              quantity: 0,
+              revenue: 0,
+              cost: 0,
+              profit: 0,
+            };
+            const revenue = round2(prev.revenue + itemRevenue);
+            const cost = round2(prev.cost + itemCost);
+            productAgg.set(key, {
+              ...prev,
+              quantity: round2(prev.quantity + netQty),
+              revenue,
+              cost,
+              profit: round2(revenue - cost),
+            });
+          }
+          costBySale.set(inv.sale.id, round2(saleCost));
+        }
+
+        const estimatedCost = round2(totalCost);
+        const grossProfit = round2(netSales - estimatedCost);
+        const netProfit = round2(grossProfit - periodExpenses);
+        const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
+        const invoiceCount = periodInvoices.length + legacySales.length;
+        const averageOrderValue = invoiceCount > 0 ? round2(totalCollected / invoiceCount) : 0;
+
+        // Payment breakdown (actual totals minus refunds by method, real COGS)
+        const paymentBreakdown: PaymentBreakdownRow[] = PAYMENT_METHODS.map((m) => {
+          const matchingInv = periodInvoices.filter((d) => d.sale.payment_method === m);
+          const matchingLegacy = legacySales.filter((s) => s.payment_method === m);
+          const matchingRefunds = periodReturns.filter((r) => r.refund_method === m);
+          const collected = round2(
+            matchingInv.reduce((acc, d) => acc + Number(d.sale.total), 0) +
+              matchingLegacy.reduce((acc, s) => acc + Number(s.total), 0),
+          );
+          const refundedAmount = round2(
+            matchingRefunds.reduce((acc, r) => acc + Number(r.total), 0),
+          );
+          const netMethodAmount = round2(Math.max(0, collected - refundedAmount));
+          const methodCost = round2(
+            matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0),
+          );
+          return {
+            method: m,
+            label: PAYMENT_LABELS[m],
+            amount: netMethodAmount,
+            profit: round2(netMethodAmount - methodCost),
+            count: matchingInv.length + matchingLegacy.length,
+            percent: netSales > 0 ? round2((netMethodAmount / netSales) * 100) : 0,
+          };
+        });
+
+        // Daily series (real sales - refunds, real profit = sales - refunds - COGS - daily expenses)
+        const dayAgg = new Map<
+          string,
+          { sales: number; cost: number; refunds: number; expenses: number; count: number }
+        >();
+        const getDay = (day: string) =>
+          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, count: 0 };
+
+        for (const inv of periodInvoices) {
+          const day = localDay(new Date(inv.sale.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            sales: round2(prev.sales + Number(inv.sale.total)),
+            cost: round2(prev.cost + (costBySale.get(inv.sale.id) ?? 0)),
+            count: prev.count + 1,
+          });
+        }
+        for (const s of legacySales) {
+          const day = localDay(new Date(s.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            sales: round2(prev.sales + Number(s.total)),
+            count: prev.count + 1,
+          });
+        }
+        for (const r of periodReturns) {
+          const day = localDay(new Date(r.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            refunds: round2(prev.refunds + Number(r.total)),
+          });
+        }
+        for (const e of periodExpensesList) {
+          const day = localDay(new Date(e.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            expenses: round2(prev.expenses + Number(e.amount)),
+          });
+        }
+
+        const dailySeries: DailyPoint[] = daysList.map((day) => {
+          const row = getDay(day);
+          const dayNetSales = round2(Math.max(0, row.sales - row.refunds));
+          return {
+            date: day,
+            label: shortDayLabel(day),
+            sales: dayNetSales,
+            profit: round2(dayNetSales - row.cost - row.expenses),
+            count: row.count,
+          };
+        });
+
+        // Cashier performance grouped by actual cashier_name on each invoice
+        const cashierMap = new Map<string, CashierPerformanceRow>();
+        for (const inv of periodInvoices) {
+          const name = (inv.sale.cashier_name || mockUser.fullName || "كاشير").trim();
+          const key = name.toLowerCase();
+          const prev = cashierMap.get(key) ?? {
+            cashierId: key,
+            cashierName: name,
+            invoiceCount: 0,
+            totalSales: 0,
+          };
+          cashierMap.set(key, {
+            ...prev,
+            invoiceCount: prev.invoiceCount + 1,
+            totalSales: round2(prev.totalSales + Number(inv.sale.total)),
+          });
+        }
+        for (const s of legacySales) {
+          const name = (mockUser.fullName || "كاشير").trim();
+          const key = name.toLowerCase();
+          const prev = cashierMap.get(key) ?? {
+            cashierId: key,
+            cashierName: name,
+            invoiceCount: 0,
+            totalSales: 0,
+          };
+          cashierMap.set(key, {
+            ...prev,
+            invoiceCount: prev.invoiceCount + 1,
+            totalSales: round2(prev.totalSales + Number(s.total)),
+          });
+        }
+        const cashierPerformance = Array.from(cashierMap.values()).sort(
+          (a, b) => b.totalSales - a.totalSales,
+        );
+
+        // Top products sorted by actual revenue
+        const topProducts = Array.from(productAgg.values())
+          .sort((a, b) => b.revenue - a.revenue)
+          .slice(0, 10);
+
+        const recentInvoices: RecentInvoiceRow[] = [
+          ...periodInvoices.map((inv) => ({
+            id: inv.sale.id,
+            invoice_no: inv.sale.invoice_no,
+            created_at: inv.sale.created_at,
+            payment_method: inv.sale.payment_method,
+            total: Number(inv.sale.total),
+            cashier_name: inv.sale.cashier_name || mockUser.fullName,
+          })),
+          ...legacySales.map((s) => ({
+            id: s.id,
+            invoice_no: s.invoice_no,
+            created_at: s.created_at,
+            payment_method: s.payment_method,
+            total: Number(s.total),
+            cashier_name: mockUser.fullName,
+          })),
+        ]
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .slice(0, 6);
+
         return {
-          grossSales: round2(grossSales + productDiscounts),
-          discounts: 0,
+          grossSales: round2(subtotalSum + productDiscounts),
+          discounts,
           productDiscounts,
-          refunds: 0,
+          refunds,
           netSales,
           estimatedCost,
           netProfit,

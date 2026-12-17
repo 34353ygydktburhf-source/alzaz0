@@ -210,12 +210,6 @@ function DashboardPage() {
                 </Link>
               </Button>
             )}
-            <Button size="lg" asChild>
-              <Link to="/pos">
-                <ShoppingCart />
-                بيع جديد
-              </Link>
-            </Button>
           </div>
         }
       />
