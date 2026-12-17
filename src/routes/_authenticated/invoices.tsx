@@ -1,3 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { getStoredMockUser } from "@/lib/mock-auth";
+import { deleteMockInvoiceCompletely } from "@/lib/mock-data";
+import type { InvoiceRow } from "@/lib/sales-data";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import {
@@ -7,12 +11,14 @@ import {
   Receipt as ReceiptIcon,
   RotateCcw,
   Search,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
@@ -85,7 +91,9 @@ function InvoicesPage() {
   const [method, setMethod] = useState("all");
   const [status, setStatus] = useState("all");
   const [cashier, setCashier] = useState("all");
+  const qc = useQueryClient();
   const [open, setOpen] = useState<number | null>(null);
+  const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
 
   useRegisterAiContext({
     module: "invoices",
@@ -380,6 +388,20 @@ function InvoicesPage() {
                         >
                           <Eye className="size-4" />
                         </Button>
+                        {isManager && getStoredMockUser() && (
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label={`حذف الفاتورة ${i.invoice_no}`}
+                            title="حذف الفاتورة وكل ما يتعلق بها"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeletingInvoice(i);
+                            }}
+                          >
+                            <Trash2 className="size-3.5 text-destructive" />
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -390,6 +412,34 @@ function InvoicesPage() {
         )}
       </Card>
       {open !== null && <InvoiceDetailsDialog invoiceNo={open} onClose={() => setOpen(null)} />}
+      <ConfirmDialog
+        open={Boolean(deletingInvoice)}
+        onOpenChange={(o) => !o && setDeletingInvoice(null)}
+        title={`حذف الفاتورة #${deletingInvoice?.invoice_no ?? ""} بالكامل؟`}
+        description="سيتم حذف الفاتورة وسجلها في الوردية والمرتجعات وحركات المخزن المرتبطة بها نهائياً، مع إعادة الكميات المباعة للمخزون."
+        confirmLabel="نعم، احذف نهائياً"
+        tone="danger"
+        onConfirm={() => {
+          if (!deletingInvoice) return;
+          const res = deleteMockInvoiceCompletely(deletingInvoice.id);
+          if (res.ok) {
+            void qc.invalidateQueries({ queryKey: ["invoices"] });
+            void qc.invalidateQueries({ queryKey: ["products"] });
+            void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
+            void qc.invalidateQueries({ queryKey: ["financial-report"] });
+            void qc.invalidateQueries({ queryKey: ["today-sales"] });
+            void qc.invalidateQueries({ queryKey: ["pos-shift"] });
+            void qc.invalidateQueries({ queryKey: ["shift-sales"] });
+            void qc.invalidateQueries({ queryKey: ["returns"] });
+            toast.success(
+              `تم حذف الفاتورة #${deletingInvoice.invoice_no} بالكامل واسترجاع ${res.restoredItems} أصناف للمخزون`,
+            );
+          } else {
+            toast.error("تعذر حذف الفاتورة");
+          }
+          setDeletingInvoice(null);
+        }}
+      />
     </div>
   );
 }

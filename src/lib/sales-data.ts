@@ -131,7 +131,7 @@ export const invoicesQuery = (range: DateRange) =>
         customer_phone: s.customer?.phone ?? null,
       }));
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
   });
 
 export interface InvoiceItem {

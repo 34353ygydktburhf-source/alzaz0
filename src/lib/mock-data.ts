@@ -982,3 +982,82 @@ export function recordMockSupplierPayment(
   localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
   return { payment_no: nextNo, balance: newBalance };
 }
+
+/** Completely removes an invoice and all related records (shift sale, returns, movements)
+ *  and restores the unreturned sold quantities back to product stock. */
+export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
+  ok: boolean;
+  invoiceNo?: number;
+  restoredItems: number;
+} {
+  if (typeof window === "undefined") return { ok: false, restoredItems: 0 };
+  const invoices = getMockInvoices();
+  const target = invoices.find(
+    (d) =>
+      d.sale.id === invoiceIdOrNo ||
+      (typeof invoiceIdOrNo === "number" && d.sale.invoice_no === invoiceIdOrNo),
+  );
+  const targetId = target?.sale.id ?? (typeof invoiceIdOrNo === "string" ? invoiceIdOrNo : "");
+  const targetNo = target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
+
+  let restoredItems = 0;
+  // 1. Restore net sold quantities to product stock
+  if (target) {
+    for (const item of target.items) {
+      if (!item.product_id) continue;
+      if (item.product_id.startsWith("custom-") || item.product_id.startsWith("service-")) continue;
+      const netQty = Math.max(0, Number(item.quantity ?? 0) - Number(item.returned_quantity ?? 0));
+      if (netQty > 0) {
+        adjustMockStock(item.product_id, netQty);
+        restoredItems++;
+      }
+    }
+  }
+
+  // 2. Remove from invoices list
+  if (targetId || targetNo !== undefined) {
+    const nextInvoices = invoices.filter(
+      (d) => d.sale.id !== targetId && (targetNo === undefined || d.sale.invoice_no !== targetNo),
+    );
+    saveMockInvoices(nextInvoices);
+  }
+
+  // 3. Remove from shift sales map (all shifts)
+  const salesMap = getAllMockSalesRecordMap();
+  let salesChanged = false;
+  for (const [shiftId, list] of Object.entries(salesMap)) {
+    const filtered = list.filter(
+      (s) => s.id !== targetId && (targetNo === undefined || s.invoice_no !== targetNo),
+    );
+    if (filtered.length !== list.length) {
+      salesMap[shiftId] = filtered;
+      salesChanged = true;
+    }
+  }
+  if (salesChanged) {
+    restoreMockSalesRecordMap(salesMap);
+  }
+
+  // 4. Remove related returns
+  if (targetNo !== undefined) {
+    const returns = getMockReturns();
+    const nextReturns = returns.filter((r) => r.invoice_no !== targetNo);
+    if (nextReturns.length !== returns.length) {
+      saveMockReturns(nextReturns);
+    }
+  }
+
+  // 5. Remove related inventory movements ("مبيعات فاتورة #X")
+  if (targetNo !== undefined) {
+    const moves = getMockMovements();
+    const tag = `#${targetNo}`;
+    const nextMoves = moves.filter(
+      (m) => !(m.reason && m.reason.includes("فاتورة") && m.reason.includes(tag)),
+    );
+    if (nextMoves.length !== moves.length) {
+      saveMockMovements(nextMoves);
+    }
+  }
+
+  return { ok: Boolean(targetId || targetNo !== undefined), invoiceNo: targetNo, restoredItems };
+}

@@ -738,6 +738,10 @@ function Register({ shift }: { shift: Shift }) {
           void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
           void qc.invalidateQueries({ queryKey: ["pos-shift", shift.id] });
           void qc.invalidateQueries({ queryKey: ["sales"] });
+          void qc.invalidateQueries({ queryKey: ["invoices"] });
+          void qc.invalidateQueries({ queryKey: ["financial-report"] });
+          void qc.invalidateQueries({ queryKey: ["today-sales"] });
+          void qc.invalidateQueries({ queryKey: ["shift-sales"] });
         },
       },
     );
@@ -1464,7 +1468,16 @@ function Register({ shift }: { shift: Shift }) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-[560px] p-0 overflow-hidden gap-0">
+        <DialogContent
+          className="sm:max-w-md p-0 overflow-hidden gap-0"
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              setReceipt(null);
+            }
+          }}
+        >
           <DialogHeader className="border-b border-border bg-emerald-500/10 px-5 py-3.5 pe-12 text-start">
             <DialogTitle className="flex flex-wrap items-center gap-2 text-base font-extrabold text-emerald-700 dark:text-emerald-300">
               <span>تم البيع بنجاح</span>
@@ -1476,93 +1489,92 @@ function Register({ shift }: { shift: Shift }) {
             </DialogTitle>
             <DialogDescription className="mt-0.5 text-xs">
               {receipt
-                ? `فاتورة #${receipt.invoiceNo} — معاينة الإيصال السريع`
-                : "اطبع الإيصال للعميل أو ابدأ بيعًا جديدًا."}
+                ? `فاتورة #${receipt.invoiceNo} — اضغط Enter أو «بيع جديد» للإغلاق السريع`
+                : "اضغط Enter للإغلاق أو اطبع الإيصال."}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_175px] items-start bg-surface-subtle/35">
-            {/* Compact 58mm white thermal receipt preview */}
-            <div className="max-h-[48dvh] overflow-y-auto no-scrollbar rounded-xl border border-border bg-surface-subtle/60 p-3">
-              <div
-                style={{ colorScheme: "light" }}
-                className="mx-auto max-w-[235px] rounded-md border border-neutral-200 bg-white text-black p-2.5 shadow-md ring-1 ring-black/5"
-              >
-                {receipt && <Receipt data={receipt} />}
-              </div>
+          {/* White 58mm thermal receipt preview */}
+          <div className="max-h-[48dvh] overflow-y-auto no-scrollbar bg-surface-subtle/50 p-4">
+            <div
+              style={{ colorScheme: "light" }}
+              className="mx-auto max-w-[235px] rounded-md border border-neutral-200 bg-white text-black p-2.5 shadow-md ring-1 ring-black/5"
+            >
+              {receipt && <Receipt data={receipt} />}
             </div>
+          </div>
 
-            {/* Clean vertical stack of equal-width action buttons */}
-            <div className="flex flex-col gap-2.5">
-              <Button
-                className="w-full justify-center font-bold bg-blue-600 text-white hover:bg-blue-700"
-                onClick={() => window.print()}
-              >
-                <Printer className="size-4" />
-                <span>طباعة الإيصال</span>
-              </Button>
-
-              {receipt && (
-                <>
-                  <Button
-                    type="button"
-                    className="w-full justify-center font-bold bg-emerald-600 text-white hover:bg-emerald-700"
-                    onClick={() => {
-                      const txt = formatInvoiceShareText({
-                        storeName: getStoreProfileSettings().storeName || "LIV Cashier",
-                        invoiceNo: receipt.invoiceNo,
-                        createdAt: receipt.createdAt,
-                        cashierName: receipt.cashierName,
-                        customerName: receipt.customerName,
-                        methodLabel: PAYMENT_LABELS[receipt.method],
-                        lines: receipt.lines,
-                        subtotal: receipt.subtotal,
-                        discount: receipt.discount,
-                        total: receipt.total,
-                        paid: receipt.paid,
-                        change: receipt.change,
-                      });
-                      shareInvoiceViaWhatsApp(txt);
-                    }}
-                  >
-                    واتساب
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full justify-center font-bold"
-                    onClick={async () => {
-                      const txt = formatInvoiceShareText({
-                        storeName: getStoreProfileSettings().storeName || "LIV Cashier",
-                        invoiceNo: receipt.invoiceNo,
-                        createdAt: receipt.createdAt,
-                        cashierName: receipt.cashierName,
-                        customerName: receipt.customerName,
-                        methodLabel: PAYMENT_LABELS[receipt.method],
-                        lines: receipt.lines,
-                        subtotal: receipt.subtotal,
-                        discount: receipt.discount,
-                        total: receipt.total,
-                        paid: receipt.paid,
-                        change: receipt.change,
-                      });
-                      const res = await shareInvoiceExternal(`فاتورة #${receipt.invoiceNo}`, txt);
-                      toast.success(res === "shared" ? "تمت مشاركة الفاتورة" : "تم نسخ الفاتورة");
-                    }}
-                  >
-                    مشاركة
-                  </Button>
-                </>
-              )}
-
-              <Button
-                variant="secondary"
-                className="w-full justify-center font-bold mt-1"
-                onClick={() => setReceipt(null)}
-              >
-                بيع جديد
-              </Button>
-            </div>
+          {/* Bottom action bar (buttons underneath the receipt, Enter closes instead of printing) */}
+          <div className="grid grid-cols-2 gap-2 border-t border-border bg-surface p-3.5">
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full justify-center font-bold"
+              autoFocus
+              onClick={() => setReceipt(null)}
+            >
+              بيع جديد (Enter)
+            </Button>
+            <Button
+              type="button"
+              className="w-full justify-center font-bold bg-blue-600 text-white hover:bg-blue-700"
+              onClick={() => window.print()}
+            >
+              <Printer className="size-4" />
+              <span>طباعة الإيصال</span>
+            </Button>
+            {receipt && (
+              <>
+                <Button
+                  type="button"
+                  className="w-full justify-center font-bold bg-emerald-600 text-white hover:bg-emerald-700"
+                  onClick={() => {
+                    const txt = formatInvoiceShareText({
+                      storeName: getStoreProfileSettings().storeName || "LIV Cashier",
+                      invoiceNo: receipt.invoiceNo,
+                      createdAt: receipt.createdAt,
+                      cashierName: receipt.cashierName,
+                      customerName: receipt.customerName,
+                      methodLabel: PAYMENT_LABELS[receipt.method],
+                      lines: receipt.lines,
+                      subtotal: receipt.subtotal,
+                      discount: receipt.discount,
+                      total: receipt.total,
+                      paid: receipt.paid,
+                      change: receipt.change,
+                    });
+                    shareInvoiceViaWhatsApp(txt);
+                  }}
+                >
+                  واتساب
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full justify-center font-bold"
+                  onClick={async () => {
+                    const txt = formatInvoiceShareText({
+                      storeName: getStoreProfileSettings().storeName || "LIV Cashier",
+                      invoiceNo: receipt.invoiceNo,
+                      createdAt: receipt.createdAt,
+                      cashierName: receipt.cashierName,
+                      customerName: receipt.customerName,
+                      methodLabel: PAYMENT_LABELS[receipt.method],
+                      lines: receipt.lines,
+                      subtotal: receipt.subtotal,
+                      discount: receipt.discount,
+                      total: receipt.total,
+                      paid: receipt.paid,
+                      change: receipt.change,
+                    });
+                    const res = await shareInvoiceExternal(`فاتورة #${receipt.invoiceNo}`, txt);
+                    toast.success(res === "shared" ? "تمت مشاركة الفاتورة" : "تم نسخ الفاتورة");
+                  }}
+                >
+                  مشاركة
+                </Button>
+              </>
+            )}
           </div>
         </DialogContent>
       </Dialog>
