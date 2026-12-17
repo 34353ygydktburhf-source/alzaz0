@@ -45,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useCurrentStaff } from "@/hooks/use-current-staff";
 import { productsQuery } from "@/lib/catalog";
+import { isDesktopApp } from "@/lib/desktop-bridge";
 import {
   formatCompactNumber,
   formatDate,
@@ -92,6 +93,34 @@ const QUICK = [
 
 function DashboardPage() {
   const [reportsReady, setReportsReady] = useState(false);
+  const [backupReminder, setBackupReminder] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isDesktopApp() || !window.livDesktop) return;
+    let active = true;
+    void window.livDesktop
+      .listBackups()
+      .then((list) => {
+        if (!active) return;
+        const latest = list[0];
+        if (!latest) {
+          setBackupReminder("لم يتم إنشاء نسخة احتياطية على القرص بعد. يُنصح بأخذ نسخة احتياطية الآن.");
+          return;
+        }
+        const ageDays = (Date.now() - new Date(latest.createdAt).getTime()) / (1000 * 60 * 60 * 24);
+        if (ageDays >= 7) {
+          setBackupReminder(
+            `مرّ ${Math.floor(ageDays)} يوماً على آخر نسخة احتياطية. يُفضّل حفظ نسخة جديدة لحماية بيانات المتجر.`,
+          );
+        }
+      })
+      .catch(() => {
+        // ignore backup check error
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const win = window as Window & {
@@ -157,6 +186,17 @@ function DashboardPage() {
 
   return (
     <div className="page-container space-y-6">
+      {backupReminder && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 text-xs text-foreground">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
+            <span>{backupReminder}</span>
+          </div>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/settings">فتح النسخ الاحتياطي</Link>
+          </Button>
+        </div>
+      )}
       <PageHeader
         title={firstName ? `مرحبًا، ${firstName}` : "مرحبًا"}
         description={`ملخص اليوم — ${formatDate(new Date())}`}

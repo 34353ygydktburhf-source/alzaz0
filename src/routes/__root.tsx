@@ -44,9 +44,27 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const detailText =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : typeof error === "string"
+        ? error
+        : "Unexpected error";
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
+
+  const handleCopyError = () => {
+    const payload = [
+      `Time: ${new Date().toISOString()}`,
+      `Route: ${window.location.hash || window.location.pathname}`,
+      `Error: ${detailText}`,
+      error instanceof Error && error.stack ? `Stack: ${error.stack}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    void navigator.clipboard?.writeText(payload);
+  };
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -55,6 +73,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <p className="mt-2 text-body text-muted-foreground">
           حدث خطأ غير متوقع. يمكنك إعادة المحاولة أو العودة للرئيسية.
         </p>
+        <div
+          dir="ltr"
+          className="mt-4 max-h-24 overflow-auto rounded-lg border border-border bg-surface-subtle px-3 py-2 text-left font-mono text-xs text-muted-foreground"
+        >
+          {detailText}
+        </div>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -64,6 +88,13 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
             className="inline-flex h-10 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             إعادة المحاولة
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyError}
+            className="inline-flex h-10 items-center justify-center rounded-lg border border-border bg-surface px-4 text-sm font-semibold text-foreground transition-colors hover:bg-surface-subtle"
+          >
+            نسخ تفاصيل الخطأ
           </button>
           <Link
             to="/"
