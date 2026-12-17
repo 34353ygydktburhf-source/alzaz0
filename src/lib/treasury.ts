@@ -1,4 +1,4 @@
-const round2 = (n: number) => Math.round(n * 100) / 100;
+import { round2 } from "@/lib/pos";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 
 export type TreasuryAccount = "cash" | "wallet" | "machine";

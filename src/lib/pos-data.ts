@@ -245,17 +245,19 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       .filter((s) => s.payment_method === "cash")
       .reduce((a, s) => a + Number(s.total), 0);
     const openingCash = Number(shift.opening_cash) || 0;
+    const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
+    const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
     const cashRefundsOnly = getMockReturns()
-      .filter((r) => r.refund_method === "cash")
+      .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
       .reduce((a, r) => a + Number(r.total), 0);
     const cashExpenses = getMockExpenses()
-      .filter((e) => e.kind === "expense" && e.method === "cash")
+      .filter((e) => e.kind === "expense" && e.method === "cash" && inShift(e.created_at))
       .reduce((a, e) => a + Number(e.amount), 0);
     const cashCustomerPayments = getMockCustomerPayments()
-      .filter((p) => p.method === "cash")
+      .filter((p) => p.method === "cash" && inShift(p.created_at))
       .reduce((a, p) => a + Number(p.amount), 0);
     const cashDeposits = getMockExpenses()
-      .filter((e) => e.kind === "deposit" && e.method === "cash")
+      .filter((e) => e.kind === "deposit" && e.method === "cash" && inShift(e.created_at))
       .reduce((a, e) => a + Number(e.amount), 0);
     const cashRefunds = round2(cashRefundsOnly + cashExpenses);
     const cashCollections = round2(cashCustomerPayments + cashDeposits);

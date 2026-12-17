@@ -857,27 +857,29 @@ function Register({ shift }: { shift: Shift }) {
         .reduce((a, s) => a + Number(s.total), 0),
     [sales],
   );
+  const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
+  const inCurrentShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
   const liveCashRefunds = useMemo(
     () =>
       getMockReturns()
-        .filter((r) => r.refund_method === "cash")
+        .filter((r) => r.refund_method === "cash" && inCurrentShift(r.created_at))
         .reduce((a, r) => a + Number(r.total), 0) +
       getMockExpenses()
-        .filter((e) => e.kind === "expense" && e.method === "cash")
+        .filter((e) => e.kind === "expense" && e.method === "cash" && inCurrentShift(e.created_at))
         .reduce((a, e) => a + Number(e.amount), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [treasuryVersion, sales.length],
+    [shift.opened_at, treasuryVersion, sales.length],
   );
   const liveCashCollections = useMemo(
     () =>
       getMockCustomerPayments()
-        .filter((p) => p.method === "cash")
+        .filter((p) => p.method === "cash" && inCurrentShift(p.created_at))
         .reduce((a, p) => a + Number(p.amount), 0) +
       getMockExpenses()
-        .filter((e) => e.kind === "deposit" && e.method === "cash")
+        .filter((e) => e.kind === "deposit" && e.method === "cash" && inCurrentShift(e.created_at))
         .reduce((a, e) => a + Number(e.amount), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [treasuryVersion, sales.length],
+    [shift.opened_at, treasuryVersion, sales.length],
   );
   const liveCash = round2(
     (Number(shift.opening_cash) || 0) +

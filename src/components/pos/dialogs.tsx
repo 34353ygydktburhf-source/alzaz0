@@ -1,3 +1,4 @@
+import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
@@ -457,7 +458,18 @@ export function CloseShiftDialog({
   const { data: heldSales = [] } = useQuery(heldSalesQuery);
   const cashRefunds = moves?.cashRefunds ?? 0;
   const cashCollections = moves?.cashCollections ?? 0;
-  const expected = expectedDrawerCash(shift.opening_cash, cashSales, cashRefunds, cashCollections);
+  const treasuryOps = computeShiftTreasurySummary(shift.id);
+  const expected = round2(
+    expectedDrawerCash(shift.opening_cash, cashSales, cashRefunds, cashCollections) +
+      treasuryOps.opsCashDelta,
+  );
+  const walletSales = byMethod
+    .filter((b) => b.m === "wallet" || b.m === "instapay" || b.m === "transfer")
+    .reduce((a, b) => a + b.total, 0);
+  const closingWallet = round2(
+    (Number(shift.opening_wallet) || 0) + walletSales + treasuryOps.walletDelta,
+  );
+  const closingMachine = round2((Number(shift.opening_machine) || 0) + treasuryOps.machineDelta);
   const diff = counted === "" ? null : round2((Number(counted) || 0) - expected);
   const hasPendingHeld = heldSales.length > 0;
 
@@ -509,6 +521,26 @@ export function CloseShiftDialog({
                 <Money value={shift.opening_cash} />
               </dd>
             </div>
+            <div className="flex justify-between text-xs text-primary font-bold border-t border-border/50 pt-1.5">
+              <dt>الرصيد الحالي في المحفظة الإلكترونية</dt>
+              <dd>
+                <Money value={closingWallet} />
+              </dd>
+            </div>
+            <div className="flex justify-between text-xs text-amber-700 dark:text-amber-300 font-bold">
+              <dt>الرصيد الحالي في المكنة</dt>
+              <dd>
+                <Money value={closingMachine} />
+              </dd>
+            </div>
+            {treasuryOps.totalFeeProfit > 0 && (
+              <div className="flex justify-between text-xs text-emerald-700 dark:text-emerald-300 font-bold">
+                <dt>صافي أرباح العمولات (محفظة + مكنة)</dt>
+                <dd>
+                  +<Money value={treasuryOps.totalFeeProfit} />
+                </dd>
+              </div>
+            )}
             {byMethod.map((b) => (
               <div key={b.m} className="flex justify-between">
                 <dt>مبيعات {PAYMENT_LABELS[b.m]}</dt>

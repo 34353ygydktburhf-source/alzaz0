@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
-const round2 = (n: number) => Math.round(n * 100) / 100;
+import { round2 } from "@/lib/pos";
 import { addMockExpense } from "@/lib/mock-data";
 import {
   addTreasuryEvent,
