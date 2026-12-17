@@ -1,3 +1,4 @@
+import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import type { Product } from "@/lib/catalog";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { getMockProducts, saveMockProducts } from "@/lib/mock-data";
@@ -39,7 +40,12 @@ function readMap(): StoredSplitMap {
 
 function writeMap(map: StoredSplitMap) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+    void syncSnapshotToDesktopDisk();
+  } catch {
+    // ignore storage errors
+  }
   window.dispatchEvent(new CustomEvent(STOCK_LOCATIONS_EVENT));
 }
 
@@ -160,16 +166,31 @@ export function deductDisplayStockAfterSale(
   }
 }
 
-/** Validates every cart line against Display vs Warehouse stock. */
+/**
+ * Validates cart quantities grouped by productId against total available stock
+ * (Display + Warehouse). Batches stored in the warehouse can be sold directly
+ * without blocking the cashier with a manual transfer popup.
+ */
 export function validateCartStockLocations(
   lines: CartLine[],
   products: Pick<Product, "id" | "name" | "unit" | "stock">[],
 ): { ok: boolean; issues: CartStockIssue[] } {
   const byId = new Map(products.map((p) => [p.id, p]));
-  const issues: CartStockIssue[] = [];
+  const grouped = new Map<string, { line: CartLine; totalQty: number }>();
 
   for (const line of lines) {
     if (line.productId.startsWith("custom-") || line.productId.startsWith("service-")) continue;
+    const prev = grouped.get(line.productId);
+    if (prev) {
+      prev.totalQty = round3(prev.totalQty + line.quantity);
+    } else {
+      grouped.set(line.productId, { line, totalQty: round3(line.quantity) });
+    }
+  }
+
+  const issues: CartStockIssue[] = [];
+
+  for (const { line, totalQty } of grouped.values()) {
     const prod = byId.get(line.productId);
     const split = prod
       ? getProductStockSplit(prod)
@@ -179,20 +200,21 @@ export function validateCartStockLocations(
           totalStock: Math.max(0, line.stock),
         };
 
-    if (line.quantity > split.displayStock) {
-      const shortFromDisplay = round3(line.quantity - split.displayStock);
-      const shortFromTotal = Math.max(0, round3(line.quantity - split.totalStock));
+    // Only block checkout when TOTAL stock (display + warehouse) is truly insufficient
+    if (totalQty > split.totalStock) {
+      const shortFromDisplay = Math.max(0, round3(totalQty - split.displayStock));
+      const shortFromTotal = Math.max(0, round3(totalQty - split.totalStock));
       issues.push({
         productId: line.productId,
         name: line.name,
         unit: line.unit,
-        requestedQty: line.quantity,
+        requestedQty: totalQty,
         displayStock: split.displayStock,
         warehouseStock: split.warehouseStock,
         totalStock: split.totalStock,
         shortFromDisplay,
         shortFromTotal,
-        issueType: line.quantity <= split.totalStock ? "needs_transfer" : "needs_supply",
+        issueType: "needs_supply",
       });
     }
   }

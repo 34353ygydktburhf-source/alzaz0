@@ -605,10 +605,6 @@ function Register({ shift }: { shift: Shift }) {
           toast.warning(
             `"${p.name}" نافذ من العرض والمخزن — يمكنك إضافته للفاتورة ولن تُطبع أو تُتم إلا بعد التوريد أو تعليقها.`,
           );
-        } else if (nextQty > split.displayStock) {
-          toast.info(
-            `"${p.name}": المعروض (${split.displayStock}) أقل من المطلوب، ومتاح في المخزن (${split.warehouseStock}).`,
-          );
         }
         return;
       }
@@ -619,10 +615,6 @@ function Register({ shift }: { shift: Shift }) {
         if (split.totalStock <= 0 || newQty > split.totalStock) {
           toast.warning(
             `"${p.name}" نافذ من العرض والمخزن — يمكنك إضافته للفاتورة ولن تُطبع أو تُتم إلا بعد التوريد أو تعليقها.`,
-          );
-        } else if (newQty > split.displayStock) {
-          toast.info(
-            `"${p.name}": المعروض (${split.displayStock}) أقل من المطلوب، ومتاح في المخزن (${split.warehouseStock}).`,
           );
         }
         return;
