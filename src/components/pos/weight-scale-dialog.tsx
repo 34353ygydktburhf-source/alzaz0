@@ -53,7 +53,7 @@ export function WeightScaleDialog({
   const weightGrams = Math.round(weightKg * 1000);
   const calculatedTotal = round2(weightKg * pricePerKilo);
   const exceedsStock = weightKg > product.stock;
-  const invalid = weightKg <= 0 || exceedsStock;
+  const invalid = pricePerKilo <= 0 || weightKg <= 0 || exceedsStock;
   const stockPct =
     product.stock > 0 ? Math.min(100, Math.round((weightKg / product.stock) * 100)) : 100;
 
@@ -86,8 +86,8 @@ export function WeightScaleDialog({
   const handleAmountChange = (val: string) => {
     setAmountInput(val);
     const money = Number(val);
-    if (Number.isFinite(money) && money >= 0) {
-      const kg = weightFromAmount(money, pricePerKilo);
+    if (pricePerKilo > 0 && Number.isFinite(money) && money >= 0) {
+      const kg = round3(weightFromAmount(money, pricePerKilo));
       setKgInput(val === "" ? "" : String(kg));
       setGramsInput(val === "" ? "" : String(Math.round(kg * 1000)));
     }
@@ -125,7 +125,7 @@ export function WeightScaleDialog({
         <form
           id="weight-scale-form"
           onSubmit={submit}
-          className="flex-1 overflow-y-auto scrollbar-thin px-5 py-4 space-y-4"
+          className="flex-1 overflow-y-auto no-scrollbar px-5 py-4 space-y-4"
         >
           {/* ── Digital Scale LCD Readout Widget ── */}
           <div

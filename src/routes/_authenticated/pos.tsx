@@ -48,7 +48,13 @@ import {
 } from "@/components/pos/dialogs";
 import { PrintableReceipt, Receipt, type ReceiptData } from "@/components/pos/receipt";
 import { StockResolutionDialog } from "@/components/pos/stock-resolution-dialog";
+import { VariantPickerDialog } from "@/components/pos/variant-picker-dialog";
 import { WeightScaleDialog } from "@/components/pos/weight-scale-dialog";
+import {
+  getProductVariants,
+  makeVariantCartId,
+  type ProductVariant,
+} from "@/lib/product-variants";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -300,6 +306,10 @@ function Register({ shift }: { shift: Shift }) {
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [scaleProduct, setScaleProduct] = useState<Product | null>(null);
+  const [variantChoice, setVariantChoice] = useState<{
+    product: Product;
+    variants: ProductVariant[];
+  } | null>(null);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -475,6 +485,15 @@ function Register({ shift }: { shift: Shift }) {
 
   const add = useCallback(
     (p: Product) => {
+      const variants = getProductVariants(p.id);
+      if (variants.length > 0) {
+        if (!p.is_active) {
+          toast.error(`"${p.name}" موقوف عن البيع`);
+          return;
+        }
+        setVariantChoice({ product: p, variants });
+        return;
+      }
       if (isWeightUnit(p.unit)) {
         if (!p.is_active) {
           toast.error(`"${p.name}" موقوف عن البيع`);
@@ -1557,6 +1576,35 @@ function Register({ shift }: { shift: Shift }) {
         </DialogContent>
       </Dialog>
       <PrintableReceipt data={receipt} />
+      {variantChoice && (
+        <VariantPickerDialog
+          product={variantChoice.product}
+          variants={variantChoice.variants}
+          onClose={() => setVariantChoice(null)}
+          onSelect={(v) => {
+            const p = variantChoice.product;
+            const r = addToCart(
+              lines,
+              {
+                ...p,
+                id: makeVariantCartId(p.id, v.id),
+                name: `${p.name} — ${v.label}`,
+                price: v.price,
+                stock: v.stock,
+                barcode: v.barcode ?? p.barcode,
+              },
+              1,
+              { allowBackorder: true },
+            );
+            if (r.ok) {
+              setLines(r.lines);
+              toast.success(`تم إضافة "${p.name} — ${v.label}"`);
+            }
+            setVariantChoice(null);
+          }}
+        />
+      )}
+
       {scaleProduct && (
         <WeightScaleDialog
           product={scaleProduct}
