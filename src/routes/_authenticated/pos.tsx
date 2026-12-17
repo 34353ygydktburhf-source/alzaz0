@@ -32,6 +32,7 @@ import {
   Smartphone,
   Landmark,
   ArrowRight,
+  Pin,
   ShoppingCart,
   Sparkles,
   Trash2,
@@ -320,6 +321,50 @@ function Register({ shift }: { shift: Shift }) {
   const [shiftBarExpanded, setShiftBarExpanded] = useState(false);
   const [treasuryDialog, setTreasuryDialog] = useState<null | "wallet" | "machine" | "entry">(null);
   const [treasuryVersion, setTreasuryVersion] = useState(0);
+  const [pinnedCats, setPinnedCats] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = localStorage.getItem("liv:pinned-categories-v1");
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [catUsage, setCatUsage] = useState<Record<string, number>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = localStorage.getItem("liv:category-usage-v1");
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
+  const togglePinCategory = (catId: string) => {
+    setPinnedCats((prev) => {
+      const exists = prev.includes(catId);
+      const next = exists ? prev.filter((id) => id !== catId) : [catId, ...prev];
+      try {
+        localStorage.setItem("liv:pinned-categories-v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+  const openCategoryWithTrack = (catId: string) => {
+    setCatUsage((prev) => {
+      const next = { ...prev, [catId]: (prev[catId] ?? 0) + 1 };
+      try {
+        localStorage.setItem("liv:category-usage-v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    setCategory(catId);
+  };
   const [drawerDetailsOpen, setDrawerDetailsOpen] = useState(false);
   const [category, setCategory] = useState("all");
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -1005,29 +1050,94 @@ function Register({ shift }: { shift: Shift }) {
 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pe-1">
             {category === "all" && categories.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
-                {categories.map((c) => {
-                  const count = categoryCounts[c.id] ?? 0;
-                  const catIcon = getStoredCategoryIcon(c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCategory(c.id)}
-                      className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-surface p-5 text-center shadow-2xs hover:border-primary/50 hover:bg-primary/5 active:scale-[0.99] transition"
-                    >
-                      <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-2xl group-hover:bg-primary/15 transition">
-                        {catIcon || "📦"}
-                      </span>
-                      <span className="text-sm font-extrabold text-foreground leading-tight line-clamp-2">
-                        {c.name}
-                      </span>
-                      <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground num">
-                        {count} منتج
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 pb-2">
+                {[...categories]
+                  .sort((a, b) => {
+                    const aPin = pinnedCats.includes(a.id) ? 1 : 0;
+                    const bPin = pinnedCats.includes(b.id) ? 1 : 0;
+                    if (aPin !== bPin) return bPin - aPin;
+                    const aUse = catUsage[a.id] ?? 0;
+                    const bUse = catUsage[b.id] ?? 0;
+                    if (aUse !== bUse) return bUse - aUse;
+                    return (categoryCounts[b.id] ?? 0) - (categoryCounts[a.id] ?? 0);
+                  })
+                  .map((c) => {
+                    const catProducts = activeProducts.filter((p) => p.category_id === c.id);
+                    const count = catProducts.length;
+                    const outCount = catProducts.filter(
+                      (p) => getProductStockSplit(p).totalStock <= 0,
+                    ).length;
+                    const lowCount = catProducts.filter((p) => {
+                      const s = getProductStockSplit(p).totalStock;
+                      return s > 0 && s <= p.min_stock;
+                    }).length;
+                    const isPinned = pinnedCats.includes(c.id);
+                    const iconMeta = resolveProductIcon(c.name, null, getStoredCategoryIcon(c.id));
+                    return (
+                      <div
+                        key={c.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => openCategoryWithTrack(c.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            openCategoryWithTrack(c.id);
+                          }
+                        }}
+                        className={cn(
+                          "group relative flex flex-col items-center justify-center gap-2 rounded-2xl border p-5 text-center shadow-2xs transition cursor-pointer active:scale-[0.99]",
+                          isPinned
+                            ? "border-primary/50 bg-primary/5 hover:bg-primary/10"
+                            : "border-border bg-surface hover:border-primary/50 hover:bg-primary/5",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePinCategory(c.id);
+                          }}
+                          title={isPinned ? "إلغاء تثبيت الصنف" : "تثبيت الصنف في الأعلى"}
+                          className={cn(
+                            "absolute top-2.5 end-2.5 flex size-7 items-center justify-center rounded-lg border transition",
+                            isPinned
+                              ? "border-primary/40 bg-primary text-primary-foreground"
+                              : "border-border/70 bg-surface-subtle/80 text-muted-foreground opacity-70 hover:opacity-100 hover:text-primary hover:border-primary/40",
+                          )}
+                        >
+                          <Pin className="size-3.5" />
+                        </button>
+
+                        <span
+                          className={cn(
+                            "flex size-12 items-center justify-center rounded-2xl transition",
+                            iconMeta.bgClass,
+                          )}
+                        >
+                          {iconMeta.render("size-6")}
+                        </span>
+                        <span className="text-sm font-extrabold text-foreground leading-tight line-clamp-2">
+                          {c.name}
+                        </span>
+                        <div className="flex flex-wrap items-center justify-center gap-1">
+                          <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground num">
+                            {count} منتج
+                          </span>
+                          {outCount > 0 && (
+                            <span className="rounded-full bg-destructive/10 border border-destructive/25 px-2 py-0.5 text-[10px] font-bold text-destructive num">
+                              نفذ {outCount}
+                            </span>
+                          )}
+                          {lowCount > 0 && (
+                            <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 num">
+                              قرب النفاد {lowCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             ) : displayedProducts.length === 0 ? (
               <div className="rounded-2xl border border-border bg-surface p-10">
