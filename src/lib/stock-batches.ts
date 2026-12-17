@@ -191,3 +191,26 @@ export function deductBatchesAfterSale(
     writeAll(next.filter((b) => b.quantity > 0.0001));
   }
 }
+
+/** Restores returned/deleted invoice quantity back to its original batch (or newest active batch). */
+export function restoreBatchQuantity(
+  productId: string,
+  quantity: number,
+  batchId?: string | null,
+): void {
+  const qty = round3(Math.max(0, quantity));
+  if (!productId || qty <= 0) return;
+  const all = readAll();
+  if (all.length === 0) return;
+
+  const next = all.map((b) => ({ ...b }));
+  let target = batchId ? next.find((b) => b.id === batchId) : undefined;
+  if (!target) {
+    target = next
+      .filter((b) => b.productId === productId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))[0];
+  }
+  if (!target) return;
+  target.quantity = round3(target.quantity + qty);
+  writeAll(next);
+}

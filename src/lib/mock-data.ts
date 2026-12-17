@@ -1,3 +1,4 @@
+import { restoreBatchQuantity } from "@/lib/stock-batches";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
@@ -208,7 +209,7 @@ export function getMockProducts(): Product[] {
   if (typeof window === "undefined") return MOCK_PRODUCTS;
   const stored = localStorage.getItem(STORAGE_PRODUCTS_KEY);
   if (!stored) {
-    localStorage.setItem(STORAGE_PRODUCTS_KEY, JSON.stringify(MOCK_PRODUCTS));
+    safeWriteStorage(STORAGE_PRODUCTS_KEY, JSON.stringify(MOCK_PRODUCTS));
     return MOCK_PRODUCTS;
   }
   try {
@@ -227,7 +228,7 @@ export function getMockCategories(): Category[] {
   if (typeof window === "undefined") return MOCK_CATEGORIES;
   const stored = localStorage.getItem(STORAGE_CATEGORIES_KEY);
   if (!stored) {
-    localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(MOCK_CATEGORIES));
+    safeWriteStorage(STORAGE_CATEGORIES_KEY, JSON.stringify(MOCK_CATEGORIES));
     return MOCK_CATEGORIES;
   }
   try {
@@ -241,7 +242,7 @@ export function getMockCustomers(): Customer[] {
   if (typeof window === "undefined") return MOCK_CUSTOMERS;
   const stored = localStorage.getItem(STORAGE_CUSTOMERS_KEY);
   if (!stored) {
-    localStorage.setItem(STORAGE_CUSTOMERS_KEY, JSON.stringify(MOCK_CUSTOMERS));
+    safeWriteStorage(STORAGE_CUSTOMERS_KEY, JSON.stringify(MOCK_CUSTOMERS));
     return MOCK_CUSTOMERS;
   }
   try {
@@ -255,7 +256,7 @@ export function addMockCustomer(customer: Customer) {
   const list = getMockCustomers();
   const updated = [customer, ...list];
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_CUSTOMERS_KEY, JSON.stringify(updated));
+    safeWriteStorage(STORAGE_CUSTOMERS_KEY, JSON.stringify(updated));
   }
   return updated;
 }
@@ -264,7 +265,7 @@ export function getMockSuppliers(): MockSupplier[] {
   if (typeof window === "undefined") return MOCK_SUPPLIERS;
   const stored = localStorage.getItem(STORAGE_SUPPLIERS_KEY);
   if (!stored) {
-    localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(MOCK_SUPPLIERS));
+    safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(MOCK_SUPPLIERS));
     return MOCK_SUPPLIERS;
   }
   try {
@@ -278,7 +279,7 @@ export function addMockSupplier(supplier: MockSupplier) {
   const list = getMockSuppliers();
   const updated = [supplier, ...list];
   if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
+    safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
   }
   return updated;
 }
@@ -298,7 +299,7 @@ export function addMockShiftSale(shiftId: string, sale: ShiftSale) {
   const current = getMockShiftSales(shiftId);
   const updated = [sale, ...current];
   if (typeof window !== "undefined") {
-    localStorage.setItem(`${STORAGE_SALES_KEY}:${shiftId}`, JSON.stringify(updated));
+    safeWriteStorage(`${STORAGE_SALES_KEY}:${shiftId}`, JSON.stringify(updated));
   }
   return updated;
 }
@@ -429,7 +430,7 @@ export function adjustMockStock(productId: string, delta: number) {
               w = Math.max(0, Math.round((w - toDeduct) * 1000) / 1000);
             }
             map[productId] = { displayStock: d, warehouseStock: w };
-            localStorage.setItem(key, JSON.stringify(map));
+            safeWriteStorage(key, JSON.stringify(map));
             window.dispatchEvent(new CustomEvent("liv:stock-locations-updated"));
           }
         }
@@ -571,7 +572,7 @@ export function restoreMockSalesRecordMap(map: Record<string, ShiftSale[]>): voi
   if (typeof window === "undefined") return;
   resetAllMockSales();
   for (const [key, items] of Object.entries(map)) {
-    localStorage.setItem(key, JSON.stringify(items));
+    safeWriteStorage(key, JSON.stringify(items));
   }
 }
 
@@ -643,7 +644,7 @@ export function getMockReturns(): ReturnRow[] {
 
 export function saveMockReturns(list: ReturnRow[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_MOCK_RETURNS_KEY, JSON.stringify(list));
+  safeWriteStorage(STORAGE_MOCK_RETURNS_KEY, JSON.stringify(list));
 }
 
 export function addMockReturn(
@@ -693,7 +694,7 @@ export function addMockReturn(
           productId: item.product_id,
           productName: item.product_name,
           quantity: req.quantity,
-          unitCost: prod?.cost ?? 0,
+          unitCost: item.unit_cost !== undefined ? Number(item.unit_cost) : (prod?.cost ?? 0),
           unitPrice: item.unit_price,
           source: "return_defect",
           reason: reason.trim() || "عيب تصنيع",
@@ -707,6 +708,7 @@ export function addMockReturn(
         });
       } else {
         adjustMockStock(item.product_id, req.quantity);
+        restoreBatchQuantity(item.product_id, req.quantity, item.batch_id);
         addMockMovement({
           product_id: item.product_id,
           movement_type: "in",
@@ -801,7 +803,7 @@ export function getMockExpenses(): ExpenseRecord[] {
 
 export function saveMockExpenses(list: ExpenseRecord[]): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_EXPENSES_KEY, JSON.stringify(list));
+  safeWriteStorage(STORAGE_EXPENSES_KEY, JSON.stringify(list));
 }
 
 export function addMockExpense(input: Omit<ExpenseRecord, "id" | "created_at">): ExpenseRecord {
@@ -861,7 +863,7 @@ export function addMockCustomerPayment(
     note,
     created_at: new Date().toISOString(),
   };
-  localStorage.setItem(STORAGE_CUST_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
+  safeWriteStorage(STORAGE_CUST_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
   return { payment_no: nextNo, balance: 0 };
 }
 
@@ -874,7 +876,7 @@ export function upsertMockCustomer(
     const updated = list.map((c) =>
       c.id === id ? { ...c, name: input.name, phone: input.phone } : c,
     );
-    localStorage.setItem(STORAGE_CUSTOMERS_KEY, JSON.stringify(updated));
+    safeWriteStorage(STORAGE_CUSTOMERS_KEY, JSON.stringify(updated));
     return { id };
   }
   const newId = "cust-" + Date.now();
@@ -889,7 +891,7 @@ export function upsertMockSupplier(
   const list = getMockSuppliers();
   if (id) {
     const updated = list.map((s) => (s.id === id ? { ...s, ...input } : s));
-    localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
+    safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
   } else {
     addMockSupplier({
       id: "supp-" + Date.now(),
@@ -1008,7 +1010,7 @@ export function createMockPurchase(input: {
     notes: input.notes,
     items: resolvedItems,
   };
-  localStorage.setItem(STORAGE_SUPP_PURCHASES_KEY, JSON.stringify([rec, ...allPurchases]));
+  safeWriteStorage(STORAGE_SUPP_PURCHASES_KEY, JSON.stringify([rec, ...allPurchases]));
 
   if (input.paid > 0) {
     recordMockSupplierPayment(
@@ -1034,7 +1036,7 @@ export function createMockPurchase(input: {
       last_purchase_at: new Date().toISOString(),
     };
   });
-  localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(updatedSuppliers));
+  safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updatedSuppliers));
 
   return { purchase_no: nextNo, total, remaining: round2(Math.max(0, total - input.paid)) };
 }
@@ -1056,7 +1058,7 @@ export function recordMockSupplierPayment(
     amount,
     note,
   };
-  localStorage.setItem(STORAGE_SUPP_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
+  safeWriteStorage(STORAGE_SUPP_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
 
   const suppliers = getMockSuppliers();
   let newBalance = 0;
@@ -1066,7 +1068,7 @@ export function recordMockSupplierPayment(
     newBalance = round2(s.purchases_total - paid_total);
     return { ...s, paid_total, balance: newBalance };
   });
-  localStorage.setItem(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
+  safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
   return { payment_no: nextNo, balance: newBalance };
 }
 
@@ -1096,6 +1098,7 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
       const netQty = Math.max(0, Number(item.quantity ?? 0) - Number(item.returned_quantity ?? 0));
       if (netQty > 0) {
         adjustMockStock(item.product_id, netQty);
+        restoreBatchQuantity(item.product_id, netQty, item.batch_id);
         restoredItems++;
       }
     }
@@ -1167,7 +1170,7 @@ export function resetAllMockInvoices(): { clearedInvoices: number } {
     if (rawDmg) {
       const dmg = JSON.parse(rawDmg) as Array<{ source?: string }>;
       const keptDmg = Array.isArray(dmg) ? dmg.filter((d) => d.source !== "return_defect") : [];
-      localStorage.setItem("liv:damaged-goods-v1", JSON.stringify(keptDmg));
+      safeWriteStorage("liv:damaged-goods-v1", JSON.stringify(keptDmg));
       window.dispatchEvent(new CustomEvent("liv:damaged-goods-updated"));
     }
   } catch {

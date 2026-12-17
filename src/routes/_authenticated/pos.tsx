@@ -762,7 +762,7 @@ function Register({ shift }: { shift: Shift }) {
         setDialog("hold");
       } else if (e.key === "F8") {
         e.preventDefault();
-        setDialog("quick-item");
+        setQuickOpsTab("quick-item");
       } else if (e.key === "F9" && lines.length) {
         e.preventDefault();
         openCheckoutWithStockCheck();
@@ -1432,7 +1432,7 @@ function Register({ shift }: { shift: Shift }) {
                 const iconMeta = resolveProductIcon(l.name, l.productId);
                 return (
                   <div
-                    key={l.productId}
+                    key={`${l.productId}::${l.batchId ?? 'base'}::${l.price}`}
                     className="flex items-center gap-2.5 border-b border-border/60 bg-transparent px-2 py-2.5 hover:bg-surface-subtle/60 transition"
                   >
                     {/* Icon */}
@@ -1532,7 +1532,7 @@ function Register({ shift }: { shift: Shift }) {
                       <button
                         type="button"
                         aria-label={`حذف ${l.name}`}
-                        onClick={() => setLines((c) => setLineQuantity(c, l.productId, 0))}
+                        onClick={() => setLines((c) => c.filter((x) => !(x.productId === l.productId && (x.batchId ?? null) === (l.batchId ?? null) && Math.abs(x.price - l.price) < 0.001)))}
                         className="size-6 flex items-center justify-center rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition"
                       >
                         <X className="size-3.5" />
@@ -1701,26 +1701,8 @@ function Register({ shift }: { shift: Shift }) {
           onAdd={handleAddQuickItem}
         />
       )}
-      <WalletTransferDialog
-        open={treasuryDialog === "wallet"}
-        onOpenChange={(o) => !o && setTreasuryDialog(null)}
-        shiftId={shift.id}
-        currentCash={liveCash}
-        currentWallet={liveWallet}
-        currentMachine={liveMachine}
-        onSaved={refreshTreasury}
-      />
       <MachineTransactionDialog
         open={treasuryDialog === "machine"}
-        onOpenChange={(o) => !o && setTreasuryDialog(null)}
-        shiftId={shift.id}
-        currentCash={liveCash}
-        currentWallet={liveWallet}
-        currentMachine={liveMachine}
-        onSaved={refreshTreasury}
-      />
-      <QuickTreasuryEntryDialog
-        open={treasuryDialog === "entry"}
         onOpenChange={(o) => !o && setTreasuryDialog(null)}
         shiftId={shift.id}
         currentCash={liveCash}
