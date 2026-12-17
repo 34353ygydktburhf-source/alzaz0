@@ -428,15 +428,23 @@ function SettingsPage() {
               </CardContent>
             </Card>
 
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="flex items-center gap-2 text-sm">
-                  <Printer className="size-4 text-muted-foreground" />
-                  معاينة حية للفاتورة المطبوعة (80mm)
+            <Card className="lg:sticky lg:top-20 overflow-hidden">
+              <CardHeader className="border-b border-border/60 bg-surface-subtle/50 pb-3">
+                <CardTitle className="flex items-center justify-between gap-2 text-sm">
+                  <span className="flex items-center gap-2">
+                    <Printer className="size-4 text-primary" />
+                    معاينة الإيصال الحراري
+                  </span>
+                  <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
+                    80mm · وضع نهاري دايماً
+                  </span>
                 </CardTitle>
               </CardHeader>
-              <CardContent>
-                <div className="mx-auto max-w-[310px] rounded-xl border border-dashed border-border bg-white text-black p-3 shadow-xs">
+              <CardContent className="bg-surface-subtle/30 p-5">
+                <div
+                  style={{ colorScheme: "light" }}
+                  className="mx-auto max-w-[310px] rounded-t-md border border-neutral-200 bg-white text-black p-3.5 shadow-lg ring-1 ring-black/5"
+                >
                   <Receipt
                     profileOverride={profile}
                     data={{

@@ -78,7 +78,7 @@ function evaluateMath(raw: string): number | null {
 export function FloatingCalculator() {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
-  const [opacity, setOpacity] = useState(85); // 40 to 100
+  const [opacity, setOpacity] = useState(100); // 40 to 100
   const [position, setPosition] = useState<{ x: number; y: number }>({ x: 24, y: 100 });
   const [expression, setExpression] = useState("");
   const [result, setResult] = useState<string>("0");
@@ -274,7 +274,7 @@ export function FloatingCalculator() {
 
   if (!isOpen) return null;
 
-  const effectiveOpacity = isHovered || isFocused ? 1 : Math.min(0.45, opacity / 100);
+  const effectiveOpacity = isHovered || isFocused ? 1 : Math.max(0.4, Math.min(1, opacity / 100));
 
   return (
     <div

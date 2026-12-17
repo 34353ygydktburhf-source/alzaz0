@@ -704,12 +704,16 @@ export function CashDrawerIndicator({
       onClick={onOpenDrawerDetails}
       title="انقر لعرض تفاصيل الصادرات والواردات ومطابقة درج الكاشير"
       className={cn(
-        "group flex items-center gap-2 rounded-xl border border-primary/20 bg-primary-soft/40 px-2.5 py-1 text-xs font-bold text-foreground transition-all duration-150 hover:bg-primary-soft hover:border-primary/50 shadow-2xs active:scale-98 cursor-pointer select-none",
+        "group flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-foreground transition-all duration-150 hover:bg-emerald-500/15 hover:border-emerald-500/50 active:scale-[0.98] cursor-pointer select-none",
         className,
       )}
     >
-      <div className="flex size-5 items-center justify-center rounded-md bg-primary text-primary-foreground">
-        <Banknote className="size-3" />
+      <span className="relative flex size-2 shrink-0">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+        <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+      </span>
+      <div className="flex size-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+        <Banknote className="size-3.5" />
       </div>
       <div className="flex items-center gap-1.5">
         <span className="text-muted-foreground text-[10px] hidden sm:inline">الدرج:</span>

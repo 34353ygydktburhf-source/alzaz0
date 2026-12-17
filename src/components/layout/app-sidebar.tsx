@@ -55,7 +55,7 @@ export function AppSidebar({ roles, staff }: { roles: AppRole[]; staff: CurrentS
         </Link>
       </SidebarHeader>
 
-      <SidebarContent className="scrollbar-thin gap-0 py-2">
+      <SidebarContent className="no-scrollbar gap-0 py-2">
         {groups.map((group) => (
           <SidebarGroup key={group.label} className="py-1.5">
             <SidebarGroupLabel className="text-overline text-muted-foreground/80">
@@ -71,7 +71,7 @@ export function AppSidebar({ roles, staff }: { roles: AppRole[]; staff: CurrentS
                         <Link
                           to={item.to}
                           onClick={() => isMobile && setOpenMobile(false)}
-                          className="relative data-[active=true]:before:absolute data-[active=true]:before:inset-y-2 data-[active=true]:before:start-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-primary group-data-[collapsible=icon]:before:hidden"
+                          className="relative transition-colors data-[active=true]:bg-blue-500/15 data-[active=true]:text-blue-600 dark:data-[active=true]:bg-blue-500/20 dark:data-[active=true]:text-blue-400 data-[active=true]:font-bold data-[active=true]:before:absolute data-[active=true]:before:inset-y-2 data-[active=true]:before:start-0 data-[active=true]:before:w-[3px] data-[active=true]:before:rounded-full data-[active=true]:before:bg-blue-500 group-data-[collapsible=icon]:before:hidden"
                         >
                           <item.icon aria-hidden />
                           <span className="group-data-[collapsible=icon]:hidden">{item.label}</span>

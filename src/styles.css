@@ -366,14 +366,30 @@
   color: var(--color-primary-foreground);
 }
 
-/* 80 mm thermal receipt. Only the receipt prints; everything else is hidden on paper. */
+/* Hide scrollbar visually while keeping mouse-wheel scrolling active */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* 80 mm thermal receipt. Always light black-on-white even in dark mode. */
 @utility receipt-paper {
   width: 72mm;
   margin-inline: auto;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--color-foreground);
-  background-color: var(--color-surface);
+  color: #000000 !important;
+  background-color: #ffffff !important;
+  color-scheme: light;
+  --color-foreground: #000000;
+  --color-muted-foreground: #374151;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f3f4f6;
+  --color-border: #d1d5db;
+  --color-border-strong: #9ca3af;
 }
 .receipt-print-root {
   display: none;
@@ -387,11 +403,19 @@
     display: none !important;
   }
   .receipt-print-root {
-    display: block;
+    display: block !important;
+    color-scheme: light;
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   html,
+  html.dark,
   body {
-    background: var(--color-surface);
+    background: #ffffff !important;
+    color: #000000 !important;
+    color-scheme: light;
   }
 }
 
