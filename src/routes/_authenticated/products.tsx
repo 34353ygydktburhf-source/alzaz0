@@ -91,6 +91,7 @@ import {
 import {
   getStoredProductIcon,
   resolveProductIcon,
+  setStoredCategoryIcon,
   setStoredProductIcon,
 } from "@/lib/product-icons";
 import {
@@ -996,6 +997,31 @@ function ProductDialog({
           >
             <Field label="اسم المنتج" className="sm:col-span-2">
               <Input value={form.name} onChange={(e) => set("name")(e.target.value)} autoFocus />
+              {(() => {
+                const norm = (s: string) => s.trim().toLowerCase().replace(/\u0640/g, "").replace(/\s+/g, " ");
+                const q = norm(form.name);
+                if (q.length < 2) return null;
+                const nameMatch = allProducts.find(
+                  (p) => p.id !== product?.id && norm(p.name) === q,
+                );
+                if (!nameMatch) return null;
+                return (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px]">
+                    <span className="font-bold text-amber-700 dark:text-amber-300 truncate">
+                      تنبيه: منتج بنفس الاسم مسجل بالفعل (المتاح: {formatNumber(nameMatch.stock)})
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 px-2 text-[10px] font-bold shrink-0"
+                      onClick={() => onSwitchProduct(nameMatch)}
+                    >
+                      تعديله
+                    </Button>
+                  </div>
+                );
+              })()}
             </Field>
 
             <Field label="الباركود (يدعم القارئ مباشرة)">
@@ -1294,19 +1320,28 @@ function ProductDialog({
 function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [iconKey, setIconKey] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const save = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error("اسم التصنيف مطلوب");
       if (getStoredMockUser()) {
-        addMockCategory(name.trim());
+        const created = addMockCategory(name.trim());
+        if (iconKey) setStoredCategoryIcon(created.id, iconKey);
         return;
       }
-      const { error } = await supabase.from("categories").insert({ name: name.trim() });
+      const { data, error } = await supabase
+        .from("categories")
+        .insert({ name: name.trim() })
+        .select("id")
+        .single();
       if (error) throw error;
+      if (data?.id && iconKey) setStoredCategoryIcon(data.id, iconKey);
     },
     onSuccess: () => {
       toast.success("تمت إضافة التصنيف");
       setName("");
+      setIconKey(null);
       void qc.invalidateQueries({ queryKey: ["categories"] });
       onClose();
     },
@@ -1328,6 +1363,32 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
           <Field label="اسم التصنيف">
             <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </Field>
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-subtle/50 p-3">
+            <div>
+              <p className="text-xs font-bold text-foreground">أيقونة موحّدة للتصنيف (اختياري)</p>
+              <p className="text-[11px] text-muted-foreground">
+                تُطبَّق تلقائياً على جميع منتجات هذا القسم
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPickerOpen(true)}
+            >
+              {iconKey ? "تغيير الأيقونة" : "اختيار أيقونة"}
+            </Button>
+          </div>
+          <ProductIconPickerDialog
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            productName={name.trim() || "التصنيف"}
+            selectedKey={iconKey}
+            onSelect={(key) => {
+              setIconKey(key);
+              setPickerOpen(false);
+            }}
+          />
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>
               إلغاء

@@ -32,6 +32,8 @@ import {
   hasAnyLocalAccount,
   loginLocalAccount,
   PRESET_PROFILES,
+  getRoleAccountCounts,
+  ROLE_ACCOUNT_LIMITS,
   registerLocalAccount,
   saveRememberedLogin,
 } from "@/lib/mock-auth";
@@ -338,19 +340,28 @@ export function AuthPage() {
                   const profile = PRESET_PROFILES[role];
                   const Icon = ROLE_ICONS[role];
                   const active = selectedRole === role;
+                  const count = getRoleAccountCounts()[role] ?? 0;
+                  const limit = ROLE_ACCOUNT_LIMITS[role];
+                  const isFull = limit !== null && count >= limit;
                   return (
                     <button
                       key={role}
                       type="button"
-                      onClick={() => setSelectedRole(role)}
-                      className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center transition-all ${
-                        active
+                      disabled={isFull}
+                      onClick={() => !isFull && setSelectedRole(role)}
+                      className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
+                        active && !isFull
                           ? "border-primary bg-primary-soft/60 text-primary ring-1 ring-primary"
                           : "border-border bg-surface hover:bg-surface-subtle text-muted-foreground"
                       }`}
                     >
                       <Icon className="size-4" />
                       <span className="text-xs font-bold">{profile.label}</span>
+                      {limit !== null && (
+                        <span className="text-[10px] font-semibold num opacity-80">
+                          {isFull ? `مكتمل (${count}/${limit})` : `${count}/${limit}`}
+                        </span>
+                      )}
                     </button>
                   );
                 })}

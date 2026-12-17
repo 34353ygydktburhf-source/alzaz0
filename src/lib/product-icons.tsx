@@ -71,6 +71,37 @@ export function setStoredProductIcon(productId: string, iconKey: string | null):
   }
 }
 
+
+const STORAGE_CATEGORY_ICON_MAP_KEY = "liv:category-icons-map";
+
+export function getStoredCategoryIcon(categoryId?: string | null): string | null {
+  if (!categoryId || typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_CATEGORY_ICON_MAP_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, string>;
+    return map[categoryId] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredCategoryIcon(categoryId: string, iconKey: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = localStorage.getItem(STORAGE_CATEGORY_ICON_MAP_KEY);
+    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+    if (iconKey) {
+      map[categoryId] = iconKey;
+    } else {
+      delete map[categoryId];
+    }
+    localStorage.setItem(STORAGE_CATEGORY_ICON_MAP_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const SYSTEM_PRODUCT_ICONS: SystemProductIconMeta[] = [
   /* ── 1. GROCERY & SUPERMARKET ── */
   {

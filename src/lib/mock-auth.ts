@@ -168,6 +168,26 @@ export function getLocalAccounts(): LocalAccountPublic[] {
   }));
 }
 
+export const ROLE_ACCOUNT_LIMITS: Record<AppRole, number | null> = {
+  admin: 1,
+  manager: 2,
+  cashier: null,
+};
+
+export function getRoleAccountCounts(): Record<AppRole, number> {
+  const counts: Record<AppRole, number> = { admin: 0, manager: 0, cashier: 0 };
+  for (const a of readAccountsRaw()) {
+    counts[a.role] = (counts[a.role] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function canRegisterRole(role: AppRole): boolean {
+  const limit = ROLE_ACCOUNT_LIMITS[role];
+  if (limit === null) return true;
+  return getRoleAccountCounts()[role] < limit;
+}
+
 export function hasAnyLocalAccount(): boolean {
   return readAccountsRaw().length > 0;
 }
@@ -187,6 +207,16 @@ export async function registerLocalAccount(input: {
   const accounts = readAccountsRaw();
   if (accounts.some((a) => a.email.toLowerCase() === email)) {
     throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
+  }
+  const roleLimit = ROLE_ACCOUNT_LIMITS[input.role];
+  if (roleLimit !== null) {
+    const existingCount = accounts.filter((a) => a.role === input.role).length;
+    if (existingCount >= roleLimit) {
+      if (input.role === "admin") {
+        throw new Error("يوجد حساب مالك واحد مسجل بالفعل. لا يمكن إنشاء حساب مالك ثانٍ.");
+      }
+      throw new Error(`تم الوصول للحد الأقصى لحسابات المدير (${roleLimit} حسابات فقط).`);
+    }
   }
 
   const salt = generateSalt();

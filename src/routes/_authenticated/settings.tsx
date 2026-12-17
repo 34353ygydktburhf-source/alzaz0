@@ -563,6 +563,31 @@ function SettingsPage() {
                 <div className="flex items-center justify-between rounded-xl border border-border p-3.5">
                   <div>
                     <p className="text-sm font-bold text-foreground">
+                      إظهار نافذة «تم البيع بنجاح» ومعاينة الإيصال
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      عطّل هذا الخيار لو مش محتاج طباعة — هيكتفي برسالة تأكيد سريعة بس
+                    </p>
+                  </div>
+                  <Switch
+                    checked={profile.showSaleCompletedDialog !== false}
+                    disabled={!isAdmin}
+                    onCheckedChange={(v) => {
+                      const next = { ...profile, showSaleCompletedDialog: v };
+                      setProfile(next);
+                      saveStoreProfileSettings(next);
+                      toast.success(
+                        v
+                          ? "تم تفعيل نافذة «تم البيع بنجاح» ومعاينة الإيصال"
+                          : "تم إخفاء نافذة الطباعة — هيظهر إشعار تم البيع فقط",
+                      );
+                    }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-border p-3.5">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">
                       طباعة الإيصال تلقائياً بعد إتمام البيع
                     </p>
                     <p className="text-xs text-muted-foreground">

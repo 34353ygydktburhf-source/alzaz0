@@ -9,6 +9,7 @@ export interface StoreProfileSettings {
   storeLogoDataUrl?: string;
   hideTextWhenBanner?: boolean;
   autoPrintReceipt?: boolean;
+  showSaleCompletedDialog?: boolean;
   barcodeSound?: boolean;
 }
 
@@ -24,6 +25,7 @@ export const DEFAULT_STORE_PROFILE: StoreProfileSettings = {
   storeLogoDataUrl: "",
   hideTextWhenBanner: true,
   autoPrintReceipt: false,
+  showSaleCompletedDialog: true,
   barcodeSound: true,
 };
 

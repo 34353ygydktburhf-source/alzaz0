@@ -200,7 +200,7 @@ function InvoicesPage() {
       </div>
 
       <Card className="p-4">
-        <div className="mb-4 grid gap-3 md:grid-cols-2 xl:grid-cols-6">
+        <div className="mb-4 grid items-end gap-3 md:grid-cols-2 xl:grid-cols-6">
           <SearchField
             className="xl:col-span-2"
             value={search}
