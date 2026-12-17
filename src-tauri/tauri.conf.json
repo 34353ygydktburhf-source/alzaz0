@@ -49,11 +49,11 @@
         ],
         "installerIcon": "icons/icon.ico",
         "headerImage": "nsis/header.bmp",
-        "sidebarImage": "nsis/sidebar.bmp",
-        "license": "nsis/license.txt"
+        "sidebarImage": "nsis/sidebar.bmp"
       }
     },
     "publisher": "Abdullah Mustafa",
-    "copyright": "© 2026 Abdullah Mustafa / ALORD Store"
+    "copyright": "© 2026 Abdullah Mustafa / ALORD Store",
+    "licenseFile": "nsis/license.txt"
   }
 }
