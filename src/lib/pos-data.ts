@@ -3,7 +3,6 @@ import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
-import { adjustVariantStock, parseVariantCartId } from "@/lib/product-variants";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCustomer,
@@ -325,24 +324,13 @@ export async function completeSale(input: {
       // Deduct stock and log inventory movement for each sold item
       for (const l of input.lines) {
         if (!l.productId.startsWith("custom-") && !l.productId.startsWith("service-")) {
-          const parsedVar = parseVariantCartId(l.productId);
-          if (parsedVar) {
-            adjustVariantStock(parsedVar.parentProductId, parsedVar.variantId, -l.quantity);
-            addMockMovement({
-              product_id: parsedVar.parentProductId,
-              movement_type: "out",
-              quantity: l.quantity,
-              reason: `مبيعات فاتورة #${invoiceNo} (${l.name})`,
-            });
-          } else {
-            adjustMockStock(l.productId, -l.quantity);
-            addMockMovement({
-              product_id: l.productId,
-              movement_type: "out",
-              quantity: l.quantity,
-              reason: `مبيعات فاتورة #${invoiceNo}`,
-            });
-          }
+          adjustMockStock(l.productId, -l.quantity);
+          addMockMovement({
+            product_id: l.productId,
+            movement_type: "out",
+            quantity: l.quantity,
+            reason: `مبيعات فاتورة #${invoiceNo}`,
+          });
         }
       }
 

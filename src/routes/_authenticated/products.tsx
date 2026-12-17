@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   FileSpreadsheet,
-  Layers,
   LayoutGrid,
   List,
   Package,
@@ -38,11 +37,6 @@ import { SearchField } from "@/components/app/search-field";
 import { StatCard } from "@/components/app/stat-card";
 import { ProductIconPickerDialog } from "@/components/pos/product-icon-picker";
 import { ProductImportDialog } from "@/components/pos/product-import-dialog";
-import {
-  getProductVariants,
-  saveProductVariants,
-  type ProductVariant,
-} from "@/lib/product-variants";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -872,9 +866,6 @@ function ProductDialog({
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [isActive, setIsActive] = useState(product?.is_active ?? true);
   const existingRule = product ? getProductDiscountRules()[product.id] : undefined;
-  const [variants, setVariants] = useState<ProductVariant[]>(() =>
-    product ? getProductVariants(product.id) : [],
-  );
   const [discountEnabled, setDiscountEnabled] = useState(Boolean(existingRule?.enabled));
   const [salePrice, setSalePrice] = useState(
     existingRule?.enabled ? String(existingRule.salePrice) : "",
@@ -935,7 +926,6 @@ function ProductDialog({
         if (product) {
           updateMockProduct(product.id, row);
           setStoredProductIcon(product.id, selectedIcon);
-          saveProductVariants(product.id, variants);
           if (isOwner)
             setProductDiscountRule(
               product.id,
@@ -947,7 +937,6 @@ function ProductDialog({
             stock: opening,
           });
           setStoredProductIcon(created.id, selectedIcon);
-          if (variants.length > 0) saveProductVariants(created.id, variants);
           if (isOwner && discountEnabled)
             setProductDiscountRule(created.id, { enabled: true, salePrice: numSalePrice });
         }
@@ -1182,111 +1171,6 @@ function ProductDialog({
                 )}
               </div>
             )}
-
-            {/* Product Variants (e.g. USB / Type-C / Micro or Small / Medium / Large) */}
-            <div className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="flex items-center gap-1.5 text-xs font-extrabold text-blue-700 dark:text-blue-300">
-                    <Layers className="size-3.5" />
-                    الأنواع / المقاسات داخل نفس المنتج (اختياري)
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    مثال: شاحن ← USB / Type-C / Micro، أو زجاجة مياه ← صغير / وسط / كبير
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 gap-1 text-xs font-bold"
-                  onClick={() =>
-                    setVariants((prev) => [
-                      ...prev,
-                      {
-                        id: `var-${Date.now()}-${prev.length}`,
-                        label: "",
-                        price: Number(form.price) || 0,
-                        stock: 0,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="size-3.5" />
-                  إضافة نسخة
-                </Button>
-              </div>
-              {variants.length > 0 && (
-                <div className="space-y-2">
-                  {variants.map((v, idx) => (
-                    <div
-                      key={v.id}
-                      className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_auto] items-end gap-2 rounded-lg border border-border bg-surface p-2"
-                    >
-                      <Field label={idx === 0 ? "النوع / المقاس" : ""}>
-                        <Input
-                          placeholder="مثال: Type-C"
-                          value={v.label}
-                          onChange={(e) =>
-                            setVariants((prev) =>
-                              prev.map((item) =>
-                                item.id === v.id ? { ...item, label: e.target.value } : item,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label={idx === 0 ? "السعر" : ""}>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          value={v.price}
-                          onChange={(e) =>
-                            setVariants((prev) =>
-                              prev.map((item) =>
-                                item.id === v.id
-                                  ? { ...item, price: Number(e.target.value) || 0 }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Field label={idx === 0 ? "الكمية" : ""}>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={v.stock}
-                          onChange={(e) =>
-                            setVariants((prev) =>
-                              prev.map((item) =>
-                                item.id === v.id
-                                  ? { ...item, stock: Number(e.target.value) || 0 }
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </Field>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-9 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        title="حذف النسخة"
-                        onClick={() =>
-                          setVariants((prev) => prev.filter((item) => item.id !== v.id))
-                        }
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
 
             <Field label="الوحدة (اختر كيلو للبيع بالوزن)">
               <div className="space-y-1.5">
