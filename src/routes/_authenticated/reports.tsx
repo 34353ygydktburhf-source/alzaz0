@@ -13,6 +13,7 @@ import {
   Printer,
   Receipt,
   RefreshCw,
+  Sparkles,
   RotateCcw,
   Search,
   ShoppingBag,
@@ -43,6 +44,7 @@ import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
+import { AccountantModeDialog } from "@/components/reports/accountant-mode-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -114,6 +116,7 @@ function ReportsPage() {
   const [viewMode, setViewMode] = useState<"charts" | "ledger">("charts");
   const [ledgerSearch, setLedgerSearch] = useState("");
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [accountantOpen, setAccountantOpen] = useState(false);
   const [snapshotTick, setSnapshotTick] = useState(0);
 
   const activeRange: DateRange = useMemo(() => {
@@ -219,6 +222,15 @@ function ReportsPage() {
         description={`متابعة الأرباح، المبيعات، طرق الدفع، وأفضل الأصناف (${activeRange.from} إلى ${activeRange.to})`}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <Button
+              size="sm"
+              onClick={() => setAccountantOpen(true)}
+              className="gap-1.5 font-bold bg-blue-600 text-white hover:bg-blue-700"
+              title="ملخص مبسط لأرباحك ومبيعاتك ومصروفاتك وبضاعتك بكلام عادي"
+            >
+              <Sparkles className="size-3.5" />
+              <span>وضع المحاسب</span>
+            </Button>
             {/* Small Refresh Button */}
             <Button
               variant="outline"
@@ -1233,6 +1245,8 @@ function ReportsPage() {
           </Card>
         </>
       )}
+
+      <AccountantModeDialog open={accountantOpen} onOpenChange={setAccountantOpen} />
 
       <ConfirmDialog
         open={resetConfirmOpen}
