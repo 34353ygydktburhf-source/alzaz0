@@ -16,6 +16,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
 import { isDesktopApp } from "@/lib/desktop-bridge";
+import { shouldUseSupabase } from "@/lib/runtime-mode";
 import { subscribeMockAuth } from "@/lib/mock-auth";
 
 function NotFoundComponent() {
@@ -109,6 +110,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  // In Tauri/desktop SPA mode, desktop.html already provides <html>/<head>/<body>.
+  if (isDesktopApp()) {
+    return <>{children}</>;
+  }
   return (
     <html lang="ar" dir="rtl">
       <head>
@@ -128,7 +133,7 @@ function RootComponent() {
 
   useEffect(() => {
     let unsubscribeSupabase: (() => void) | undefined;
-    if (!isDesktopApp()) {
+    if (shouldUseSupabase()) {
       try {
         const { data } = supabase.auth.onAuthStateChange((event) => {
           if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;

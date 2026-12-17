@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import type { Product } from "@/lib/catalog";
 import { formatNumber } from "@/lib/format";
-import { getStoredMockUser } from "@/lib/mock-auth";
+import { shouldUseSupabase } from "@/lib/runtime-mode";
 import {
   addExternalSupply,
   transferWarehouseToDisplay,
@@ -87,7 +87,7 @@ export function StockResolutionDialog({
     const target = supplyTarget[issue.productId] ?? "display";
     setBusyId(issue.productId);
     try {
-      if (!getStoredMockUser()) {
+      if (shouldUseSupabase()) {
         const { error } = await supabase.from("inventory_movements").insert({
           product_id: prod.id,
           movement_type: "in",

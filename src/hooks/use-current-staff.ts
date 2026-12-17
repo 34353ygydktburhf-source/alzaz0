@@ -1,6 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { shouldUseSupabase } from "@/lib/runtime-mode";
 import { supabase } from "@/integrations/supabase/client";
 import type { AppRole } from "@/lib/navigation";
 
@@ -36,6 +37,7 @@ export const currentStaffQuery = queryOptions({
   queryFn: async (): Promise<CurrentStaff | null> => {
     const mockStaff = getMockCurrentStaff();
     if (mockStaff) return mockStaff;
+    if (!shouldUseSupabase()) return null;
 
     const { data: userData } = await supabase.auth.getUser();
     const user = userData.user;

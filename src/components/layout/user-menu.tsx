@@ -17,6 +17,7 @@ import {
 import type { CurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
 import { isDesktopApp } from "@/lib/desktop-bridge";
+import { shouldUseSupabase } from "@/lib/runtime-mode";
 import { logoutMock } from "@/lib/mock-auth";
 import { ROLE_LABELS, primaryRole } from "@/lib/navigation";
 import { getStoredStaffList } from "@/lib/permissions";
@@ -72,10 +73,12 @@ export function UserMenu({ staff }: { staff: CurrentStaff | null | undefined }) 
     logoutMock();
     await queryClient.cancelQueries();
     queryClient.clear();
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      // ignore
+    if (shouldUseSupabase()) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // ignore
+      }
     }
     void navigate({ to: "/auth", replace: true });
   }

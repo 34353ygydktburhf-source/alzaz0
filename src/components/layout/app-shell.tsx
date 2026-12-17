@@ -70,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const handleOpenSearch = useCallback(() => setSearchOpen(true), []);
   const { data: heldSales = [] } = useQuery(heldSalesQuery);
 
-  // Sync pending held invoices to Electron window close guard
+  // Sync pending held invoices to Tauri/Rust window close guard
   useEffect(() => {
     notifyDesktopPendingExit(heldSales.length);
   }, [heldSales.length]);
