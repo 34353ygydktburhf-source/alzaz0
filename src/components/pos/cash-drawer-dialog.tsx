@@ -1,3 +1,4 @@
+import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -131,15 +132,24 @@ export function CashDrawerDialog({
   const onlyCashRefunds = cashMoves?.onlyCashRefunds ?? cashRefunds;
   const cashExpenses = cashMoves?.cashExpenses ?? 0;
 
-  // Expected cash in drawer
-  const expectedCash = useMemo(
-    () => expectedDrawerCash(shift.opening_cash, cashSalesTotal, cashRefunds, cashCollections),
-    [shift.opening_cash, cashSalesTotal, cashRefunds, cashCollections],
+  const treasuryOps = computeShiftTreasurySummary(shift.id);
+
+  // Expected cash in drawer (including wallet/machine cash movements)
+  const expectedCash = round2(
+    expectedDrawerCash(shift.opening_cash, cashSalesTotal, cashRefunds, cashCollections) +
+      treasuryOps.opsCashDelta,
   );
 
   // Total Inflows & Outflows
-  const totalInflows = round2(shift.opening_cash + cashSalesTotal + cashCollections);
-  const totalOutflows = round2(cashRefunds);
+  const totalInflows = round2(
+    shift.opening_cash +
+      cashSalesTotal +
+      cashCollections +
+      (treasuryOps.opsCashDelta > 0 ? treasuryOps.opsCashDelta : 0),
+  );
+  const totalOutflows = round2(
+    cashRefunds + (treasuryOps.opsCashDelta < 0 ? Math.abs(treasuryOps.opsCashDelta) : 0),
+  );
 
   // Calculate sum from denominations if enabled
   const denominationSum = useMemo(() => {
@@ -700,11 +710,10 @@ export function CashDrawerIndicator({
   const cashCollections = cashMoves?.cashCollections ?? 0;
   const onlyCashRefunds = cashMoves?.onlyCashRefunds ?? cashRefunds;
   const cashExpenses = cashMoves?.cashExpenses ?? 0;
-  const expectedCash = expectedDrawerCash(
-    shift.opening_cash,
-    cashSalesTotal,
-    cashRefunds,
-    cashCollections,
+  const treasuryOps = computeShiftTreasurySummary(shift.id);
+  const expectedCash = round2(
+    expectedDrawerCash(shift.opening_cash, cashSalesTotal, cashRefunds, cashCollections) +
+      treasuryOps.opsCashDelta,
   );
 
   return (
