@@ -30,7 +30,7 @@ export function saveSectionSnapshot<T>(
   };
   if (typeof window !== "undefined") {
     try {
-      localStorage.setItem(`${PREFIX}${section}`, JSON.stringify(snapshot));
+      sessionStorage.setItem(`${PREFIX}${section}`, JSON.stringify(snapshot));
     } catch {
       // ignore quota errors
     }
@@ -41,7 +41,7 @@ export function saveSectionSnapshot<T>(
 export function getSectionSnapshot<T = unknown>(section: SectionKey): SectionSnapshot<T> | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = localStorage.getItem(`${PREFIX}${section}`);
+    const raw = sessionStorage.getItem(`${PREFIX}${section}`);
     if (!raw) return null;
     return JSON.parse(raw) as SectionSnapshot<T>;
   } catch {
@@ -51,7 +51,7 @@ export function getSectionSnapshot<T = unknown>(section: SectionKey): SectionSna
 
 export function clearSectionSnapshot(section: SectionKey): void {
   if (typeof window === "undefined") return;
-  localStorage.removeItem(`${PREFIX}${section}`);
+  sessionStorage.removeItem(`${PREFIX}${section}`);
 }
 
 export function downloadJsonBackup(filename: string, data: unknown): void {
@@ -64,4 +64,15 @@ export function downloadJsonBackup(filename: string, data: unknown): void {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// Clean up any legacy persisted undo snapshots from previous versions
+if (typeof window !== "undefined") {
+  try {
+    for (const s of ["products", "inventory", "reports"]) {
+      localStorage.removeItem(`${PREFIX}${s}`);
+    }
+  } catch {
+    // ignore
+  }
 }
