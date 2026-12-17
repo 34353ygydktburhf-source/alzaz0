@@ -19,6 +19,7 @@ import { lazy, Suspense, useEffect, useState, type ChangeEvent, type FormEvent }
 import { toast } from "sonner";
 
 import { Field } from "@/components/app/field";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { PageHeader } from "@/components/app/page-header";
 import { Receipt } from "@/components/pos/receipt";
 import { Badge } from "@/components/ui/badge";
@@ -104,6 +105,8 @@ function SettingsPage() {
   const [lensCfg, setLensCfg] = useState<LivLensSettings>(() => getLensSettings());
   const [desktopBackupDir, setDesktopBackupDir] = useState<string>("");
   const [desktopBackups, setDesktopBackups] = useState<DesktopBackupInfo[]>([]);
+  const [restoreTarget, setRestoreTarget] = useState<DesktopBackupInfo | null>(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const [localAccounts, setLocalAccounts] = useState<LocalAccountPublic[]>(() =>
     getLocalAccounts(),
   );
@@ -711,14 +714,7 @@ function SettingsPage() {
                                 type="button"
                                 size="sm"
                                 variant="secondary"
-                                onClick={async () => {
-                                  const snap = await window.livDesktop?.restoreBackup(b.filePath);
-                                  if (snap) {
-                                    applyLocalStoreSnapshot(snap);
-                                    void qc.invalidateQueries();
-                                    toast.success("تمت استعادة النسخة الاحتياطية من القرص بنجاح");
-                                  }
-                                }}
+                                onClick={() => setRestoreTarget(b)}
                               >
                                 استعادة
                               </Button>
@@ -728,6 +724,41 @@ function SettingsPage() {
                       </div>
                     </div>
                   )}
+                  <ConfirmDialog
+                    open={Boolean(restoreTarget)}
+                    onOpenChange={(open) => {
+                      if (!open && !restoringBackup) setRestoreTarget(null);
+                    }}
+                    title="تأكيد استعادة النسخة الاحتياطية؟"
+                    description={
+                      restoreTarget
+                        ? `سيتم استبدال البيانات الحالية بالنسخة (${restoreTarget.fileName}). سيتم حفظ نسخة أمان من البيانات الحالية تلقائياً قبل الاستعادة.`
+                        : undefined
+                    }
+                    confirmLabel="حفظ أمان واستعادة"
+                    tone="danger"
+                    loading={restoringBackup}
+                    onConfirm={async () => {
+                      if (!restoreTarget || !window.livDesktop) return;
+                      setRestoringBackup(true);
+                      try {
+                        await triggerDesktopBackup("manual");
+                        const snap = await window.livDesktop.restoreBackup(restoreTarget.filePath);
+                        if (snap) {
+                          applyLocalStoreSnapshot(snap);
+                          void qc.invalidateQueries();
+                          const list = await window.livDesktop.listBackups();
+                          if (list) setDesktopBackups(list);
+                          toast.success("تم حفظ نسخة أمان واستعادة النسخة الاحتياطية بنجاح");
+                          setRestoreTarget(null);
+                        } else {
+                          toast.error("تعذر قراءة ملف النسخة الاحتياطية");
+                        }
+                      } finally {
+                        setRestoringBackup(false);
+                      }
+                    }}
+                  />
                 </>
               ) : (
                 <p className="text-xs text-muted-foreground">

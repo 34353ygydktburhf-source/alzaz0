@@ -12,14 +12,20 @@ import {
   addMockShiftSale,
   adjustMockStock,
   deleteMockHeldSale,
+  getMockCustomerPayments,
   getMockCustomers,
+  getMockExpenses,
   getMockHeldSales,
+  getMockInvoices,
+  getMockReturns,
   getMockShiftSales,
 } from "@/lib/mock-data";
 import {
   cartSubtotal,
   DEFAULT_CASHIER_MAX_DISCOUNT_PERCENT,
+  expectedDrawerCash,
   parseHeldItems,
+  round2,
   type CartLine,
   type DiscountInput,
   type PaymentMethod,
@@ -181,11 +187,16 @@ export const todaySalesQuery = queryOptions({
   queryFn: async () => {
     const mockUser = getStoredMockUser();
     if (mockUser && typeof window !== "undefined") {
-      const shiftKey = `liv:mock-shift-${mockUser.id}`;
-      const storedShift = localStorage.getItem(shiftKey);
-      const shiftId = storedShift ? JSON.parse(storedShift).id : "mock-shift-default";
-      const sales = getMockShiftSales(shiftId);
-      return { total: sales.reduce((s, r) => s + Number(r.total), 0), count: sales.length };
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const startMs = start.getTime();
+      const todayInvoices = getMockInvoices().filter(
+        (inv) => new Date(inv.sale.created_at).getTime() >= startMs,
+      );
+      return {
+        total: round2(todayInvoices.reduce((s, inv) => s + Number(inv.sale.total), 0)),
+        count: todayInvoices.length,
+      };
     }
     const start = new Date();
     start.setHours(0, 0, 0, 0);
@@ -225,15 +236,29 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       .filter((s) => s.payment_method === "cash")
       .reduce((a, s) => a + Number(s.total), 0);
     const openingCash = Number(shift.opening_cash) || 0;
-    const expectedCash = openingCash + cashSales;
+    const cashRefundsOnly = getMockReturns()
+      .filter((r) => r.refund_method === "cash")
+      .reduce((a, r) => a + Number(r.total), 0);
+    const cashExpenses = getMockExpenses()
+      .filter((e) => e.kind === "expense" && e.method === "cash")
+      .reduce((a, e) => a + Number(e.amount), 0);
+    const cashCustomerPayments = getMockCustomerPayments()
+      .filter((p) => p.method === "cash")
+      .reduce((a, p) => a + Number(p.amount), 0);
+    const cashDeposits = getMockExpenses()
+      .filter((e) => e.kind === "deposit" && e.method === "cash")
+      .reduce((a, e) => a + Number(e.amount), 0);
+    const cashRefunds = round2(cashRefundsOnly + cashExpenses);
+    const cashCollections = round2(cashCustomerPayments + cashDeposits);
+    const expectedCash = expectedDrawerCash(openingCash, cashSales, cashRefunds, cashCollections);
     localStorage.removeItem(`liv:mock-shift-${mockUser.id}`);
     void triggerDesktopBackup("shift_close");
     return {
-      opening_cash: openingCash,
-      cash_sales: cashSales,
+      opening_cash: round2(openingCash),
+      cash_sales: round2(cashSales),
       expected_cash: expectedCash,
-      counted_cash: countedCash,
-      difference: countedCash - expectedCash,
+      counted_cash: round2(countedCash),
+      difference: round2(countedCash - expectedCash),
     };
   }
   const { data, error } = await supabase.rpc("close_shift", {
