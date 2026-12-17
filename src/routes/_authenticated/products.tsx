@@ -22,6 +22,7 @@ import {
   Trash2,
   TrendingUp,
   Undo2,
+  Upload,
   Wand2,
 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -35,6 +36,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { SearchField } from "@/components/app/search-field";
 import { StatCard } from "@/components/app/stat-card";
 import { ProductIconPickerDialog } from "@/components/pos/product-icon-picker";
+import { ProductImportDialog } from "@/components/pos/product-import-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -145,6 +147,7 @@ function ProductsPage() {
   const [deleting, setDeleting] = useState<Product | null>(null);
   const [catOpen, setCatOpen] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [snapshotTick, setSnapshotTick] = useState(0);
 
   useRegisterAiContext({
@@ -355,6 +358,19 @@ function ProductsPage() {
             >
               <Download className="size-3.5" />
             </Button>
+
+            {canEdit && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setImportOpen(true)}
+                className="gap-1.5 font-bold"
+                title="استيراد منتجات من ملف JSON (دمج وجمع الكميات أو استبدال الكل)"
+              >
+                <Upload className="size-4 text-primary" />
+                <span className="hidden sm:inline">استيراد JSON</span>
+              </Button>
+            )}
 
             <Button
               variant="secondary"
@@ -755,6 +771,36 @@ function ProductsPage() {
         />
       )}
       <CategoryDialog open={catOpen} onClose={() => setCatOpen(false)} />
+
+      <ProductImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        existingProducts={products}
+        categories={categories}
+        createCategory={(name) => addMockCategory(name)}
+        onCommit={(nextProducts, summary) => {
+          saveSectionSnapshot(
+            "products",
+            summary.mode === "merge" ? "قبل دمج منتجات JSON" : "قبل استبدال منتجات JSON",
+            products,
+          );
+          setSnapshotTick((t) => t + 1);
+          saveMockProducts(nextProducts);
+          void qc.invalidateQueries({ queryKey: ["products"] });
+          if (summary.createdCategoriesCount > 0) {
+            void qc.invalidateQueries({ queryKey: ["categories"] });
+          }
+          if (summary.mode === "merge") {
+            toast.success(
+              `تم إضافة ${formatNumber(summary.addedCount)} منتج جديد وجمع كمية ${formatNumber(summary.mergedCount)} منتج موجود`,
+            );
+          } else {
+            toast.success(
+              `تم استبدال القائمة وإضافة ${formatNumber(summary.addedCount)} منتج من الملف`,
+            );
+          }
+        }}
+      />
 
       <ConfirmDialog
         open={resetConfirmOpen}
