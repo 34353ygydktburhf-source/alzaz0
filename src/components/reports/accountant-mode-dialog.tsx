@@ -4,7 +4,7 @@ import {
   Loader2,
   PackagePlus,
   ShoppingBag,
-  Sparkles,
+  Calculator,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -217,9 +217,9 @@ export function AccountantModeDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <span className="flex size-8 items-center justify-center rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
-              <Sparkles className="size-4.5" />
+              <Calculator className="size-4.5" />
             </span>
-            وضع المحاسب الذكي
+            وضع المحاسب
             <Badge variant="secondary" className="text-[10px]">
               أرقام حقيقية 100%
             </Badge>
@@ -249,7 +249,7 @@ export function AccountantModeDialog({
         {analyzing || !summary ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-surface-subtle/50 py-14 text-center">
             <div className="relative flex size-14 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-600 dark:text-blue-400">
-              <Sparkles className="size-7 animate-pulse" />
+              <Calculator className="size-7 animate-pulse" />
             </div>
             <div className="flex items-center gap-2 text-sm font-bold text-foreground">
               <Loader2 className="size-4 animate-spin text-primary" />

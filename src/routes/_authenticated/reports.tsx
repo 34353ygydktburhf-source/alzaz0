@@ -13,7 +13,7 @@ import {
   Printer,
   Receipt,
   RefreshCw,
-  Sparkles,
+  Calculator,
   RotateCcw,
   Search,
   ShoppingBag,
@@ -228,7 +228,7 @@ function ReportsPage() {
               className="gap-1.5 font-bold bg-blue-600 text-white hover:bg-blue-700"
               title="ملخص مبسط لأرباحك ومبيعاتك ومصروفاتك وبضاعتك بكلام عادي"
             >
-              <Sparkles className="size-3.5" />
+              <Calculator className="size-3.5" />
               <span>وضع المحاسب</span>
             </Button>
             {/* Small Refresh Button */}

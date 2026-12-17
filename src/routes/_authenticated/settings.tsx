@@ -1259,112 +1259,95 @@ function SettingsPage() {
 
         {/* Tab: Developer Profile & Copyright */}
         <TabsContent value="developer" className="m-0">
-          <div className="mx-auto max-w-2xl overflow-hidden rounded-3xl border border-border bg-surface shadow-lg">
-            {/* Sleek dark gradient cover */}
-            <div className="relative h-32 bg-gradient-to-br from-slate-950 via-slate-900 to-red-950/90 px-6 pt-5">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-sm">
-                  <ShieldCheck className="size-3.5 text-emerald-400" />
-                  نسخة أصلية محمية بحقوق الملكية
-                </span>
-                <span dir="ltr" className="text-[11px] font-bold text-white/70">
-                  {APP_NAME} v1.0.4
-                </span>
-              </div>
+          <div className="mx-auto max-w-xl overflow-hidden rounded-3xl border border-border bg-surface shadow-sm">
+            {/* Refined slate header */}
+            <div className="flex items-center justify-between bg-slate-900 px-6 py-4 text-white">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90">
+                <ShieldCheck className="size-4 text-emerald-400" />
+                نسخة أصلية
+              </span>
+              <span dir="ltr" className="text-xs font-semibold text-white/70">
+                {APP_NAME} v1.0.4
+              </span>
             </div>
 
-            {/* Overlapping Circular Avatar & Identity */}
-            <div className="px-6 pb-6">
-              <div className="-mt-14 mb-4 flex flex-wrap items-end justify-between gap-4">
-                <div className="relative size-28 shrink-0 overflow-hidden rounded-full border-4 border-surface bg-neutral-900 shadow-xl ring-2 ring-red-500/60">
-                  <img
-                    src="./developer-avatar.jpg"
-                    alt="Abdullah Mustafa"
-                    className="h-full w-full object-cover object-center"
-                  />
-                </div>
-                <Badge className="mb-2 gap-1.5 bg-blue-600/15 text-blue-600 dark:text-blue-400 hover:bg-blue-600/20 px-3 py-1 text-xs font-bold">
-                  <Code2 className="size-3.5" />
-                  مطوّر النظام · ALORD Store
-                </Badge>
+            {/* Clean centered identity */}
+            <div className="px-6 pt-8 pb-6 text-center">
+              <div className="mx-auto mb-4 size-24 overflow-hidden rounded-full border-2 border-border bg-muted shadow-md">
+                <img
+                  src="./developer-avatar.jpg"
+                  alt="Abdullah Mustafa"
+                  className="h-full w-full object-cover object-center"
+                />
               </div>
 
-              <div className="space-y-1.5">
-                <h2 className="text-2xl font-black tracking-tight text-foreground">
-                  Abdullah Mustafa
-                </h2>
-                <p className="text-sm font-medium text-muted-foreground">
-                  مصمم ومطوّر تطبيقات سطح المكتب ونقاط البيع الاحترافية — LIV Cashier
-                </p>
-              </div>
+              <h2 className="text-xl font-black tracking-tight text-foreground">
+                Abdullah Mustafa
+              </h2>
+              <p className="mt-1 text-xs font-medium text-muted-foreground">
+                مطوّر نظام LIV Cashier لإدارة المبيعات ونقاط البيع
+              </p>
 
-              {/* Social Links Grid */}
-              <div className="mt-6 grid gap-2.5 sm:grid-cols-2">
+              {/* Balanced Contact & Support Grid */}
+              <div className="mt-6 grid gap-2.5 sm:grid-cols-2 text-right">
                 <a
                   href="https://wa.me/201063006506"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-3 text-sm font-bold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-500/20"
+                  className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-emerald-500/40 hover:bg-emerald-500/10"
                 >
                   <span className="flex items-center gap-2.5">
-                    <MessageCircle className="size-4.5" />
+                    <MessageCircle className="size-4 text-emerald-600 dark:text-emerald-400" />
                     <span>واتساب (الدعم الفني)</span>
                   </span>
-                  <ExternalLink className="size-3.5 opacity-60 transition group-hover:translate-x-[-2px] group-hover:opacity-100" />
+                  <ExternalLink className="size-3.5 text-muted-foreground opacity-70 group-hover:opacity-100" />
                 </a>
 
                 <a
                   href="https://www.facebook.com/share/p/1U38UkuyTM/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-blue-500/25 bg-blue-500/10 px-4 py-3 text-sm font-bold text-blue-700 dark:text-blue-300 transition hover:bg-blue-500/20"
+                  className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-blue-500/40 hover:bg-blue-500/10"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Store className="size-4.5" />
-                    <span>صفحة فيسبوك</span>
+                    <Store className="size-4 text-blue-600 dark:text-blue-400" />
+                    <span>فيسبوك</span>
                   </span>
-                  <ExternalLink className="size-3.5 opacity-60 transition group-hover:translate-x-[-2px] group-hover:opacity-100" />
+                  <ExternalLink className="size-3.5 text-muted-foreground opacity-70 group-hover:opacity-100" />
                 </a>
 
                 <a
                   href="https://www.instagram.com/alord_store0?knvt=bnAzc2NyNXpleGN0"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-pink-500/25 bg-pink-500/10 px-4 py-3 text-sm font-bold text-pink-700 dark:text-pink-300 transition hover:bg-pink-500/20"
+                  className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"
                 >
                   <span className="flex items-center gap-2.5">
-                    <User className="size-4.5" />
-                    <span>إنستجرام (alord_store0)</span>
+                    <User className="size-4 text-primary" />
+                    <span>إنستجرام</span>
                   </span>
-                  <ExternalLink className="size-3.5 opacity-60 transition group-hover:translate-x-[-2px] group-hover:opacity-100" />
+                  <ExternalLink className="size-3.5 text-muted-foreground opacity-70 group-hover:opacity-100" />
                 </a>
 
                 <a
                   href="https://ipn.eg/S/abdullahmustafasaab/instapay/3rCqDi"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-700 dark:text-amber-300 transition hover:bg-amber-500/20"
+                  className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Heart className="size-4.5" />
+                    <Heart className="size-4 text-primary" />
                     <span>دعم المطوّر (InstaPay)</span>
                   </span>
-                  <ExternalLink className="size-3.5 opacity-60 transition group-hover:translate-x-[-2px] group-hover:opacity-100" />
+                  <ExternalLink className="size-3.5 text-muted-foreground opacity-70 group-hover:opacity-100" />
                 </a>
               </div>
 
-              {/* Intellectual Property & Copyright Box */}
-              <div className="mt-6 rounded-2xl border border-border bg-surface-subtle/60 p-4 text-xs leading-relaxed text-muted-foreground">
-                <p className="mb-1 flex items-center gap-1.5 font-bold text-foreground">
-                  <ShieldCheck className="size-4 text-emerald-500" />
-                  حقوق الملكية الفكرية والاستخدام
-                </p>
-                <p>
-                  جميع حقوق التصميم والبرمجة والعلامة التجارية والواجهة محفوظة © 2026 لصالح{" "}
-                  <strong className="text-foreground">Abdullah Mustafa / ALORD Store</strong>. لا
-                  يجوز نسخ أو تعديل أو إعادة توزيع التطبيق أو استخدامه تجارياً دون إذن مسبق من
-                  المطوّر.
-                </p>
+              {/* Concise, clean copyright notice */}
+              <div className="mt-6 border-t border-border pt-4 text-[11px] leading-relaxed text-muted-foreground">
+                جميع الحقوق محفوظة © 2026 لصالح{" "}
+                <strong className="text-foreground">Abdullah Mustafa</strong>. يُمنع النسخ أو إعادة
+                التوزيع دون إذن مسبق.
               </div>
             </div>
           </div>
