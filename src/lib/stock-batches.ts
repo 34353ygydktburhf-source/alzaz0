@@ -1,0 +1,193 @@
+import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
+import { round2, round3 } from "@/lib/pos";
+
+export interface StockBatch {
+  id: string;
+  productId: string;
+  label: string;
+  quantity: number;
+  sellPrice: number;
+  costPrice: number;
+  createdAt: string;
+}
+
+export interface BatchAllocation {
+  batchId: string | null;
+  batchLabel?: string;
+  quantity: number;
+  sellPrice: number;
+  costPrice: number;
+}
+
+const STORAGE_KEY = "liv:stock-batches-v1";
+export const STOCK_BATCHES_EVENT = "liv:stock-batches-updated";
+
+function readAll(): StockBatch[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as StockBatch[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAll(list: StockBatch[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    void syncSnapshotToDesktopDisk();
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent(STOCK_BATCHES_EVENT));
+}
+
+/** Returns all active batches (qty > 0) for a product ordered newest-first (LIFO). */
+export function getProductBatchesLIFO(productId: string): StockBatch[] {
+  return readAll()
+    .filter((b) => b.productId === productId && Number(b.quantity) > 0.0001)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+}
+
+export function getAllStockBatches(): StockBatch[] {
+  return readAll();
+}
+
+/** Creates a new warehouse batch with its own quantity, sell price, and cost price. */
+export function addStockBatch(input: {
+  productId: string;
+  quantity: number;
+  sellPrice: number;
+  costPrice: number;
+  label?: string;
+}): StockBatch {
+  const all = readAll();
+  const existingForProduct = all.filter((b) => b.productId === input.productId).length;
+  const batch: StockBatch = {
+    id: `batch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    productId: input.productId,
+    label: input.label?.trim() || `دفعة #${existingForProduct + 1}`,
+    quantity: Math.max(0, round3(input.quantity)),
+    sellPrice: Math.max(0, round2(input.sellPrice)),
+    costPrice: Math.max(0, round2(input.costPrice)),
+    createdAt: new Date().toISOString(),
+  };
+  writeAll([batch, ...all]);
+  return batch;
+}
+
+/** Deletes a batch by id and returns the deleted batch (or null). */
+export function deleteStockBatch(batchId: string): StockBatch | null {
+  const all = readAll();
+  const target = all.find((b) => b.id === batchId) ?? null;
+  if (!target) return null;
+  writeAll(all.filter((b) => b.id !== batchId));
+  return target;
+}
+
+/**
+ * Allocates `requestedQty` from active product batches using LIFO (newest batch first).
+ * If batches don't cover the full quantity, the remainder falls back to the product's
+ * base sell/cost price with `batchId: null`.
+ */
+export function allocateFromBatchesLIFO(
+  productId: string,
+  requestedQty: number,
+  fallbackSellPrice: number,
+  fallbackCostPrice: number,
+): BatchAllocation[] {
+  const qtyNeeded = round3(Math.max(0, requestedQty));
+  if (qtyNeeded <= 0) return [];
+
+  const batches = getProductBatchesLIFO(productId);
+  if (batches.length === 0) {
+    return [
+      {
+        batchId: null,
+        quantity: qtyNeeded,
+        sellPrice: round2(fallbackSellPrice),
+        costPrice: round2(fallbackCostPrice),
+      },
+    ];
+  }
+
+  let remaining = qtyNeeded;
+  const allocations: BatchAllocation[] = [];
+
+  for (const b of batches) {
+    if (remaining <= 0.0001) break;
+    const take = round3(Math.min(b.quantity, remaining));
+    if (take > 0) {
+      allocations.push({
+        batchId: b.id,
+        batchLabel: b.label,
+        quantity: take,
+        sellPrice: round2(b.sellPrice),
+        costPrice: round2(b.costPrice),
+      });
+      remaining = round3(remaining - take);
+    }
+  }
+
+  if (remaining > 0.0001) {
+    allocations.push({
+      batchId: null,
+      quantity: remaining,
+      sellPrice: round2(fallbackSellPrice),
+      costPrice: round2(fallbackCostPrice),
+    });
+  }
+
+  return allocations;
+}
+
+/**
+ * Deducts sold quantities from specific batches (or LIFO if batchId is not specified).
+ * Empty batches are automatically removed from the active list.
+ */
+export function deductBatchesAfterSale(
+  items: { productId: string; quantity: number; batchId?: string | null }[],
+): void {
+  const all = readAll();
+  if (all.length === 0) return;
+
+  let changed = false;
+  const next = all.map((b) => ({ ...b }));
+
+  for (const item of items) {
+    if (!item.productId || item.productId.startsWith("custom-") || item.productId.startsWith("service-")) {
+      continue;
+    }
+    let remaining = round3(Math.max(0, item.quantity));
+    if (remaining <= 0) continue;
+
+    if (item.batchId) {
+      const target = next.find((b) => b.id === item.batchId);
+      if (target && target.quantity > 0) {
+        const take = round3(Math.min(target.quantity, remaining));
+        target.quantity = round3(Math.max(0, target.quantity - take));
+        remaining = round3(remaining - take);
+        changed = true;
+      }
+    }
+
+    if (remaining > 0.0001) {
+      const candidates = next
+        .filter((b) => b.productId === item.productId && b.quantity > 0.0001)
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+      for (const b of candidates) {
+        if (remaining <= 0.0001) break;
+        const take = round3(Math.min(b.quantity, remaining));
+        b.quantity = round3(Math.max(0, b.quantity - take));
+        remaining = round3(remaining - take);
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    writeAll(next.filter((b) => b.quantity > 0.0001));
+  }
+}

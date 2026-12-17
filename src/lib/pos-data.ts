@@ -1,3 +1,4 @@
+import { deductBatchesAfterSale } from "@/lib/stock-batches";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -14,7 +15,9 @@ import {
   adjustMockStock,
   deleteMockHeldSale,
   getMockCustomerPayments,
+  getMockSupplierPayments,
   getMockCustomers,
+  getMockProducts,
   getMockExpenses,
   getMockHeldSales,
   getMockInvoices,
@@ -239,7 +242,14 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
   const mockUser = getStoredMockUser();
   if (mockUser && typeof window !== "undefined") {
     const stored = localStorage.getItem(`liv:mock-shift-${mockUser.id}`);
-    const shift = stored ? JSON.parse(stored) : { opening_cash: 0, id: "mock-shift-default" };
+    let shift: Partial<Shift> = { opening_cash: 0, id: "mock-shift-default" };
+    if (stored) {
+      try {
+        shift = JSON.parse(stored) as Partial<Shift>;
+      } catch {
+        shift = { opening_cash: 0, id: "mock-shift-default" };
+      }
+    }
     const shiftSales = getMockShiftSales(shift.id || "mock-shift-default");
     const cashSales = shiftSales
       .filter((s) => s.payment_method === "cash")
@@ -259,7 +269,10 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
     const cashDeposits = getMockExpenses()
       .filter((e) => e.kind === "deposit" && e.method === "cash" && inShift(e.created_at))
       .reduce((a, e) => a + Number(e.amount), 0);
-    const cashRefunds = round2(cashRefundsOnly + cashExpenses);
+    const cashSupplierPayments = getMockSupplierPayments()
+      .filter((p) => p.method === "cash" && inShift(p.created_at))
+      .reduce((a, p) => a + Number(p.amount), 0);
+    const cashRefunds = round2(cashRefundsOnly + cashExpenses + cashSupplierPayments);
     const cashCollections = round2(cashCustomerPayments + cashDeposits);
     const treasuryOps = computeShiftTreasurySummary(shift.id || "mock-shift-default");
     const expectedCash = round2(
@@ -327,7 +340,14 @@ export async function completeSale(input: {
       const nowIso = new Date().toISOString();
       const shiftKey = `liv:mock-shift-${mockUser.id}`;
       const storedShift = localStorage.getItem(shiftKey);
-      const shiftId = storedShift ? JSON.parse(storedShift).id : "mock-shift-default";
+      let shiftId = "mock-shift-default";
+      if (storedShift) {
+        try {
+          shiftId = (JSON.parse(storedShift) as Partial<Shift>).id || "mock-shift-default";
+        } catch {
+          shiftId = "mock-shift-default";
+        }
+      }
       addMockShiftSale(shiftId, {
         id: saleResult.sale_id,
         invoice_no: invoiceNo,
@@ -349,6 +369,15 @@ export async function completeSale(input: {
         }
       }
 
+      // Deduct sold quantities from LIFO warehouse batches (newest first)
+      deductBatchesAfterSale(
+        input.lines.map((l) => ({
+          productId: l.productId,
+          quantity: l.quantity,
+          batchId: l.batchId ?? null,
+        })),
+      );
+
       // Store complete InvoiceDetails for Invoices & Returns screens
       const customer = input.customerId
         ? (getMockCustomers().find((c) => c.id === input.customerId) ?? null)
@@ -369,16 +398,22 @@ export async function completeSale(input: {
           customer_name: customer?.name ?? null,
           customer_phone: customer?.phone ?? null,
         },
-        items: input.lines.map((l, idx) => ({
-          id: `${saleResult.sale_id}-item-${idx + 1}`,
-          product_id: l.productId,
-          product_name: l.name,
-          unit: l.unit,
-          quantity: l.quantity,
-          unit_price: l.price,
-          line_total: l.price * l.quantity,
-          returned_quantity: 0,
-        })),
+        items: input.lines.map((l, idx) => {
+          const prod = getMockProducts().find((p) => p.id === l.productId);
+          const frozenCost = round2(l.cost ?? Number(prod?.cost ?? 0));
+          return {
+            id: `${saleResult.sale_id}-item-${idx + 1}`,
+            product_id: l.productId,
+            product_name: l.name,
+            unit: l.unit,
+            quantity: l.quantity,
+            unit_price: l.price,
+            unit_cost: frozenCost,
+            batch_id: l.batchId ?? null,
+            line_total: round2(l.price * l.quantity),
+            returned_quantity: 0,
+          };
+        }),
         returns: [],
         refunded: 0,
       });

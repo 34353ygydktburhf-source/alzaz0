@@ -1,3 +1,4 @@
+import { getTreasuryEvents } from "@/lib/treasury";
 import { getDamagedGoods } from "@/lib/damaged-goods";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { queryOptions } from "@tanstack/react-query";
@@ -211,7 +212,12 @@ export const financialReportQuery = (range: DateRange) =>
             const netQty = Math.max(0, qty - returnedQty);
             if (netQty <= 0) continue;
 
-            const unitCost = item.product_id ? (costByProduct.get(item.product_id) ?? 0) : 0;
+            const unitCost =
+              item.unit_cost !== undefined
+                ? Number(item.unit_cost)
+                : item.product_id
+                  ? (costByProduct.get(item.product_id) ?? 0)
+                  : 0;
             const unitPrice = Number(item.unit_price ?? 0);
             const itemCost = round2(unitCost * netQty);
             const itemRevenue = round2(
@@ -247,10 +253,21 @@ export const financialReportQuery = (range: DateRange) =>
 
         const estimatedCost = round2(totalCost);
         const grossProfit = round2(netSales - estimatedCost);
-        const periodDamagedLoss = getDamagedGoods()
-          .filter((d) => d.created_at >= fromIso && d.created_at < toIso)
-          .reduce((sum, d) => sum + (Number(d.totalCostLoss) || 0), 0);
-        const netProfit = round2(grossProfit - periodExpenses - periodDamagedLoss);
+        const periodDamagedList = getDamagedGoods().filter(
+          (d) => d.created_at >= fromIso && d.created_at < toIso,
+        );
+        const periodDamagedLoss = round2(
+          periodDamagedList.reduce((sum, d) => sum + (Number(d.totalCostLoss) || 0), 0),
+        );
+        const periodTreasuryList = getTreasuryEvents().filter(
+          (e) => e.created_at >= fromIso && e.created_at < toIso && Number(e.fee) > 0,
+        );
+        const periodFeeProfit = round2(
+          periodTreasuryList.reduce((sum, e) => sum + (Number(e.fee) || 0), 0),
+        );
+        const netProfit = round2(
+          grossProfit - periodExpenses - periodDamagedLoss + periodFeeProfit,
+        );
         const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
         const invoiceCount = periodInvoices.length + legacySales.length;
         const averageOrderValue = invoiceCount > 0 ? round2(totalCollected / invoiceCount) : 0;
@@ -284,10 +301,10 @@ export const financialReportQuery = (range: DateRange) =>
         // Daily series (real sales - refunds, real profit = sales - refunds - COGS - daily expenses)
         const dayAgg = new Map<
           string,
-          { sales: number; cost: number; refunds: number; expenses: number; count: number }
+          { sales: number; cost: number; refunds: number; expenses: number; damaged: number; feeProfit: number; count: number }
         >();
         const getDay = (day: string) =>
-          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, count: 0 };
+          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, damaged: 0, feeProfit: 0, count: 0 };
 
         for (const inv of periodInvoices) {
           const day = localDay(new Date(inv.sale.created_at));
@@ -324,6 +341,22 @@ export const financialReportQuery = (range: DateRange) =>
             expenses: round2(prev.expenses + Number(e.amount)),
           });
         }
+        for (const d of periodDamagedList) {
+          const day = localDay(new Date(d.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            damaged: round2(prev.damaged + (Number(d.totalCostLoss) || 0)),
+          });
+        }
+        for (const t of periodTreasuryList) {
+          const day = localDay(new Date(t.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            feeProfit: round2(prev.feeProfit + (Number(t.fee) || 0)),
+          });
+        }
 
         const dailySeries: DailyPoint[] = daysList.map((day) => {
           const row = getDay(day);
@@ -332,7 +365,7 @@ export const financialReportQuery = (range: DateRange) =>
             date: day,
             label: shortDayLabel(day),
             sales: dayNetSales,
-            profit: round2(dayNetSales - row.cost - row.expenses),
+            profit: round2(dayNetSales - row.cost - row.expenses - row.damaged + row.feeProfit),
             count: row.count,
           };
         });

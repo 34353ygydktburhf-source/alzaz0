@@ -1,3 +1,4 @@
+import { addStockBatch, deleteStockBatch, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { DamagedGoodsTab } from "@/components/inventory/damaged-goods-tab";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -796,7 +797,7 @@ function MovementDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>حركة مخزون — {product.name}</DialogTitle>
         </DialogHeader>
@@ -870,6 +871,57 @@ function StockSplitDialog({ product, onClose }: { product: Product; onClose: () 
   const [displayQty, setDisplayQty] = useState(String(initial.displayStock));
   const [warehouseQty, setWarehouseQty] = useState(String(initial.warehouseStock));
   const [transferAmt, setTransferAmt] = useState("1");
+  const [batchQty, setBatchQty] = useState("");
+  const [batchSellPrice, setBatchSellPrice] = useState(String(product.price ?? 0));
+  const [batchCostPrice, setBatchCostPrice] = useState(String(product.cost ?? 0));
+  const [batchLabel, setBatchLabel] = useState("");
+  const [batchTick, setBatchTick] = useState(0);
+  const batches = getProductBatchesLIFO(product.id);
+  void batchTick;
+
+  const handleAddBatch = () => {
+    const q = Number(batchQty);
+    const sp = Number(batchSellPrice);
+    const cp = Number(batchCostPrice);
+    if (!Number.isFinite(q) || q <= 0) {
+      toast.error("أدخل كمية صحيحة للدفعة الجديدة");
+      return;
+    }
+    if (!Number.isFinite(sp) || sp < 0 || !Number.isFinite(cp) || cp < 0) {
+      toast.error("أدخل سعر بيع وتكلفة صحيحين");
+      return;
+    }
+    const curD = Number(displayQty) || 0;
+    const curW = Number(warehouseQty) || 0;
+    const nextW = curW + q;
+    addStockBatch({
+      productId: product.id,
+      quantity: q,
+      sellPrice: sp,
+      costPrice: cp,
+      label: batchLabel,
+    });
+    setProductStockSplit(product.id, { displayStock: curD, warehouseStock: nextW });
+    setWarehouseQty(String(nextW));
+    setBatchQty("");
+    setBatchLabel("");
+    setBatchTick((t) => t + 1);
+    toast.success(`تمت إضافة دفعة جديدة (${q} ${product.unit}) بسعر بيع ${sp}`);
+    void qc.invalidateQueries({ queryKey: ["products"] });
+  };
+
+  const handleDeleteBatch = (batchId: string) => {
+    const removed = deleteStockBatch(batchId);
+    if (!removed) return;
+    const curD = Number(displayQty) || 0;
+    const curW = Number(warehouseQty) || 0;
+    const nextW = Math.max(0, curW - removed.quantity);
+    setProductStockSplit(product.id, { displayStock: curD, warehouseStock: nextW });
+    setWarehouseQty(String(nextW));
+    setBatchTick((t) => t + 1);
+    toast.success(`تم حذف الدفعة "${removed.label}"`);
+    void qc.invalidateQueries({ queryKey: ["products"] });
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -953,6 +1005,96 @@ function StockSplitDialog({ product, onClose }: { product: Product; onClose: () 
                 <span>تحويل للعرض</span>
               </Button>
             </div>
+          </div>
+
+          <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-bold text-foreground">
+                دفعات المخزن بأسعار مختلفة (الأحدث يُباع أولاً)
+              </p>
+              <span className="text-[10px] font-bold text-primary num">
+                {batches.length} دفعة نشطة
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="الكمية"
+                className="h-8 text-xs"
+                value={batchQty}
+                onChange={(e) => setBatchQty(e.target.value)}
+              />
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="سعر البيع"
+                className="h-8 text-xs"
+                value={batchSellPrice}
+                onChange={(e) => setBatchSellPrice(e.target.value)}
+              />
+              <Input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="سعر التكلفة"
+                className="h-8 text-xs"
+                value={batchCostPrice}
+                onChange={(e) => setBatchCostPrice(e.target.value)}
+              />
+              <Input
+                type="text"
+                placeholder="اسم/ملاحظة"
+                className="h-8 text-xs"
+                value={batchLabel}
+                onChange={(e) => setBatchLabel(e.target.value)}
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleAddBatch}
+              className="w-full h-8 text-xs font-bold"
+            >
+              + إضافة دفعة جديدة للمخزن
+            </Button>
+            {batches.length > 0 && (
+              <div className="max-h-36 overflow-y-auto space-y-1.5 pt-1">
+                {batches.map((b, idx) => (
+                  <div
+                    key={b.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold truncate">{b.label}</span>
+                        {idx === 0 && (
+                          <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">
+                            الأحدث · يُباع أولاً
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-muted-foreground num">
+                        الكمية: {qty(b.quantity)} · بيع: {b.sellPrice} · تكلفة: {b.costPrice}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-7 text-danger hover:bg-danger/10 shrink-0"
+                      onClick={() => handleDeleteBatch(b.id)}
+                      title="حذف الدفعة"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <DialogFooter>

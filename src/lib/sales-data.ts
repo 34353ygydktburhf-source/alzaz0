@@ -140,6 +140,8 @@ export interface InvoiceItem {
   product_name: string;
   unit: string;
   unit_price: number;
+  unit_cost?: number;
+  batch_id?: string | null;
   quantity: number;
   line_total: number;
   returned_quantity: number;
@@ -346,11 +348,14 @@ export const shiftCashMovesQuery = (shiftId: string) =>
         const cashExpenses = getMockExpenses()
           .filter((e) => e.kind === "expense" && e.method === "cash" && inShift(e.created_at))
           .reduce((a, e) => a + e.amount, 0);
+        const cashSupplierPayments = getMockSupplierPayments()
+          .filter((p) => p.method === "cash" && inShift(p.created_at))
+          .reduce((a, p) => a + Number(p.amount), 0);
         return {
-          cashRefunds: cashRefunds + cashExpenses,
+          cashRefunds: cashRefunds + cashExpenses + cashSupplierPayments,
           cashCollections: custCollections + cashDeposits,
           onlyCashRefunds: cashRefunds,
-          cashExpenses,
+          cashExpenses: cashExpenses + cashSupplierPayments,
           onlyCashCollections: custCollections,
           cashDeposits,
         };

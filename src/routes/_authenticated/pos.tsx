@@ -1,7 +1,8 @@
+import { allocateFromBatchesLIFO, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { getMockReturns } from "@/lib/mock-data";
 import { getMockExpenses } from "@/lib/mock-data";
-import { getMockCustomerPayments } from "@/lib/mock-data";
+import { getMockCustomerPayments, getMockSupplierPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
 import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
@@ -80,6 +81,7 @@ import { categoriesQuery, errorMessage, productsQuery, type Product } from "@/li
 import { formatDateTime, formatNumber } from "@/lib/format";
 import {
   addToCart,
+  applyBatchAllocationsToCart,
   cartCount,
   cartSubtotal,
   discountAmount,
@@ -458,7 +460,11 @@ function Register({ shift }: { shift: Shift }) {
 
   useEffect(() => {
     if (!hydrated) return;
-    window.localStorage.setItem(cartKey, JSON.stringify({ lines, discount }));
+    try {
+      window.localStorage.setItem(cartKey, JSON.stringify({ lines, discount }));
+    } catch {
+      // ignore storage quota errors
+    }
   }, [hydrated, cartKey, lines, discount]);
 
   // Keep prices and stock current after edits or sales.
@@ -570,16 +576,40 @@ function Register({ shift }: { shift: Shift }) {
       }
       const eff = getEffectiveProductPrice(p);
       const split = getProductStockSplit(p);
-      const r = addToCart(
-        lines,
-        {
-          ...p,
-          price: eff.effectivePrice,
-          originalPrice: eff.hasDiscount ? eff.originalPrice : undefined,
-        },
-        1,
-        { allowBackorder: true },
-      );
+      const sellable = {
+        ...p,
+        price: eff.effectivePrice,
+        originalPrice: eff.hasDiscount ? eff.originalPrice : undefined,
+      };
+      const batches = getProductBatchesLIFO(p.id);
+      if (p.is_active && batches.length > 0) {
+        const currentQty = lines
+          .filter((l) => l.productId === p.id)
+          .reduce((acc, l) => acc + l.quantity, 0);
+        const nextQty = currentQty + 1;
+        const allocations = allocateFromBatchesLIFO(
+          p.id,
+          nextQty,
+          eff.effectivePrice,
+          Number(p.cost ?? 0),
+        );
+        const nextLines = applyBatchAllocationsToCart(lines, sellable, allocations);
+        setLines(nextLines);
+        const splitCount = nextLines.filter((l) => l.productId === p.id).length;
+        if (splitCount > 1 && lines.filter((l) => l.productId === p.id).length < splitCount) {
+          toast.info(`"${p.name}": تم تقسيم الفاتورة تلقائياً إلى ${splitCount} بنود بأسعار الدفعات المختلفة.`);
+        } else if (split.totalStock <= 0 || nextQty > split.totalStock) {
+          toast.warning(
+            `"${p.name}" نافذ من العرض والمخزن — يمكنك إضافته للفاتورة ولن تُطبع أو تُتم إلا بعد التوريد أو تعليقها.`,
+          );
+        } else if (nextQty > split.displayStock) {
+          toast.info(
+            `"${p.name}": المعروض (${split.displayStock}) أقل من المطلوب، ومتاح في المخزن (${split.warehouseStock}).`,
+          );
+        }
+        return;
+      }
+      const r = addToCart(lines, sellable, 1, { allowBackorder: true });
       if (r.ok) {
         setLines(r.lines);
         const newQty = r.lines.find((l) => l.productId === p.id)?.quantity ?? 1;
@@ -866,7 +896,10 @@ function Register({ shift }: { shift: Shift }) {
         .reduce((a, r) => a + Number(r.total), 0) +
       getMockExpenses()
         .filter((e) => e.kind === "expense" && e.method === "cash" && inCurrentShift(e.created_at))
-        .reduce((a, e) => a + Number(e.amount), 0),
+        .reduce((a, e) => a + Number(e.amount), 0) +
+      getMockSupplierPayments()
+        .filter((p) => p.method === "cash" && inCurrentShift(p.created_at))
+        .reduce((a, p) => a + Number(p.amount), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [shift.opened_at, treasuryVersion, sales.length],
   );

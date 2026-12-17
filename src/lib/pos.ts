@@ -104,6 +104,9 @@ export interface CartLine {
   unit: string;
   price: number;
   originalPrice?: number;
+  cost?: number;
+  batchId?: string | null;
+  batchLabel?: string;
   quantity: number;
   stock: number;
 }
@@ -299,8 +302,8 @@ export function reconcileCart(
       ...l,
       name: p.name,
       unit: p.unit,
-      price: p.price,
-      originalPrice: p.originalPrice,
+      price: l.batchId ? l.price : p.price,
+      originalPrice: l.batchId ? l.originalPrice : p.originalPrice,
       stock: p.stock,
       quantity: allowBackorder ? l.quantity : Math.min(l.quantity, p.stock),
     });
@@ -374,4 +377,46 @@ export function resumeHeldCart(
       return !b || b.quantity !== l.quantity || b.price !== l.price;
     });
   return { lines, changed };
+}
+
+/** Merges a batch-allocated product into cart lines, splitting into separate lines when prices differ. */
+export function applyBatchAllocationsToCart(
+  lines: CartLine[],
+  product: SellableProduct,
+  allocations: { batchId: string | null; batchLabel?: string; quantity: number; sellPrice: number; costPrice: number }[],
+): CartLine[] {
+  const withoutProduct = lines.filter((l) => l.productId !== product.id);
+  const grouped: CartLine[] = [];
+  for (const a of allocations) {
+    const qty = round3(a.quantity);
+    if (qty <= 0) continue;
+    const price = round2(a.sellPrice);
+    const samePriceIdx = grouped.findIndex((g) => Math.abs(g.price - price) < 0.001);
+    if (samePriceIdx >= 0) {
+      const prev = grouped[samePriceIdx]!;
+      grouped[samePriceIdx] = {
+        ...prev,
+        quantity: round3(prev.quantity + qty),
+      };
+    } else {
+      grouped.push({
+        productId: product.id,
+        name: product.name,
+        unit: product.unit,
+        price,
+        originalPrice: a.batchId ? undefined : product.originalPrice,
+        cost: round2(a.costPrice),
+        batchId: a.batchId,
+        batchLabel: a.batchLabel,
+        quantity: qty,
+        stock: product.stock,
+      });
+    }
+  }
+  // Keep original position when updating existing product in cart
+  const firstIdx = lines.findIndex((l) => l.productId === product.id);
+  if (firstIdx < 0) return [...withoutProduct, ...grouped];
+  const before = lines.slice(0, firstIdx).filter((l) => l.productId !== product.id);
+  const after = lines.slice(firstIdx).filter((l) => l.productId !== product.id);
+  return [...before, ...grouped, ...after];
 }
