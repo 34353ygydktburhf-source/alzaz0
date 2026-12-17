@@ -192,24 +192,33 @@ export function CashDrawerDialog({
           onValueChange={(v) => setActiveTab(v as typeof activeTab)}
           className="flex-1 flex flex-col min-h-0"
         >
-          <div className="px-6 pt-3 border-b border-border bg-surface">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="summary" className="text-xs font-bold gap-1.5">
-                <Coins className="size-3.5" />
+          <div className="px-6 pt-3 pb-3 border-b border-border bg-surface">
+            <TabsList className="grid w-full grid-cols-3 h-10 p-1 rounded-xl bg-muted/70">
+              <TabsTrigger
+                value="summary"
+                className="text-xs font-bold gap-1.5 rounded-lg transition-all duration-150 data-[state=active]:bg-background data-[state=active]:shadow-sm"
+              >
+                <Coins className="size-4" />
                 ملخص الدرج
               </TabsTrigger>
-              <TabsTrigger value="reconciliation" className="text-xs font-bold gap-1.5">
-                <Percent className="size-3.5" />
-                الجرد ونسبة العجز/الزيادة
+              <TabsTrigger
+                value="reconciliation"
+                className="text-xs font-bold gap-1.5 rounded-lg transition-all duration-150 data-[state=active]:bg-background data-[state=active]:shadow-sm"
+              >
+                <Percent className="size-4" />
+                الجرد والمطابقة
               </TabsTrigger>
-              <TabsTrigger value="movements" className="text-xs font-bold gap-1.5">
-                <Layers className="size-3.5" />
-                تفاصيل الحركات ({sales.length})
+              <TabsTrigger
+                value="movements"
+                className="text-xs font-bold gap-1.5 rounded-lg transition-all duration-150 data-[state=active]:bg-background data-[state=active]:shadow-sm"
+              >
+                <Layers className="size-4" />
+                الحركات ({sales.length})
               </TabsTrigger>
             </TabsList>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 scrollbar-thin space-y-4">
+          <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {/* ── Tab 1: Summary ── */}
             <TabsContent value="summary" className="m-0 space-y-4">
               {/* Highlight Expected Cash Card */}
@@ -228,7 +237,7 @@ export function CashDrawerDialog({
                   </div>
 
                   <div className="flex flex-col items-end gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-bold text-success border border-success/20">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-success/10 px-2.5 py-1 text-xs font-bold text-success border border-success/20">
                       <span className="size-2 rounded-full bg-success animate-pulse" />
                       الوردية مفتوحة
                     </span>
@@ -704,22 +713,13 @@ export function CashDrawerIndicator({
       onClick={onOpenDrawerDetails}
       title="انقر لعرض تفاصيل الصادرات والواردات ومطابقة درج الكاشير"
       className={cn(
-        "group flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-foreground transition-all duration-150 hover:bg-emerald-500/15 hover:border-emerald-500/50 active:scale-[0.98] cursor-pointer select-none",
+        "inline-flex items-center gap-2 h-8 rounded-lg border border-border bg-secondary px-3 text-xs font-bold text-secondary-foreground shadow-xs transition-colors hover:bg-secondary/80 active:scale-[0.99] cursor-pointer select-none",
         className,
       )}
     >
-      <span className="relative flex size-2 shrink-0">
-        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-        <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
-      </span>
-      <div className="flex size-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-        <Banknote className="size-3.5" />
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className="text-muted-foreground text-[10px] hidden sm:inline">الدرج:</span>
-        <Money value={expectedCash} className="font-black text-primary" />
-      </div>
-      <span className="size-1.5 rounded-full bg-success animate-pulse" />
+      <Banknote className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+      <span className="text-muted-foreground hidden sm:inline">الدرج</span>
+      <Money value={expectedCash} className="font-bold text-foreground num" />
     </button>
   );
 }

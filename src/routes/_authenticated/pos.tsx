@@ -1,3 +1,4 @@
+import { QuickOperationsDialog, type QuickOperationTab } from "@/components/pos/quick-operations-dialog";
 import { allocateFromBatchesLIFO, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { getMockReturns } from "@/lib/mock-data";
@@ -29,6 +30,7 @@ import {
   Printer,
   RotateCcw,
   Scale,
+  Banknote,
   Wallet,
   Smartphone,
   Landmark,
@@ -322,6 +324,7 @@ function Register({ shift }: { shift: Shift }) {
 
   const [shiftBarExpanded, setShiftBarExpanded] = useState(false);
   const [treasuryDialog, setTreasuryDialog] = useState<null | "wallet" | "machine" | "entry">(null);
+  const [quickOpsTab, setQuickOpsTab] = useState<QuickOperationTab | null>(null);
   const [treasuryVersion, setTreasuryVersion] = useState(0);
   const [pinnedCats, setPinnedCats] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
@@ -946,19 +949,41 @@ function Register({ shift }: { shift: Shift }) {
                 · {staff?.fullName ?? "الكاشير"}
               </span>
             </div>
-            <div className="hidden md:flex items-center gap-1.5 text-[11px] font-bold ms-2">
-              <span className="rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 text-emerald-700 dark:text-emerald-300 num">
-                الدرج: {formatMoney(liveCash)}
-              </span>
-              <span className="rounded-full bg-primary/10 border border-primary/25 px-2 py-0.5 text-primary num">
-                المحفظة: {formatMoney(liveWallet)}
-              </span>
-              <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-amber-700 dark:text-amber-300 num">
-                المكنة: {formatMoney(liveMachine)}
-              </span>
+            <div className="hidden md:flex items-center gap-1.5 text-xs font-bold ms-2">
+              <button
+                type="button"
+                onClick={() => setDrawerDetailsOpen(true)}
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                title="تفاصيل درج الكاشير"
+              >
+                <Banknote className="size-4 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-muted-foreground font-semibold">الدرج</span>
+                <span className="text-foreground">{formatMoney(liveCash)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickOpsTab("wallet")}
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                title="تحويل محفظة"
+              >
+                <Wallet className="size-4 text-primary" />
+                <span className="text-muted-foreground font-semibold">المحفظة</span>
+                <span className="text-foreground">{formatMoney(liveWallet)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTreasuryDialog("machine")}
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                title="معاملات المكنة"
+              >
+                <Smartphone className="size-4 text-foreground/80" />
+                <span className="text-muted-foreground font-semibold">المكنة</span>
+                <span className="text-foreground">{formatMoney(liveMachine)}</span>
+              </button>
               {treasurySummary.totalFeeProfit > 0 && (
-                <span className="rounded-full bg-violet-500/10 border border-violet-500/25 px-2 py-0.5 text-violet-700 dark:text-violet-300 num">
-                  عمولات: +{formatMoney(treasurySummary.totalFeeProfit)}
+                <span className="inline-flex items-center gap-1 h-8 rounded-lg border border-border bg-surface px-2.5 text-foreground num">
+                  <span className="text-muted-foreground font-semibold">عمولات</span>
+                  <span>+{formatMoney(treasurySummary.totalFeeProfit)}</span>
                 </span>
               )}
             </div>
@@ -1342,52 +1367,36 @@ function Register({ shift }: { shift: Shift }) {
               </span>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
-              <button
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Button
                 type="button"
-                onClick={() => setDialog("quick-item")}
-                className="flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-extrabold text-primary shadow-2xs hover:bg-primary hover:text-primary-foreground transition-colors"
-                title="إضافة منتج مؤقت / خدمة (F8)"
-              >
-                <Sparkles className="size-3" />
-                <span>+ منتج مؤقت</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTreasuryDialog("wallet")}
-                className="flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
-                title="تحويل محفظة (سحب أو إيداع)"
-              >
-                <Wallet className="size-3" />
-                <span>محفظة</span>
-              </button>
-
-              <button
-                type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => setTreasuryDialog("machine")}
-                className="flex items-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 px-2 py-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition-colors"
+                className="h-8 px-3.5 text-xs font-bold gap-1.5 border border-border"
                 title="معاملات المكنة (شحن / كروت / فواتير)"
               >
-                <Smartphone className="size-3" />
+                <Smartphone className="size-4" />
                 <span>المكنة</span>
-              </button>
+              </Button>
 
-              <button
+              <Button
                 type="button"
-                onClick={() => setTreasuryDialog("entry")}
-                className="flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition-colors"
-                title="إيداع / مصروف / تغذية المكنة"
+                variant="secondary"
+                size="sm"
+                onClick={() => setQuickOpsTab("quick-item")}
+                className="h-8 px-3 text-xs font-bold gap-1.5 border border-border"
+                title="منتج مؤقت / تحويل محفظة / تغذية ومصروف (F8)"
               >
-                <Landmark className="size-3" />
-                <span>مصروف</span>
-              </button>
+                <Layers className="size-4" />
+                <span>عمليات سريعة</span>
+              </Button>
 
               <button
                 type="button"
                 disabled={!lines.length}
                 onClick={() => setDialog("hold")}
-                className="flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs hover:bg-amber-500/20 transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-xs font-bold text-secondary-foreground hover:bg-secondary/80 transition-colors disabled:opacity-40"
                 title="تأجيل الفاتورة (F7)"
               >
                 <PauseCircle className="size-3" />
@@ -1735,6 +1744,17 @@ function Register({ shift }: { shift: Shift }) {
           sales={sales}
         />
       )}
+      <QuickOperationsDialog
+        open={quickOpsTab !== null}
+        onOpenChange={(o) => !o && setQuickOpsTab(null)}
+        initialTab={quickOpsTab ?? "quick-item"}
+        shiftId={shift.id}
+        currentCash={liveCash}
+        currentWallet={liveWallet}
+        currentMachine={liveMachine}
+        onAddQuickItem={handleAddQuickItem}
+        onSaved={refreshTreasury}
+      />
       <CashDrawerDialog
         open={drawerDetailsOpen}
         onOpenChange={setDrawerDetailsOpen}

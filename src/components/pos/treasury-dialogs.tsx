@@ -297,7 +297,7 @@ export function MachineTransactionDialog({
               <Smartphone className="size-4.5 text-violet-600 dark:text-violet-400" />
               معاملات المكنة
             </span>
-            <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 num">
+            <span className="rounded-lg bg-secondary border border-border px-2.5 py-1 text-xs font-bold text-foreground num">
               رصيد المكنة: {formatCurrency(currentMachine)}
             </span>
           </DialogTitle>
