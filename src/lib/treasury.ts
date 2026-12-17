@@ -145,6 +145,8 @@ export function addTreasuryEvent(
 
 export interface ShiftTreasurySummary {
   cashDelta: number;
+  /** Cash delta from wallet transfers, machine payments, and machine funding only (excludes expenses/deposits logged in mockExpenses). */
+  opsCashDelta: number;
   walletDelta: number;
   machineDelta: number;
   walletFeeProfit: number;
@@ -156,6 +158,7 @@ export interface ShiftTreasurySummary {
 export function computeShiftTreasurySummary(shiftId: string): ShiftTreasurySummary {
   const events = getTreasuryEvents().filter((e) => e.shiftId === shiftId);
   let cashDelta = 0;
+  let opsCashDelta = 0;
   let walletDelta = 0;
   let machineDelta = 0;
   let walletFeeProfit = 0;
@@ -169,23 +172,27 @@ export function computeShiftTreasurySummary(shiftId: string): ShiftTreasurySumma
         // Client sends wallet (+amt + fee if sent via wallet) -> we hand out cash (-amt)
         walletDelta += amt + fee;
         cashDelta -= amt;
+        opsCashDelta -= amt;
         walletFeeProfit += fee;
         break;
       case "wallet_deposit":
         // We send wallet (-amt) -> client pays cash (+amt + fee)
         walletDelta -= amt;
         cashDelta += amt + fee;
+        opsCashDelta += amt + fee;
         walletFeeProfit += fee;
         break;
       case "machine_tx":
         // Machine loses base amount (-amt) -> cash drawer gains base + fee (+amt + fee)
         machineDelta -= amt;
         cashDelta += amt + fee;
+        opsCashDelta += amt + fee;
         machineFeeProfit += fee;
         break;
       case "fund_machine":
         // Move cash from drawer -> machine
         cashDelta -= amt;
+        opsCashDelta -= amt;
         machineDelta += amt;
         break;
       case "expense":
@@ -204,6 +211,7 @@ export function computeShiftTreasurySummary(shiftId: string): ShiftTreasurySumma
 
   return {
     cashDelta: round2(cashDelta),
+    opsCashDelta: round2(opsCashDelta),
     walletDelta: round2(walletDelta),
     machineDelta: round2(machineDelta),
     walletFeeProfit: round2(walletFeeProfit),

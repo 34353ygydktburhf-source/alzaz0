@@ -906,6 +906,7 @@ function ProductDialog({
   const generateBarcode = () => {
     const code = "622" + Math.floor(100000000 + Math.random() * 900000000);
     set("barcode")(code);
+    setScannedExisting(null);
   };
 
   const save = useMutation({

@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 /**
  * Per-section snapshot backup & undo manager.
  * Allows each section (products, inventory, reports) to independently:
@@ -55,15 +56,12 @@ export function clearSectionSnapshot(section: SectionKey): void {
 }
 
 export function downloadJsonBackup(filename: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json;charset=utf-8;",
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  void saveExportedFile(
+    filename,
+    JSON.stringify(data, null, 2),
+    "application/json;charset=utf-8;",
+    false,
+  );
 }
 
 // Clean up any legacy persisted undo snapshots from previous versions

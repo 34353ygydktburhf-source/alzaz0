@@ -1,3 +1,6 @@
+import { getMockReturns } from "@/lib/mock-data";
+import { getMockExpenses } from "@/lib/mock-data";
+import { getMockCustomerPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
 import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
@@ -808,7 +811,35 @@ function Register({ shift }: { shift: Shift }) {
         .reduce((a, s) => a + Number(s.total), 0),
     [sales],
   );
-  const liveCash = round2((Number(shift.opening_cash) || 0) + shiftCashSales + treasurySummary.cashDelta);
+  const liveCashRefunds = useMemo(
+    () =>
+      getMockReturns()
+        .filter((r) => r.refund_method === "cash")
+        .reduce((a, r) => a + Number(r.total), 0) +
+      getMockExpenses()
+        .filter((e) => e.kind === "expense" && e.method === "cash")
+        .reduce((a, e) => a + Number(e.amount), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [treasuryVersion, sales.length],
+  );
+  const liveCashCollections = useMemo(
+    () =>
+      getMockCustomerPayments()
+        .filter((p) => p.method === "cash")
+        .reduce((a, p) => a + Number(p.amount), 0) +
+      getMockExpenses()
+        .filter((e) => e.kind === "deposit" && e.method === "cash")
+        .reduce((a, e) => a + Number(e.amount), 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [treasuryVersion, sales.length],
+  );
+  const liveCash = round2(
+    (Number(shift.opening_cash) || 0) +
+      shiftCashSales +
+      liveCashCollections -
+      liveCashRefunds +
+      treasurySummary.opsCashDelta,
+  );
   const liveWallet = round2((Number(shift.opening_wallet) || 0) + shiftWalletSales + treasurySummary.walletDelta);
   const liveMachine = round2((Number(shift.opening_machine) || 0) + treasurySummary.machineDelta);
   const refreshTreasury = () => {

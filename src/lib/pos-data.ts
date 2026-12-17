@@ -1,3 +1,4 @@
+import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -258,7 +259,11 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       .reduce((a, e) => a + Number(e.amount), 0);
     const cashRefunds = round2(cashRefundsOnly + cashExpenses);
     const cashCollections = round2(cashCustomerPayments + cashDeposits);
-    const expectedCash = expectedDrawerCash(openingCash, cashSales, cashRefunds, cashCollections);
+    const treasuryOps = computeShiftTreasurySummary(shift.id || "mock-shift-default");
+    const expectedCash = round2(
+      expectedDrawerCash(openingCash, cashSales, cashRefunds, cashCollections) +
+        treasuryOps.opsCashDelta,
+    );
     localStorage.removeItem(`liv:mock-shift-${mockUser.id}`);
     void triggerDesktopBackup("shift_close");
     return {

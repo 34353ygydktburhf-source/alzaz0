@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { AlertTriangle, Download, FileJson, Layers, RefreshCw, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -90,18 +91,20 @@ export function ProductImportDialog({
   };
 
   const handleDownloadSample = () => {
-    const blob = new Blob([JSON.stringify(SAMPLE_PRODUCTS_JSON, null, 2)], {
-      type: "application/json;charset=utf-8",
+    void saveExportedFile(
+      "sample-products.json",
+      JSON.stringify(SAMPLE_PRODUCTS_JSON, null, 2),
+      "application/json;charset=utf-8;",
+      false,
+    ).then((res) => {
+      if (res.mode === "desktop") {
+        toast.success("تم حفظ نموذج ملف المنتجات (sample-products.json)", {
+          description: res.filePath,
+        });
+      } else {
+        toast.success("تم تنزيل نموذج ملف المنتجات (sample-products.json)");
+      }
     });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "sample-products.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    toast.success("تم تنزيل نموذج ملف المنتجات (sample-products.json)");
   };
 
   const handleApply = (mode: "merge" | "replace") => {
