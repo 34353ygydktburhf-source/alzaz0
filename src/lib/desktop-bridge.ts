@@ -203,12 +203,20 @@ export function notifyDesktopPendingExit(pendingCount: number) {
 }
 
 /** Saves an exported file (CSV or JSON). On Windows Desktop it writes to the backup folder and opens it. */
+function normalizeCsvForExcel(fileName: string, content: string): string {
+  if (!fileName.toLowerCase().endsWith(".csv")) return content;
+  const clean = content.replace(/^\uFEFF/, "");
+  if (clean.startsWith("sep=")) return "\uFEFF" + clean;
+  return "\uFEFFsep=,\r\n" + clean.replace(/\r?\n/g, "\r\n");
+}
+
 export async function saveExportedFile(
   fileName: string,
-  content: string,
+  rawContent: string,
   mimeType: string,
-  openFolder = true,
+  openFolder = false,
 ): Promise<{ mode: "desktop" | "browser"; filePath?: string; backupDir?: string }> {
+  const content = normalizeCsvForExcel(fileName, rawContent);
   if (isDesktopApp() && window.livDesktop?.saveExportFile) {
     try {
       const res = await window.livDesktop.saveExportFile(fileName, content);

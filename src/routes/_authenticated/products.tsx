@@ -78,6 +78,7 @@ import { formatNumber } from "@/lib/format";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCategory,
+  deleteMockCategory,
   addMockProduct,
   deleteMockProduct,
   saveMockProducts,
@@ -1326,9 +1327,31 @@ function ProductDialog({
 
 function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
+  const { data: categories = [] } = useSuspenseQuery(categoriesQuery);
+  const { data: products = [] } = useSuspenseQuery(productsQuery);
   const [name, setName] = useState("");
   const [iconKey, setIconKey] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [showList, setShowList] = useState(false);
+  const [confirmCatId, setConfirmCatId] = useState<string | null>(null);
+
+  const removeCat = useMutation({
+    mutationFn: async (id: string) => {
+      if (getStoredMockUser()) {
+        deleteMockCategory(id);
+        return;
+      }
+      const { error } = await supabase.from("categories").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("تم حذف التصنيف بنجاح");
+      setConfirmCatId(null);
+      void qc.invalidateQueries({ queryKey: ["categories"] });
+      void qc.invalidateQueries({ queryKey: ["products"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const save = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error("اسم التصنيف مطلوب");
@@ -1396,6 +1419,77 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
               setPickerOpen(false);
             }}
           />
+          <div className="space-y-2 border-t border-border/60 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full justify-between text-xs font-bold"
+              onClick={() => setShowList((v) => !v)}
+            >
+              <span>التصنيفات الموجودة ({categories.length})</span>
+              <span className="text-muted-foreground">{showList ? "إخفاء" : "عرض وحذف"}</span>
+            </Button>
+            {showList && (
+              <div className="max-h-48 overflow-y-auto space-y-1.5 rounded-xl border border-border bg-surface-subtle/40 p-2">
+                {categories.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-muted-foreground">
+                    لا توجد تصنيفات مضافة بعد.
+                  </p>
+                ) : (
+                  categories.map((c) => {
+                    const count = products.filter((p) => p.category_id === c.id).length;
+                    const confirming = confirmCatId === c.id;
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-bold truncate">{c.name}</p>
+                          <p className="text-[10px] text-muted-foreground">{count} منتج</p>
+                        </div>
+                        {confirming ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              className="h-6 px-2 text-[10px]"
+                              loading={removeCat.isPending}
+                              onClick={() => removeCat.mutate(c.id)}
+                            >
+                              تأكيد
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-[10px]"
+                              onClick={() => setConfirmCatId(null)}
+                            >
+                              إلغاء
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 text-destructive hover:bg-destructive/10 shrink-0"
+                            title="حذف التصنيف"
+                            onClick={() => setConfirmCatId(c.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </div>
           <DialogFooter>
             <Button type="button" variant="secondary" onClick={onClose}>
               إلغاء

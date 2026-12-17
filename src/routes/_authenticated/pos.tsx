@@ -1,3 +1,7 @@
+import { formatMoney } from "@/lib/format";
+import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
+import { computeShiftTreasurySummary } from "@/lib/treasury";
+import { getStoredCategoryIcon } from "@/lib/product-icons";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import {
@@ -20,6 +24,10 @@ import {
   Printer,
   RotateCcw,
   Scale,
+  Wallet,
+  Smartphone,
+  Landmark,
+  ArrowRight,
   ShoppingCart,
   Sparkles,
   Trash2,
@@ -151,12 +159,16 @@ const QUICK_OPENING_AMOUNTS = [0, 50, 100, 200, 500, 1000];
 function OpenShift() {
   const qc = useQueryClient();
   const [cash, setCash] = useState("");
+  const [wallet, setWallet] = useState("");
+  const [machine, setMachine] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const open = useMutation({
     mutationFn: () => {
-      const val = Number(cash);
-      return openShift(val);
+      const val = Number(cash) || 0;
+      const walletVal = Number(wallet) || 0;
+      const machineVal = Number(machine) || 0;
+      return openShift(val, walletVal, machineVal);
     },
     onSuccess: () => {
       toast.success("تم فتح الوردية بنجاح");
@@ -196,7 +208,7 @@ function OpenShift() {
           </div>
         </div>
         <form className="grid gap-4" onSubmit={handleSubmit}>
-          <Field label="رصيد بداية الوردية (العهدة النقدية)" required>
+          <Field label="1. رصيد الدرج النقدي (كاش)" required>
             <Input
               type="number"
               min="0"
@@ -212,6 +224,28 @@ function OpenShift() {
               required
             />
           </Field>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="2. رصيد المحفظة الإلكترونية">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                value={wallet}
+                onChange={(e) => setWallet(e.target.value)}
+              />
+            </Field>
+            <Field label="3. رصيد المكنة (فوري / أمان)">
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                value={machine}
+                onChange={(e) => setMachine(e.target.value)}
+              />
+            </Field>
+          </div>
 
           {/* Quick amount suggestion chips */}
           <div className="space-y-1.5">
@@ -280,6 +314,8 @@ function Register({ shift }: { shift: Shift }) {
   const isSidebarCollapsed = sidebarState === "collapsed";
 
   const [shiftBarExpanded, setShiftBarExpanded] = useState(false);
+  const [treasuryDialog, setTreasuryDialog] = useState<null | "wallet" | "machine" | "entry">(null);
+  const [treasuryVersion, setTreasuryVersion] = useState(0);
   const [drawerDetailsOpen, setDrawerDetailsOpen] = useState(false);
   const [category, setCategory] = useState("all");
   const [lines, setLines] = useState<CartLine[]>([]);
@@ -748,6 +784,38 @@ function Register({ shift }: { shift: Shift }) {
   };
 
   const totalItemCount = cartCount(lines);
+  const treasurySummary = useMemo(
+    () => computeShiftTreasurySummary(shift.id),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shift.id, treasuryVersion, sales.length],
+  );
+  const shiftCashSales = useMemo(
+    () =>
+      sales
+        .filter((s) => s.payment_method === "cash")
+        .reduce((a, s) => a + Number(s.total), 0),
+    [sales],
+  );
+  const shiftWalletSales = useMemo(
+    () =>
+      sales
+        .filter(
+          (s) =>
+            s.payment_method === "wallet" ||
+            s.payment_method === "instapay" ||
+            s.payment_method === "transfer",
+        )
+        .reduce((a, s) => a + Number(s.total), 0),
+    [sales],
+  );
+  const liveCash = round2((Number(shift.opening_cash) || 0) + shiftCashSales + treasurySummary.cashDelta);
+  const liveWallet = round2((Number(shift.opening_wallet) || 0) + shiftWalletSales + treasurySummary.walletDelta);
+  const liveMachine = round2((Number(shift.opening_machine) || 0) + treasurySummary.machineDelta);
+  const refreshTreasury = () => {
+    setTreasuryVersion((v) => v + 1);
+    void qc.invalidateQueries({ queryKey: ["expenses"] });
+    void qc.invalidateQueries({ queryKey: ["pos-shift-sales"] });
+  };
 
   return (
     <div className="page-container space-y-4">
@@ -763,8 +831,24 @@ function Register({ shift }: { shift: Shift }) {
               <span className="text-xs font-bold text-foreground">الوردية نشطة</span>
               <span className="size-1.5 rounded-full bg-success animate-pulse" />
               <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                · الكاشير: {staff?.fullName ?? "المستخدم الحالي"}
+                · {staff?.fullName ?? "الكاشير"}
               </span>
+            </div>
+            <div className="hidden md:flex items-center gap-1.5 text-[11px] font-bold ms-2">
+              <span className="rounded-full bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 text-emerald-700 dark:text-emerald-300 num">
+                الدرج: {formatMoney(liveCash)}
+              </span>
+              <span className="rounded-full bg-primary/10 border border-primary/25 px-2 py-0.5 text-primary num">
+                المحفظة: {formatMoney(liveWallet)}
+              </span>
+              <span className="rounded-full bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-amber-700 dark:text-amber-300 num">
+                المكنة: {formatMoney(liveMachine)}
+              </span>
+              {treasurySummary.totalFeeProfit > 0 && (
+                <span className="rounded-full bg-violet-500/10 border border-violet-500/25 px-2 py-0.5 text-violet-700 dark:text-violet-300 num">
+                  عمولات: +{formatMoney(treasurySummary.totalFeeProfit)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -869,75 +953,51 @@ function Register({ shift }: { shift: Shift }) {
       >
         {/* ── Products Catalog Panel (Fixed Filter Bar + Independent Scroll) ── */}
         <div className="flex flex-col gap-2.5 lg:h-full lg:min-h-0">
-          {/* Fixed Category Filter Strip (Never Clipped) */}
-          {categories.length > 0 && (
-            <div className="shrink-0 scrollbar-thin flex items-center gap-1.5 overflow-x-auto py-1">
-              {!hasManyProducts && (
-                <button
-                  type="button"
-                  onClick={() => setCategory("all")}
-                  className={cn(
-                    "shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors flex items-center gap-1.5 border",
-                    category === "all"
-                      ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                      : "bg-surface text-muted-foreground hover:text-foreground border-border hover:border-border-strong",
-                  )}
-                >
-                  <span>الكل</span>
-                  <span
-                    className={cn(
-                      "rounded-full px-1.5 text-[10px] num",
-                      category === "all" ? "bg-primary-foreground/20" : "bg-surface-subtle",
-                    )}
-                  >
-                    {categoryCounts["all"] ?? 0}
-                  </span>
-                </button>
-              )}
-
-              {categories.map((c) => {
-                const count = categoryCounts[c.id] ?? 0;
-                const isSelected = category === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setCategory(isSelected && hasManyProducts ? "all" : c.id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors flex items-center gap-1.5 border",
-                      isSelected
-                        ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                        : "bg-surface text-muted-foreground hover:text-foreground border-border hover:border-border-strong",
-                    )}
-                  >
-                    <span>{c.name}</span>
-                    <span
-                      className={cn(
-                        "rounded-full px-1.5 text-[10px] num",
-                        isSelected ? "bg-primary-foreground/20" : "bg-surface-subtle",
-                      )}
-                    >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Back button when browsing inside a category */}
+          {category !== "all" && (
+            <div className="shrink-0 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setCategory("all")}
+                className="inline-flex items-center gap-1.5 text-xs font-extrabold text-primary hover:underline"
+              >
+                <ArrowRight className="size-4" />
+                <span>رجوع للأصناف</span>
+              </button>
+              <span className="text-xs font-bold text-foreground">
+                {categories.find((c) => c.id === category)?.name ?? "المنتجات"} (
+                {categoryCounts[category] ?? 0})
+              </span>
             </div>
           )}
 
           <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin pe-1">
-            {hasManyProducts && category === "all" && displayedProducts.length > 0 && (
-              <div className="mb-2 flex items-center justify-between rounded-xl border border-primary/20 bg-primary-soft/20 px-3 py-1.5 text-xs">
-                <span className="font-extrabold text-primary flex items-center gap-1.5">
-                  <Sparkles className="size-3.5" />
-                  اقتراحات سريعة — الأكثر مبيعاً
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  اختر تصنيفاً أو امسح الباركود لعرض باقي المنتجات ({activeProducts.length})
-                </span>
+            {category === "all" && categories.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 pb-2">
+                {categories.map((c) => {
+                  const count = categoryCounts[c.id] ?? 0;
+                  const catIcon = getStoredCategoryIcon(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCategory(c.id)}
+                      className="group flex flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-surface p-5 text-center shadow-2xs hover:border-primary/50 hover:bg-primary/5 active:scale-[0.99] transition"
+                    >
+                      <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-2xl group-hover:bg-primary/15 transition">
+                        {catIcon || "📦"}
+                      </span>
+                      <span className="text-sm font-extrabold text-foreground leading-tight line-clamp-2">
+                        {c.name}
+                      </span>
+                      <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground num">
+                        {count} منتج
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            )}
-            {displayedProducts.length === 0 ? (
+            ) : displayedProducts.length === 0 ? (
               <div className="rounded-2xl border border-border bg-surface p-10">
                 <EmptyState
                   icon={PackageSearch}
@@ -1114,6 +1174,36 @@ function Register({ shift }: { shift: Shift }) {
               >
                 <Sparkles className="size-3" />
                 <span>+ منتج مؤقت</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTreasuryDialog("wallet")}
+                className="flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+                title="تحويل محفظة (سحب أو إيداع)"
+              >
+                <Wallet className="size-3" />
+                <span className="hidden xl:inline">محفظة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTreasuryDialog("machine")}
+                className="flex items-center gap-1 rounded-lg border border-violet-500/35 bg-violet-500/10 px-2 py-1 text-[11px] font-bold text-violet-700 dark:text-violet-300 hover:bg-violet-500/20 transition-colors"
+                title="معاملات المكنة (شحن / كروت / فواتير)"
+              >
+                <Smartphone className="size-3" />
+                <span className="hidden xl:inline">المكنة</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setTreasuryDialog("entry")}
+                className="flex items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/10 px-2 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition-colors"
+                title="إيداع / مصروف / تغذية المكنة"
+              >
+                <Landmark className="size-3" />
+                <span className="hidden xl:inline">إيداع / مصروف</span>
               </button>
 
               <button
@@ -1433,6 +1523,33 @@ function Register({ shift }: { shift: Shift }) {
           onAdd={handleAddQuickItem}
         />
       )}
+      <WalletTransferDialog
+        open={treasuryDialog === "wallet"}
+        onOpenChange={(o) => !o && setTreasuryDialog(null)}
+        shiftId={shift.id}
+        currentCash={liveCash}
+        currentWallet={liveWallet}
+        currentMachine={liveMachine}
+        onSaved={refreshTreasury}
+      />
+      <MachineTransactionDialog
+        open={treasuryDialog === "machine"}
+        onOpenChange={(o) => !o && setTreasuryDialog(null)}
+        shiftId={shift.id}
+        currentCash={liveCash}
+        currentWallet={liveWallet}
+        currentMachine={liveMachine}
+        onSaved={refreshTreasury}
+      />
+      <QuickTreasuryEntryDialog
+        open={treasuryDialog === "entry"}
+        onOpenChange={(o) => !o && setTreasuryDialog(null)}
+        shiftId={shift.id}
+        currentCash={liveCash}
+        currentWallet={liveWallet}
+        currentMachine={liveMachine}
+        onSaved={refreshTreasury}
+      />
       {dialog === "close" && (
         <CloseShiftDialog
           open

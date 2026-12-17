@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
@@ -135,13 +136,8 @@ function ExpensesPage() {
     ];
     const csv =
       "\uFEFF" + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "المصروفات-والصندوق.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    const fileName = "المصروفات-والصندوق.csv";
+    void saveExportedFile(fileName, csv, "text/csv;charset=utf-8;", false);
     toast.success("تم تصدير سجل المصروفات والصندوق بنجاح");
   };
 

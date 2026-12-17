@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { deleteMockInvoiceCompletely, resetAllMockInvoices } from "@/lib/mock-data";
@@ -157,13 +158,8 @@ function InvoicesPage() {
     ];
     const csv =
       "\uFEFF" + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `الفواتير-${range.from}-${range.to}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const fileName = `الفواتير-${range.from}-${range.to}.csv`;
+    void saveExportedFile(fileName, csv, "text/csv;charset=utf-8;", false);
     toast.success("تم تصدير سجل الفواتير بنجاح");
   };
 

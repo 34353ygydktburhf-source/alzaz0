@@ -34,6 +34,8 @@ import {
 export interface Shift {
   id: string;
   opening_cash: number;
+  opening_wallet?: number;
+  opening_machine?: number;
   opened_at: string;
 }
 
@@ -210,12 +212,18 @@ export const todaySalesQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-export async function openShift(openingCash: number) {
+export async function openShift(
+  openingCash: number,
+  openingWallet = 0,
+  openingMachine = 0,
+) {
   const mockUser = getStoredMockUser();
   if (mockUser && typeof window !== "undefined") {
     const shift: Shift = {
       id: "mock-shift-" + Date.now(),
       opening_cash: openingCash,
+      opening_wallet: openingWallet,
+      opening_machine: openingMachine,
       opened_at: new Date().toISOString(),
     };
     localStorage.setItem(`liv:mock-shift-${mockUser.id}`, JSON.stringify(shift));

@@ -24,6 +24,7 @@ import { lazy, Suspense, useEffect, useState, type ChangeEvent, type FormEvent }
 import { toast } from "sonner";
 
 import { Field } from "@/components/app/field";
+import { CommissionTiersTab } from "@/components/settings/commission-tiers-tab";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { PageHeader } from "@/components/app/page-header";
 import { Receipt } from "@/components/pos/receipt";
@@ -372,6 +373,10 @@ function SettingsPage() {
           <TabsTrigger value="pos" className="gap-1.5 text-xs font-bold py-2 px-3.5">
             <Settings2 className="size-4" />
             <span>البيع والطباعة والضرائب</span>
+          </TabsTrigger>
+          <TabsTrigger value="commissions" className="gap-1.5 text-xs font-bold py-2 px-3.5">
+            <Percent className="size-3.5" />
+            <span>العمولات والضرائب</span>
           </TabsTrigger>
           <TabsTrigger value="backup" className="gap-1.5 text-xs font-bold py-2 px-3.5">
             <DatabaseBackup className="size-4" />
@@ -1363,6 +1368,9 @@ function SettingsPage() {
               </div>
             </div>
           </div>
+        </TabsContent>
+        <TabsContent value="commissions" className="m-0">
+          <CommissionTiersTab isAdmin={isAdmin} />
         </TabsContent>
       </Tabs>
     </div>

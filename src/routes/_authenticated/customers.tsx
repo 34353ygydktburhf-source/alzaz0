@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
@@ -142,13 +143,8 @@ function CustomersPage() {
     ];
     const csv =
       "\uFEFF" + rows.map((r) => r.map((x) => `"${x.replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "قائمة-العملاء.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    const fileName = "قائمة-العملاء.csv";
+    void saveExportedFile(fileName, csv, "text/csv;charset=utf-8;", false);
     toast.success("تم تصدير قائمة العملاء بنجاح");
   };
 

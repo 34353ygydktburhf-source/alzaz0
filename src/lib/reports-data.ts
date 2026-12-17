@@ -1,3 +1,4 @@
+import { saveExportedFile } from "@/lib/desktop-bridge";
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -646,11 +647,6 @@ export function exportReportToCsv(data: FinancialReportData, range: DateRange): 
 
   const csvContent =
     "\uFEFF" + rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(",")).join("\n");
-  const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `التقرير-المالي-${range.from}-إلى-${range.to}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const fileName = `التقرير-المالي-${range.from}-إلى-${range.to}.csv`;
+  void saveExportedFile(fileName, csvContent, "text/csv;charset=utf-8;", false);
 }

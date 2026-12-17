@@ -364,6 +364,23 @@ export function addMockCategory(name: string): Category {
   return newCat;
 }
 
+export function deleteMockCategory(id: string): void {
+  const remaining = getMockCategories().filter((c) => c.id !== id);
+  if (typeof window !== "undefined") {
+    localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(remaining));
+  }
+  const prods = getMockProducts();
+  let changed = false;
+  const nextProds = prods.map((p) => {
+    if (p.category_id === id) {
+      changed = true;
+      return { ...p, category_id: null };
+    }
+    return p;
+  });
+  if (changed) saveMockProducts(nextProds);
+}
+
 export function adjustMockStock(productId: string, delta: number) {
   const current = getMockProducts();
   const p = current.find((x) => x.id === productId);
