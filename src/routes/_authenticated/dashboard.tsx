@@ -1,3 +1,4 @@
+import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
@@ -172,11 +173,13 @@ function DashboardPage() {
     shiftSales.filter((s) => s.payment_method === "cash").reduce((acc, s) => acc + s.total, 0),
   );
   const currentDrawerBalance = openShift
-    ? expectedDrawerCash(
-        openShift.opening_cash,
-        drawerCashSales,
-        shiftMoves?.cashRefunds ?? 0,
-        shiftMoves?.cashCollections ?? 0,
+    ? round2(
+        expectedDrawerCash(
+          openShift.opening_cash,
+          drawerCashSales,
+          shiftMoves?.cashRefunds ?? 0,
+          shiftMoves?.cashCollections ?? 0,
+        ) + computeShiftTreasurySummary(openShift.id).opsCashDelta,
       )
     : (todayReport?.paymentBreakdown.find((p) => p.method === "cash")?.amount ?? 0);
 
