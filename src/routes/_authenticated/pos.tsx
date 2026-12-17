@@ -1457,15 +1457,40 @@ function Register({ shift }: { shift: Shift }) {
           }
         }}
       >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>تم البيع بنجاح</DialogTitle>
-            <DialogDescription>اطبع الإيصال للعميل أو ابدأ بيعًا جديدًا.</DialogDescription>
+        <DialogContent className="sm:max-w-md p-0 overflow-hidden gap-0">
+          <DialogHeader className="border-b border-border bg-emerald-500/10 px-5 py-4 text-start">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <DialogTitle className="text-base font-extrabold text-emerald-700 dark:text-emerald-300">
+                  تم البيع بنجاح
+                </DialogTitle>
+                <DialogDescription className="mt-0.5 text-xs">
+                  {receipt
+                    ? `فاتورة #${receipt.invoiceNo} — معاينة الإيصال قبل الطباعة أو المشاركة`
+                    : "اطبع الإيصال للعميل أو ابدأ بيعًا جديدًا."}
+                </DialogDescription>
+              </div>
+              {receipt && (
+                <div className="rounded-xl bg-emerald-600/15 px-3 py-1.5 text-end">
+                  <span className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                    الإجمالي
+                  </span>
+                  <span className="text-sm font-extrabold num text-emerald-800 dark:text-emerald-200">
+                    <Money value={receipt.total} />
+                  </span>
+                </div>
+              )}
+            </div>
           </DialogHeader>
-          <div className="scrollbar-thin max-h-[50dvh] overflow-y-auto rounded-lg border border-border">
-            {receipt && <Receipt data={receipt} />}
+          <div className="max-h-[54dvh] overflow-y-auto bg-surface-subtle/50 p-5">
+            <div
+              style={{ colorScheme: "light" }}
+              className="mx-auto max-w-[245px] rounded-md border border-neutral-200 bg-white text-black p-2.5 shadow-lg ring-1 ring-black/5"
+            >
+              {receipt && <Receipt data={receipt} />}
+            </div>
           </div>
-          <DialogFooter className="flex-wrap gap-2">
+          <DialogFooter className="flex-wrap gap-2 border-t border-border bg-surface px-5 py-3.5 sm:justify-between">
             <Button
               variant="secondary"
               onClick={() => {

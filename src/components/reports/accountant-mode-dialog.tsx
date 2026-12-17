@@ -29,6 +29,7 @@ import {
   getMockSupplierPurchases,
 } from "@/lib/mock-data";
 import { round2 } from "@/lib/pos";
+import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { getPeriodRange } from "@/lib/reports-data";
 
 type SimplePeriod = "today" | "7d" | "month";
@@ -46,6 +47,7 @@ interface AccountantSummary {
   expenses: number;
   refunds: number;
   discounts: number;
+  productDiscounts: number;
   netProfit: number;
   purchasedQty: number;
   purchasedValue: number;
@@ -94,6 +96,11 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   );
   const discounts = round2(
     invoices.reduce((acc, inv) => acc + Number(inv.sale.discount ?? 0), 0),
+  );
+  const productDiscounts = round2(
+    getProductDiscountLogs()
+      .filter((l) => l.created_at >= fromIso && l.created_at < toIso)
+      .reduce((acc, l) => acc + l.discountAmount, 0),
   );
   const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total ?? 0), 0));
   const expenses = round2(expensesList.reduce((acc, e) => acc + Number(e.amount ?? 0), 0));
@@ -162,6 +169,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     expenses,
     refunds,
     discounts,
+    productDiscounts,
     netProfit,
     purchasedQty,
     purchasedValue,
@@ -315,7 +323,10 @@ export function AccountantModeDialog({
                 </p>
                 <p className="mt-1 text-[11px] text-muted-foreground">
                   مصروفات: {formatNumber(summary.expenses)} · مرتجعات:{" "}
-                  {formatNumber(summary.refunds)} · خصومات: {formatNumber(summary.discounts)}
+                  {formatNumber(summary.refunds)} · خصومات فواتير: {formatNumber(summary.discounts)}
+                  {summary.productDiscounts > 0
+                    ? ` · خصومات أصناف: ${formatNumber(summary.productDiscounts)}`
+                    : ""}
                 </p>
               </div>
 

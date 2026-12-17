@@ -256,7 +256,7 @@ function SettingsPage() {
       />
 
       <Tabs defaultValue="store" className="space-y-6">
-        <TabsList className="flex flex-wrap h-auto gap-1.5 p-1.5 bg-surface-subtle border border-border rounded-xl w-full justify-start">
+        <TabsList className="grid grid-cols-2 sm:flex sm:flex-wrap h-auto gap-1.5 p-1.5 bg-surface-subtle border border-border rounded-2xl w-full justify-start shadow-2xs">
           <TabsTrigger value="store" className="gap-1.5 text-xs font-bold py-2 px-3.5">
             <Store className="size-4" />
             <span>المحل وبانر الفاتورة</span>
@@ -273,10 +273,7 @@ function SettingsPage() {
             <ScanSearch className="size-4" />
             <span>عدسة LIV والذكاء</span>
           </TabsTrigger>
-          <TabsTrigger value="library" className="gap-1.5 text-xs font-bold py-2 px-3.5">
-            <SwatchBook className="size-4" />
-            <span>مكتبة المكونات</span>
-          </TabsTrigger>
+          {/* Developer component library hidden from regular store owners */}
         </TabsList>
 
         {/* Tab 1: Store & Horizontal Receipt Banner */}
