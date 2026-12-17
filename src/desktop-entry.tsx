@@ -13,6 +13,7 @@ import "@fontsource/ibm-plex-sans-arabic/700.css";
 import "./styles.css";
 
 import { hydrateFromDesktopDisk, initTauriDesktopBridge } from "./lib/desktop-bridge";
+import { initAppTheme } from "./lib/theme";
 import { routeTree } from "./routeTree.gen";
 
 const queryClient = new QueryClient({
@@ -57,6 +58,7 @@ const router = createRouter({
 });
 
 async function bootstrapDesktop() {
+  initAppTheme();
   initTauriDesktopBridge();
   await hydrateFromDesktopDisk();
   if (!window.location.hash || window.location.hash === "#/" || window.location.hash === "#") {

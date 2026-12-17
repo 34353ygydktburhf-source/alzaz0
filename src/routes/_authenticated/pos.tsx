@@ -964,10 +964,10 @@ function Register({ shift }: { shift: Shift }) {
                       onClick={() => add(p)}
                       {...livEntityProps("product", p.id)}
                       className={cn(
-                        "group flex items-center gap-3 rounded-xl border px-3.5 py-2.5 transition-colors duration-150 select-none cursor-pointer",
+                        "group flex items-center gap-3 border-b border-border/60 px-2 py-3 transition-colors duration-150 select-none cursor-pointer",
                         outOfStock
                           ? "border-destructive/30 bg-destructive/5 hover:border-destructive/60"
-                          : "bg-surface hover:shadow-sm hover:border-primary/50 active:scale-[0.995] border-border-strong/70 dark:border-border",
+                          : "bg-transparent hover:bg-surface-subtle/70 active:bg-surface-subtle",
                         inCart && !outOfStock
                           ? "border-primary ring-1 ring-primary/25 bg-primary-soft/15"
                           : lowStock && !outOfStock
@@ -1082,7 +1082,7 @@ function Register({ shift }: { shift: Shift }) {
         </div>
 
         {/* ── Cart / Invoice Panel (Locked Fixed Height, Maximum Items Space) ── */}
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-md lg:h-full lg:min-h-0">
+        <div className="flex flex-col overflow-hidden bg-surface/60 border-s border-border lg:h-full lg:min-h-0">
           {/* Ultra-Compact Top Bar: Count + Quick Item + Hold + Clear */}
           <div className="flex items-center justify-between gap-1.5 border-b border-border bg-surface-subtle/50 px-2.5 py-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1154,7 +1154,7 @@ function Register({ shift }: { shift: Shift }) {
                 return (
                   <div
                     key={l.productId}
-                    className="flex items-center gap-2.5 rounded-xl border border-border/70 bg-surface px-3 py-2 shadow-2xs hover:border-primary/40 transition"
+                    className="flex items-center gap-2.5 border-b border-border/60 bg-transparent px-2 py-2.5 hover:bg-surface-subtle/60 transition"
                   >
                     {/* Icon */}
                     <div

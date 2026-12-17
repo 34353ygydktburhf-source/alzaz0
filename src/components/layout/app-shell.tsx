@@ -164,7 +164,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <LivAiProvider>
       <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
-        <MemoizedSidebar roles={roles} />
+        <MemoizedSidebar roles={roles} staff={staff} />
         <SidebarInset className="min-w-0 bg-background">
           <MemoizedHeader staff={staff} onOpenSearch={handleOpenSearch} />
           <div className="flex-1">{children}</div>

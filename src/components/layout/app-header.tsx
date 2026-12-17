@@ -14,7 +14,6 @@ import { useEffect, useState } from "react";
 
 import { toggleGlobalCalculator } from "@/components/app/floating-calculator";
 import { OPEN_DRAWER_EVENT } from "@/components/layout/command-palette";
-import { UserMenu } from "@/components/layout/user-menu";
 import { CashDrawerDialog, CashDrawerIndicator } from "@/components/pos/cash-drawer-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -154,7 +153,6 @@ export function AppHeader({ staff, onOpenSearch }: AppHeaderProps) {
             </Link>
           </Button>
         )}
-        <UserMenu staff={staff} />
       </div>
 
       {shift && <CashDrawerDialog open={drawerOpen} onOpenChange={setDrawerOpen} shift={shift} />}

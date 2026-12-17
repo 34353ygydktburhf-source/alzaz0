@@ -15,12 +15,15 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { UserMenu } from "@/components/layout/user-menu";
+import type { CurrentStaff } from "@/hooks/use-current-staff";
 import { assetUrl } from "@/lib/desktop-bridge";
 import { type AppRole, visibleNav } from "@/lib/navigation";
 import { APP_NAME } from "@/lib/seo";
 import { getStoreProfileSettings } from "@/lib/store-profile";
 
-export function AppSidebar({ roles }: { roles: AppRole[] }) {
+export function AppSidebar({ roles, staff }: { roles: AppRole[]; staff: CurrentStaff | null | undefined }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const groups = visibleNav(roles);
@@ -88,11 +91,10 @@ export function AppSidebar({ roles }: { roles: AppRole[] }) {
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="border-t border-sidebar-border p-3 group-data-[collapsible=icon]:hidden">
-        <p className="text-[0.6875rem] text-muted-foreground">
-          اختصارات: <kbd className="font-sans font-semibold">Ctrl K</kbd> للبحث،{" "}
-          <kbd className="font-sans font-semibold">Ctrl B</kbd> لطي القائمة
-        </p>
+      <SidebarFooter className="gap-3 p-3 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
+        <ThemeToggle />
+        <div className="h-px w-full bg-sidebar-border" />
+        <UserMenu staff={staff} inSidebar />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
