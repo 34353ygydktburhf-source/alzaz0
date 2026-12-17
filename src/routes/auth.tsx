@@ -235,7 +235,7 @@ export function AuthPage() {
                   id="login-password"
                   type={showLoginPassword ? "text" : "password"}
                   dir="ltr"
-                  className="ps-10 text-end"
+                  className="pl-11 pr-3 text-right"
                   placeholder="••••••••"
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
@@ -246,7 +246,7 @@ export function AuthPage() {
                   type="button"
                   onClick={() => setShowLoginPassword((prev) => !prev)}
                   aria-label={showLoginPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                  className="absolute inset-y-0 start-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                  className="absolute inset-y-0 left-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
                 >
                   {showLoginPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
@@ -301,7 +301,7 @@ export function AuthPage() {
                     id="reg-password"
                     type={showRegPassword ? "text" : "password"}
                     dir="ltr"
-                    className="ps-10 text-end"
+                    className="pl-11 pr-3 text-right"
                     placeholder="4 أحرف على الأقل"
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
@@ -311,7 +311,7 @@ export function AuthPage() {
                     type="button"
                     onClick={() => setShowRegPassword((prev) => !prev)}
                     aria-label={showRegPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                    className="absolute inset-y-0 start-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                    className="absolute inset-y-0 left-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
                   >
                     {showRegPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>

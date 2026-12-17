@@ -436,14 +436,14 @@ function SettingsPage() {
                     معاينة الإيصال الحراري
                   </span>
                   <span className="rounded-full border border-border bg-surface px-2 py-0.5 text-[10px] font-bold text-muted-foreground">
-                    80mm · وضع نهاري دايماً
+                    58mm · رول صغير · وضع نهاري
                   </span>
                 </CardTitle>
               </CardHeader>
               <CardContent className="bg-surface-subtle/30 p-5">
                 <div
                   style={{ colorScheme: "light" }}
-                  className="mx-auto max-w-[310px] rounded-t-md border border-neutral-200 bg-white text-black p-3.5 shadow-lg ring-1 ring-black/5"
+                  className="mx-auto max-w-[235px] rounded-t-md border border-neutral-200 bg-white text-black p-2.5 shadow-lg ring-1 ring-black/5"
                 >
                   <Receipt
                     profileOverride={profile}

@@ -375,9 +375,9 @@
   }
 }
 
-/* 80 mm thermal receipt. Always light black-on-white even in dark mode. */
+/* 58 mm small thermal roll receipt. Always light black-on-white even in dark mode. */
 @utility receipt-paper {
-  width: 72mm;
+  width: 52mm;
   margin-inline: auto;
   font-size: 12px;
   line-height: 1.45;
@@ -396,8 +396,8 @@
 }
 @media print {
   @page {
-    size: 80mm auto;
-    margin: 4mm;
+    size: 58mm auto;
+    margin: 2mm;
   }
   body > *:not(.receipt-print-root) {
     display: none !important;
@@ -479,4 +479,30 @@ body::-webkit-scrollbar,
   display: none !important;
   width: 0 !important;
   height: 0 !important;
+}
+
+/* Hide ALL native scrollbars & scroll arrows (inside cards, tables, sidebar, and page)
+   while keeping mouse-wheel, touchpad, and keyboard scrolling fully active. */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+*::-webkit-scrollbar,
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Hide native up/down spinner arrows on number inputs (POS price/amount/qty fields) */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none !important;
+  margin: 0 !important;
+}
+input[type="number"] {
+  -moz-appearance: textfield !important;
+  appearance: textfield !important;
 }
