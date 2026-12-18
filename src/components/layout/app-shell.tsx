@@ -11,7 +11,6 @@ import {
   useState,
 } from "react";
 
-import { LivAiProvider } from "@/components/ai/liv-ai-context";
 import { FloatingCalculator } from "@/components/app/floating-calculator";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -155,7 +154,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [navigate]);
 
   return (
-    <LivAiProvider>
       <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
         <MemoizedSidebar roles={roles} staff={staff} />
         <SidebarInset className="min-w-0 bg-background">
@@ -164,7 +162,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarInset>
         <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
         <FloatingCalculator />
-        </SidebarProvider>
-    </LivAiProvider>
+    </SidebarProvider>
   );
 }

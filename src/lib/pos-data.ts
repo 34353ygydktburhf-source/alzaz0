@@ -230,8 +230,12 @@ export async function openShift(
       opening_machine: openingMachine,
       opened_at: new Date().toISOString(),
     };
-    localStorage.setItem(`liv:mock-shift-${mockUser.id}`, JSON.stringify(shift));
-    void syncSnapshotToDesktopDisk();
+    try {
+      localStorage.setItem(`liv:mock-shift-${mockUser.id}`, JSON.stringify(shift));
+      void syncSnapshotToDesktopDisk();
+    } catch {
+      // ignore storage errors
+    }
     return;
   }
   const { error } = await supabase.rpc("open_shift", { p_opening_cash: openingCash });
@@ -310,7 +314,11 @@ function nextMockInvoiceNo(): number {
   const key = "liv:mock-invoice-seq";
   const current = Number(localStorage.getItem(key) ?? "1000");
   const next = Number.isFinite(current) && current >= 1000 ? Math.floor(current) + 1 : fallback;
-  localStorage.setItem(key, String(next));
+  try {
+    localStorage.setItem(key, String(next));
+  } catch {
+    // ignore storage errors
+  }
   return next;
 }
 

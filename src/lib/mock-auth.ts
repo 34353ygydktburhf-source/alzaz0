@@ -154,8 +154,12 @@ function readAccountsRaw(): StoredLocalAccount[] {
 
 function writeAccountsRaw(list: StoredLocalAccount[]) {
   if (typeof window === "undefined") return;
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
-  void syncSnapshotToDesktopDisk();
+  try {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+    void syncSnapshotToDesktopDisk();
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function getLocalAccounts(): LocalAccountPublic[] {
@@ -302,15 +306,19 @@ export function getRememberedLogin(): { email: string; remember: boolean } {
 
 export function saveRememberedLogin(email: string, remember: boolean) {
   if (typeof window === "undefined") return;
-  if (!remember) {
-    localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify({ email: "", remember: false }));
-  } else {
-    localStorage.setItem(
-      REMEMBER_LOGIN_KEY,
-      JSON.stringify({ email: email.trim(), remember: true }),
-    );
+  try {
+    if (!remember) {
+      localStorage.setItem(REMEMBER_LOGIN_KEY, JSON.stringify({ email: "", remember: false }));
+    } else {
+      localStorage.setItem(
+        REMEMBER_LOGIN_KEY,
+        JSON.stringify({ email: email.trim(), remember: true }),
+      );
+    }
+    void syncSnapshotToDesktopDisk();
+  } catch {
+    // ignore storage errors
   }
-  void syncSnapshotToDesktopDisk();
 }
 
 export async function updateLocalAccountPassword(
@@ -344,15 +352,19 @@ export function getStoredMockUser(): MockUser | null {
 
 export function setStoredMockUser(user: MockUser | null, remember = true) {
   if (typeof window === "undefined") return;
-  if (!user) {
-    localStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(STORAGE_KEY);
-  } else if (remember) {
-    sessionStorage.removeItem(STORAGE_KEY);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  } else {
-    localStorage.removeItem(STORAGE_KEY);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  try {
+    if (!user) {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(STORAGE_KEY);
+    } else if (remember) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    }
+  } catch {
+    // ignore storage errors
   }
   void syncSnapshotToDesktopDisk();
   window.dispatchEvent(new CustomEvent(AUTH_EVENT, { detail: user }));

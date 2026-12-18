@@ -86,7 +86,11 @@ export function getAppInstallDay(): string {
   if (typeof window === "undefined") return today;
   const saved = localStorage.getItem(INSTALL_DAY_KEY);
   if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) return saved;
-  localStorage.setItem(INSTALL_DAY_KEY, today);
+  try {
+    localStorage.setItem(INSTALL_DAY_KEY, today);
+  } catch {
+    // ignore storage errors
+  }
   return today;
 }
 

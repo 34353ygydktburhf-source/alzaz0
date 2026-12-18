@@ -48,8 +48,6 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { useLivAi, useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Field } from "@/components/app/field";
@@ -506,57 +504,6 @@ function Register({ shift }: { shift: Shift }) {
   const discountValue = discountAmount(subtotal, discount);
   const total = round2(subtotal - discountValue);
   const shiftTotal = round2(sales.reduce((a, s) => a + s.total, 0));
-  const { registerPosHandlers } = useLivAi();
-
-  useEffect(() => {
-    registerPosHandlers({
-      addToCart: (productId, quantity) => {
-        const product = effectiveProducts.find((p) => p.id === productId);
-        if (!product || !product.is_active || product.stock < quantity) return false;
-        const preview = addToCart(lines, product, quantity);
-        if (!preview.ok) return false;
-        setLines((prev) => {
-          const r = addToCart(prev, product, quantity);
-          return r.ok ? r.lines : prev;
-        });
-        return true;
-      },
-      updateCartQuantity: (productId, quantity) => {
-        const target = lines.find((l) => l.productId === productId);
-        if (!target || quantity <= 0 || quantity > target.stock) return false;
-        setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, quantity } : l)));
-        return true;
-      },
-      removeCartItem: (productId) => {
-        if (!lines.some((l) => l.productId === productId)) return false;
-        setLines((prev) => prev.filter((l) => l.productId !== productId));
-        return true;
-      },
-    });
-    return () => registerPosHandlers(null);
-  }, [effectiveProducts, lines, registerPosHandlers]);
-
-  useRegisterAiContext({
-    module: "pos",
-    pageTitle: "نقطة البيع",
-    activeInvoice: {
-      shiftId: shift.id,
-      itemCount: lines.length,
-      lines: lines.map((l) => ({
-        productId: l.productId,
-        name: l.name,
-        unit: l.unit,
-        price: l.price,
-        quantity: l.quantity,
-      })),
-      subtotal,
-      discount,
-      discountValue,
-      total,
-    },
-    filters: { category },
-  });
-
   const displayedProducts = useMemo(() => {
     if (hasManyProducts && category === "all") {
       // Show top-selling suggestions instead of an empty screen
@@ -1243,7 +1190,6 @@ function Register({ shift }: { shift: Shift }) {
                     <div
                       key={p.id}
                       onClick={() => add(p)}
-                      {...livEntityProps("product", p.id)}
                       className={cn(
                         "group flex items-center gap-3 border-b border-border/60 px-2 py-3 transition-colors duration-150 select-none cursor-pointer",
                         outOfStock

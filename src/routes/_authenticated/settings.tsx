@@ -288,20 +288,25 @@ function SettingsPage() {
             });
             setProfile(getStoreProfileSettings());
           }
-          if (typeof parsed.rolePermissions === "string") {
-            localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
-          } else if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
-            localStorage.setItem("liv:role-permissions-v1", JSON.stringify(parsed.rolePermissions));
-          }
-          if (typeof parsed.staffList === "string") {
-            localStorage.setItem("liv:staff-directory-v1", parsed.staffList);
-          } else if (parsed.staffList && typeof parsed.staffList === "object") {
-            localStorage.setItem("liv:staff-directory-v1", JSON.stringify(parsed.staffList));
+          try {
+            if (typeof parsed.rolePermissions === "string") {
+              localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
+            } else if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
+              localStorage.setItem("liv:role-permissions-v1", JSON.stringify(parsed.rolePermissions));
+            }
+            if (typeof parsed.staffList === "string") {
+              localStorage.setItem("liv:staff-directory-v1", parsed.staffList);
+            } else if (parsed.staffList && typeof parsed.staffList === "object") {
+              localStorage.setItem("liv:staff-directory-v1", JSON.stringify(parsed.staffList));
+            }
+          } catch {
+            // ignore storage errors
           }
           setLocalAccounts(getLocalAccounts());
           await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
-          toast.success("تمت استعادة إعدادات النسخة الاحتياطية بنجاح");
+          toast.success("تمت استعادة إعدادات النسخة الاحتياطية — جاري تحديث الشاشة...");
+          setTimeout(() => window.location.reload(), 600);
           return;
         }
 
@@ -318,7 +323,8 @@ function SettingsPage() {
           setLocalAccounts(getLocalAccounts());
           await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
-          toast.success("تمت استعادة بيانات النسخة الاحتياطية بنجاح");
+          toast.success("تمت استعادة بيانات النسخة الاحتياطية — جاري تحديث الشاشة...");
+          setTimeout(() => window.location.reload(), 600);
           return;
         }
 

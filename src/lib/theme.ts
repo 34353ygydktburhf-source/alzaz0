@@ -22,7 +22,11 @@ export function applyTheme(theme: AppTheme): void {
 
 export function setAppTheme(theme: AppTheme): void {
   if (typeof window === "undefined") return;
-  localStorage.setItem(THEME_KEY, theme);
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // ignore storage errors
+  }
   applyTheme(theme);
   window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: theme }));
 }

@@ -209,7 +209,7 @@ function ReturnsPage() {
                         isActive ? "text-primary-foreground/90" : "text-primary",
                       )}
                     >
-                      ({formatNumber(inv.total)} ج.م)
+                      (<Money value={inv.total} />)
                     </span>
                   </button>
                 );
@@ -494,7 +494,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
         priceDifference > 0
           ? `تحصيل فرق سعر: ${formatNumber(priceDifference)} ج.م`
           : priceDifference < 0
-            ? `رد باقي للعميل: ${formatNumber(Math.abs(priceDifference))} ج.م`
+            ? `رد باقي للعميل: $<Money value={Math.abs(priceDifference)} />`
             : "استبدال متكافئ بدون فرق سعر";
 
       toast.success(
@@ -776,7 +776,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-bold text-foreground truncate">{p.name}</p>
                               <span className="text-[11px] font-black text-primary num">
-                                {formatNumber(p.price)} ج.م
+                                <Money value={p.price} />
                               </span>
                             </div>
                             <Plus className="size-3.5 text-primary shrink-0" />
@@ -806,12 +806,12 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                               <div>
                                 <span className="font-bold text-foreground block">{l.name}</span>
                                 <span className="text-[10px] text-muted-foreground num">
-                                  {l.quantity} × {formatNumber(l.price)} ج.م
+                                  {l.quantity} × <Money value={l.price} />
                                 </span>
                               </div>
                               <div className="flex items-center gap-2">
                                 <span className="font-black text-primary num">
-                                  {formatNumber(l.price * l.quantity)} ج.م
+                                  <Money value={l.price * l.quantity} />
                                 </span>
                                 <button
                                   type="button"
@@ -839,7 +839,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                             قيمة المرتجع
                           </span>
                           <span className="font-bold text-destructive num">
-                            {formatNumber(refundTotal)} ج.م
+                            <Money value={refundTotal} />
                           </span>
                         </div>
                         <div className="rounded-lg bg-surface p-2 border border-border">
@@ -847,7 +847,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                             قيمة البديل
                           </span>
                           <span className="font-bold text-primary num">
-                            {formatNumber(replacementTotal)} ج.م
+                            <Money value={replacementTotal} />
                           </span>
                         </div>
                       </div>
