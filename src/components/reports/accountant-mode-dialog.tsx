@@ -121,7 +121,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
       .filter((item) => item.created_at >= fromIso && item.created_at < toIso)
       .reduce((sum, item) => sum + (Number(item.totalCostLoss) || 0), 0),
   );
-  const netSales = round2(Math.max(0, totalCollected - refunds));
+  const netSales = round2(totalCollected - refunds);
 
   let totalCostOfSold = 0;
   let usedCurrentCostFallback = false;
@@ -431,7 +431,7 @@ export function AccountantModeDialog({
                 الخلاصة في كلمتين
               </p>
               <p className="text-foreground">
-                {summary.invoiceCount === 0 ? (
+                {summary.invoiceCount === 0 && summary.refunds === 0 ? (
                   <>
                     لسه مفيش فواتير بيع مسجلة {periodLabel}. أول ما تبدأ تبيع، المحاسب
                     هيطلعلك صافي ربحك ومصروفاتك فوراً هنا.
