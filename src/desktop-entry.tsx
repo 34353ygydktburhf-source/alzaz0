@@ -12,7 +12,7 @@ import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "@fontsource/ibm-plex-sans-arabic/700.css";
 import "./styles.css";
 
-import { hydrateFromDesktopDisk, initTauriDesktopBridge } from "./lib/desktop-bridge";
+import { hydrateFromDesktopDisk, initTauriDesktopBridge, isDesktopApp } from "./lib/desktop-bridge";
 import { initAppTheme } from "./lib/theme";
 import { routeTree } from "./routeTree.gen";
 
@@ -60,6 +60,9 @@ const router = createRouter({
 async function bootstrapDesktop() {
   initAppTheme();
   initTauriDesktopBridge();
+  if (!isDesktopApp()) {
+    throw new Error("تعذّر الاتصال بمحرك تخزين Windows المحلي.");
+  }
   await hydrateFromDesktopDisk();
   if (!window.location.hash || window.location.hash === "#/" || window.location.hash === "#") {
     window.location.hash = "#/dashboard";
@@ -74,4 +77,30 @@ async function bootstrapDesktop() {
   }
 }
 
-void bootstrapDesktop();
+void bootstrapDesktop().catch((error: unknown) => {
+  console.error("LIV Cashier desktop startup failed:", error);
+  const rootEl = document.getElementById("root");
+  if (!rootEl) return;
+
+  createRoot(rootEl).render(
+    <main
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"
+    >
+      <section className="w-full max-w-xl space-y-4 rounded-2xl border border-destructive/30 bg-card p-6 text-center shadow-sm">
+        <h1 className="text-xl font-bold">تعذّر تشغيل قاعدة البيانات المحلية</h1>
+        <p className="text-sm leading-7 text-muted-foreground">
+          لم يتمكن LIV Cashier من قراءة بيانات الجهاز أو الاتصال بمحرك التخزين. لم نفتح النظام حتى لا تعمل على
+          بيانات غير محفوظة. تحقق من صلاحيات مجلد بيانات التطبيق ثم أعد المحاولة.
+        </p>
+        <button
+          type="button"
+          className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground"
+          onClick={() => window.location.reload()}
+        >
+          إعادة المحاولة
+        </button>
+      </section>
+    </main>,
+  );
+});
