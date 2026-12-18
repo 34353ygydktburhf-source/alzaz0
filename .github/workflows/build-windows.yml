@@ -135,10 +135,16 @@ jobs:
           Write-Host "Installed application: $($appExe.FullName)"
 
           $webViewPolicyKey = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          $debugPort = 9333
+          $webViewProfile = Join-Path $env:TEMP "liv-cashier-webview2-smoke"
+          New-Item -ItemType Directory -Force -Path $webViewProfile | Out-Null
+          $debugArgs = "--remote-debugging-port=$debugPort --remote-allow-origins=* --user-data-dir=`"$webViewProfile`""
           New-Item -Path $webViewPolicyKey -Force | Out-Null
-          New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value "--remote-debugging-port=9222 --remote-allow-origins=*" -PropertyType String -Force | Out-Null
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
-          Write-Host "Starting installed desktop app with WebView2 diagnostics enabled: $($appExe.Name)"
+          New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value $debugArgs -PropertyType String -Force | Out-Null
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $debugArgs
+          $env:LIV_CDP_DISCOVERY_URL = "http://127.0.0.1:$debugPort/json/list"
+          Write-Host "Starting installed desktop app with isolated WebView2 profile: $webViewProfile"
+          Write-Host "WebView2 additional browser arguments: $debugArgs"
           $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
           try {
             $debugTarget = $null
@@ -147,7 +153,7 @@ jobs:
                 throw "LIV Cashier exited before WebView2 initialized (exit code $($appProcess.ExitCode))."
               }
               try {
-                $targets = Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/list" -TimeoutSec 2
+                $targets = Invoke-RestMethod -Uri $env:LIV_CDP_DISCOVERY_URL -TimeoutSec 2
                 $debugTarget = $targets | Where-Object { $_.type -eq "page" } | Select-Object -First 1
                 if ($debugTarget) { break }
               }
@@ -157,9 +163,11 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             if (-not $debugTarget) {
-              $webViewProcesses = Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
-                Select-Object -First 5 -ExpandProperty ProcessName
-              throw "The installed app stayed open but WebView2 did not expose its debugging page. ProcessId=$($appProcess.Id); WebView2 processes=$($webViewProcesses -join ', ')."
+              $webViewProcesses = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+                Select-Object -First 8 ProcessId, CommandLine
+              Write-Host "WebView2 process diagnostics:"
+              Write-Host ($webViewProcesses | Format-List | Out-String)
+              throw "The installed app stayed open but WebView2 did not expose its debugging page on port $debugPort. ProcessId=$($appProcess.Id)."
             }
 
             Start-Sleep -Seconds 3
@@ -213,7 +221,7 @@ jobs:
           let target = null;
           for (let attempt = 0; attempt < 40; attempt++) {
             try {
-              const targets = await (await fetch("http://127.0.0.1:9222/json")).json();
+              const targets = await (await fetch(process.env.LIV_CDP_DISCOVERY_URL)).json();
               target = targets.find((item) => item.type === "page") ?? null;
               if (target) {
                 const state = await evaluate(
@@ -257,6 +265,7 @@ jobs:
               Stop-Process -Id $appProcess.Id -Force
             }
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $webViewProfile -Recurse -Force -ErrorAction SilentlyContinue
           }
 
       - name: Upload the actual Windows installer as a workflow artifact
