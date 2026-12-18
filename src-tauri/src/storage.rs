@@ -439,10 +439,28 @@ impl DesktopStorageManager {
         list
     }
 
+    /// Resolves a backup path only when it is a regular file directly inside the
+    /// currently configured backup directory. Canonicalization blocks traversal and
+    /// symlink escapes from delete/restore commands exposed to the WebView.
+    fn resolve_backup_file(&self, file_path: &str) -> Option<PathBuf> {
+        let backup_dir = PathBuf::from(self.get_backup_dir()).canonicalize().ok()?;
+        let target = PathBuf::from(file_path).canonicalize().ok()?;
+        let file_name = target.file_name()?.to_str()?;
+        if target.parent()? != backup_dir.as_path()
+            || !file_name.starts_with("liv-backup-")
+            || !file_name.ends_with(".json")
+            || !fs::metadata(&target).ok()?.is_file()
+        {
+            return None;
+        }
+        Some(target)
+    }
+
     pub fn restore_backup(&self, file_path: String) -> Option<HashMap<String, String>> {
         let snapshot = {
             let _guard = self.io_lock.lock().ok()?;
-            let content = fs::read_to_string(&file_path).ok()?;
+            let target = self.resolve_backup_file(&file_path)?;
+            let content = fs::read_to_string(target).ok()?;
             let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
             parsed.snapshot
         };
@@ -460,15 +478,11 @@ impl DesktopStorageManager {
             Err(_) => return false,
         };
 
-        let target = PathBuf::from(&file_path);
-        let file_name = match target.file_name().and_then(|n| n.to_str()) {
-            Some(name) => name,
+        let target = match self.resolve_backup_file(&file_path) {
+            Some(path) => path,
             None => return false,
         };
-        if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
-            return false;
-        }
-        fs::remove_file(&target).is_ok()
+        fs::remove_file(target).is_ok()
     }
 
     pub fn save_export_file(&self, file_name: String, content: String) -> BackupSaveResult {
