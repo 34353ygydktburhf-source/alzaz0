@@ -24,6 +24,11 @@ export function remainingQuantity(sold: number, returned: number): number {
   return Math.max(0, round2(sold - returned));
 }
 
+/** Net sales for a reporting period may be negative when old invoices are refunded. */
+export function calculatePeriodNetSales(collected: number, refunds: number): number {
+  return round2(collected - refunds);
+}
+
 export interface ReturnDraftLine {
   name: string;
   unitPrice: number;
