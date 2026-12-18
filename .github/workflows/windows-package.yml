@@ -3,8 +3,6 @@ name: Verify Windows Installer and ZIP
 on:
   push:
     branches: ["fix/**"]
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
 
 permissions:
