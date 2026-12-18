@@ -32,6 +32,7 @@ import { round2 } from "@/lib/pos";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { getPeriodRange } from "@/lib/reports-data";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { collectReturnedQuantitiesByPeriod } from "@/lib/period-returns";
 
 type SimplePeriod = "today" | "7d" | "month";
 
@@ -90,34 +91,11 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     (r) => r.created_at >= fromIso && r.created_at < toIso,
   );
 
-  // Attribute returns to the period in which the return occurred, not the
-  // invoice's current cumulative returned_quantity.
-  const returnedQtyInPeriod = new Map<string, number>();
-  for (const invoice of invoices) {
-    for (const returnRecord of invoice.returns ?? []) {
-      if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
-      for (const returnedLine of returnRecord.items ?? []) {
-        let saleItemId = returnedLine.sale_item_id;
-        if (!saleItemId) {
-          const matchingItems = invoice.items.filter(
-            (item) => item.product_name === returnedLine.product_name,
-          );
-          if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
-        }
-        if (!saleItemId) continue;
-        const saleItem = invoice.items.find((item) => item.id === saleItemId);
-        if (!saleItem) continue;
-        const alreadyReturned = returnedQtyInPeriod.get(saleItemId) ?? 0;
-        returnedQtyInPeriod.set(
-          saleItemId,
-          Math.min(
-            Number(saleItem.quantity),
-            round2(alreadyReturned + Number(returnedLine.quantity)),
-          ),
-        );
-      }
-    }
-  }
+  const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(
+    invoices,
+    fromIso,
+    toIso,
+  );
   const expensesList = getMockExpenses().filter(
     (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
   );
