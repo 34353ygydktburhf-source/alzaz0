@@ -85,6 +85,7 @@ export function validateTreasuryEvent(
       return null;
   }
 
+  if (!debitAccount) return null;
   const available = Number(balances[debitAccount]);
   if (!Number.isFinite(available) || available + 0.0001 < amount) {
     return `الرصيد المتاح في ${TREASURY_ACCOUNT_LABEL[debitAccount]} غير كافٍ لإتمام العملية.`;
