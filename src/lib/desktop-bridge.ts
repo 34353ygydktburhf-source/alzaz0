@@ -264,6 +264,13 @@ async function handleDesktopCloseRequest(): Promise<void> {
   }
 }
 
+/** Best-effort immediate flush used by beforeunload; native close waits for the awaited flush path. */
+export function syncSnapshotToDesktopDiskSync(): boolean {
+  if (!isDesktopApp() || !window.livDesktop) return false;
+  void flushSnapshotToDesktopDisk();
+  return true;
+}
+
 /** Triggers a timestamped backup file inside the "النسخة الاحتياطية" folder on Windows disk. */
 export async function triggerDesktopBackup(
   reason: BackupReason,
