@@ -15,6 +15,7 @@ import {
 describe("mock auth system", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("starts with no user logged in", () => {
@@ -74,6 +75,20 @@ describe("mock auth system", () => {
         role: "cashier",
       }),
     ).rejects.toThrow("بعد وجود حساب محفوظ");
+  });
+
+  it("honors the remember preference when creating the initial owner", async () => {
+    const owner = await registerLocalAccount({
+      fullName: "مالك المتجر",
+      email: "owner-session@test.local",
+      password: "OwnerPass123",
+      role: "admin",
+      remember: false,
+    });
+
+    expect(getStoredMockUser()).toEqual(owner);
+    expect(localStorage.getItem("liv:mock-auth-user")).toBeNull();
+    expect(sessionStorage.getItem("liv:mock-auth-user")).not.toBeNull();
   });
 
   it("does not allow public owner setup when legacy staff accounts already exist", async () => {
