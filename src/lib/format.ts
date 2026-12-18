@@ -80,24 +80,7 @@ export function formatDateTime(date: Date | string | number): string {
   }).format(d);
 }
 
-/** Compact unit abbreviation for tight tables/cards when sidebar is open. */
+/** Returns the full Arabic unit label cleanly (no confusing single-letter abbreviations). */
 export function shortUnit(unit: string | null | undefined): string {
-  const u = (unit ?? "").trim();
-  const map: Record<string, string> = {
-    قطعة: "ق",
-    قطعه: "ق",
-    علبة: "ع",
-    علبه: "ع",
-    كيلو: "كج",
-    كيلوجرام: "كج",
-    كجم: "كج",
-    جرام: "جم",
-    كرتونة: "كرت",
-    كرتونه: "كرت",
-    زجاجة: "ز",
-    زجاجه: "ز",
-    خدمة: "خ",
-    خدمه: "خ",
-  };
-  return map[u] ?? u;
+  return (unit ?? "").trim();
 }

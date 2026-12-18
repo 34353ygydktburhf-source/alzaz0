@@ -630,7 +630,7 @@ function ProductsPage() {
                 <TableHead>الربح</TableHead>
                 <TableHead>الكمية</TableHead>
                 <TableHead>الحالة</TableHead>
-                {canEdit && <TableHead />}
+                {canEdit && <TableHead className="sticky left-0 z-10 bg-card/95 backdrop-blur-sm border-r border-border/50 text-center whitespace-nowrap">الإجراءات</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -716,7 +716,7 @@ function ProductsPage() {
                         {margin}%
                       </span>
                     </TableCell>
-                    <TableCell className="num font-bold">
+                    <TableCell className="num font-bold whitespace-nowrap">
                       {formatNumber(p.stock, 2).replace(/[.,٫]0+$/, "")} {shortUnit(p.unit)}
                     </TableCell>
                     <TableCell>
@@ -725,8 +725,8 @@ function ProductsPage() {
                       </Badge>
                     </TableCell>
                     {canEdit && (
-                      <TableCell>
-                        <div className="flex items-center gap-1.5">
+                      <TableCell className="sticky left-0 z-10 bg-card/95 backdrop-blur-sm border-r border-border/50 whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-1">
                           <Switch
                             checked={p.is_active}
                             aria-label={
