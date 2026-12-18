@@ -455,8 +455,8 @@ export async function updateLocalAccountPassword(
   accountId: string,
   newPassword: string,
 ): Promise<void> {
-  if (newPassword.length < 4) {
-    throw new Error("كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل.");
+  if (newPassword.length < 8) {
+    throw new Error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.");
   }
   const accounts = readAccountsRaw();
   const idx = accounts.findIndex((a) => a.id === accountId);
