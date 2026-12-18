@@ -2,10 +2,17 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { loginAsMockRole } from "./mock-auth";
-import { financialReportQuery, localDay } from "./reports-data";
+import { financialReportQuery } from "./reports-data";
 import { addTreasuryEvent } from "./treasury";
 import { saveMockInvoices } from "./mock-data";
 import type { InvoiceDetails } from "./sales-data";
+
+const localDayForTest = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 describe("financial report service fees", () => {
   beforeEach(() => {
@@ -68,13 +75,14 @@ describe("financial report service fees", () => {
       note: "تحويل محفظة",
     });
 
-    const range = { from: localDay(now), to: localDay(now) };
+    const day = localDayForTest(now);
+    const range = { from: day, to: day };
     const queryClient = new QueryClient();
     const report = await queryClient.fetchQuery(financialReportQuery(range));
 
     expect(report.estimatedCost).toBe(80);
     expect(report.netSales).toBe(100);
     expect(report.netProfit).toBe(35);
-    expect(report.dailySeries.find((day) => day.date === localDay(now))?.profit).toBe(35);
+    expect(report.dailySeries.find((point) => point.date === day)?.profit).toBe(35);
   });
 });
