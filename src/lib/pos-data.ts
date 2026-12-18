@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { hasRolePermission } from "@/lib/permissions";
 import {
   addMockCustomer,
   addMockHeldSale,
@@ -50,6 +51,7 @@ export interface ShiftSale {
   payment_method: PaymentMethod;
   total: number;
   created_at: string;
+  cashier_id?: string;
 }
 
 export interface Customer {
@@ -197,8 +199,14 @@ export const todaySalesQuery = queryOptions({
       const start = new Date();
       start.setHours(0, 0, 0, 0);
       const startMs = start.getTime();
+      const canViewAll = hasRolePermission(
+        mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+        "all_invoices",
+      );
       const todayInvoices = getMockInvoices().filter(
-        (inv) => new Date(inv.sale.created_at).getTime() >= startMs,
+        (inv) =>
+          new Date(inv.sale.created_at).getTime() >= startMs &&
+          (canViewAll || inv.sale.cashier_id === mockUser.id),
       );
       return {
         total: round2(todayInvoices.reduce((s, inv) => s + Number(inv.sale.total), 0)),
@@ -363,6 +371,7 @@ export async function completeSale(input: {
         payment_method: input.method,
         total,
         created_at: nowIso,
+        cashier_id: mockUser.id,
       });
 
       // Deduct stock and log inventory movement for each sold item
