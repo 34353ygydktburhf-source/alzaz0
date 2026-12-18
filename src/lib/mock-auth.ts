@@ -310,7 +310,7 @@ export async function loginLocalAccount(
   const idx = accounts.findIndex((a) => a.email.toLowerCase() === email);
   const account = idx !== -1 ? accounts[idx] : undefined;
   if (!account) {
-    throw new Error("الحساب غير موجود. تأكد من البريد أو أنشئ حساباً جديداً.");
+    throw new Error("الحساب غير موجود. راجع بيانات الدخول أو اطلب من المالك إنشاء حسابك.");
   }
 
   const valid = await verifyPassword(password, account.salt, account.passwordHash);
