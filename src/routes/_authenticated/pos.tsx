@@ -1,14 +1,21 @@
 import { shortUnit } from "@/lib/format";
 import { hasRolePermission } from "@/lib/permissions";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
-import { QuickOperationsDialog, type QuickOperationTab } from "@/components/pos/quick-operations-dialog";
+import {
+  QuickOperationsDialog,
+  type QuickOperationTab,
+} from "@/components/pos/quick-operations-dialog";
 import { allocateFromBatchesLIFO, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { getMockReturns } from "@/lib/mock-data";
 import { getMockExpenses } from "@/lib/mock-data";
 import { getMockCustomerPayments, getMockSupplierPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
-import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
+import {
+  MachineTransactionDialog,
+  QuickTreasuryEntryDialog,
+  WalletTransferDialog,
+} from "@/components/pos/treasury-dialogs";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { getStoredCategoryIcon } from "@/lib/product-icons";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -262,7 +269,8 @@ function OpenShift() {
 
           {!isLocalMode && (
             <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
-              الربط السحابي الحالي يحفظ رصيد الدرج فقط. أرصدة المحفظة والمكنة ستظل معطلة حتى دعمها في دالة فتح الوردية بقاعدة البيانات.
+              الربط السحابي الحالي يحفظ رصيد الدرج فقط. أرصدة المحفظة والمكنة ستظل معطلة حتى دعمها
+              في دالة فتح الوردية بقاعدة البيانات.
             </p>
           )}
 
@@ -561,7 +569,9 @@ function Register({ shift }: { shift: Shift }) {
         setLines(nextLines);
         const splitCount = nextLines.filter((l) => l.productId === p.id).length;
         if (splitCount > 1 && lines.filter((l) => l.productId === p.id).length < splitCount) {
-          toast.info(`"${p.name}": تم تقسيم الفاتورة تلقائياً إلى ${splitCount} بنود بأسعار الدفعات المختلفة.`);
+          toast.info(
+            `"${p.name}": تم تقسيم الفاتورة تلقائياً إلى ${splitCount} بنود بأسعار الدفعات المختلفة.`,
+          );
         } else if (split.totalStock <= 0 || nextQty > split.totalStock) {
           toast.warning(
             `"${p.name}" نافذ من العرض والمخزن — يمكنك إضافته للفاتورة ولن تُطبع أو تُتم إلا بعد التوريد أو تعليقها.`,
@@ -849,10 +859,7 @@ function Register({ shift }: { shift: Shift }) {
     [shift.id, treasuryVersion, sales.length],
   );
   const shiftCashSales = useMemo(
-    () =>
-      sales
-        .filter((s) => s.payment_method === "cash")
-        .reduce((a, s) => a + Number(s.total), 0),
+    () => sales.filter((s) => s.payment_method === "cash").reduce((a, s) => a + Number(s.total), 0),
     [sales],
   );
   const shiftWalletSales = useMemo(
@@ -868,7 +875,8 @@ function Register({ shift }: { shift: Shift }) {
     [sales],
   );
   const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
-  const inCurrentShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+  const inCurrentShift = (iso?: string) =>
+    !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
   const liveCashRefunds = useMemo(
     () =>
       getMockReturns()
@@ -901,7 +909,9 @@ function Register({ shift }: { shift: Shift }) {
       liveCashRefunds +
       treasurySummary.opsCashDelta,
   );
-  const liveWallet = round2((Number(shift.opening_wallet) || 0) + shiftWalletSales + treasurySummary.walletDelta);
+  const liveWallet = round2(
+    (Number(shift.opening_wallet) || 0) + shiftWalletSales + treasurySummary.walletDelta,
+  );
   const liveMachine = round2((Number(shift.opening_machine) || 0) + treasurySummary.machineDelta);
   const refreshTreasury = () => {
     setTreasuryVersion((v) => v + 1);
@@ -928,7 +938,6 @@ function Register({ shift }: { shift: Shift }) {
               </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 text-xs font-bold ms-2">
-
               <button
                 type="button"
                 onClick={() => setQuickOpsTab("wallet")}
@@ -949,7 +958,6 @@ function Register({ shift }: { shift: Shift }) {
                 <span className="text-muted-foreground font-semibold">المكنة</span>
                 <Money value={liveMachine} className="text-xs font-bold text-foreground" />
               </button>
-
             </div>
           </div>
 
@@ -1402,7 +1410,7 @@ function Register({ shift }: { shift: Shift }) {
                 const iconMeta = resolveProductIcon(l.name, l.productId);
                 return (
                   <div
-                    key={`${l.productId}::${l.batchId ?? 'base'}::${l.price}`}
+                    key={`${l.productId}::${l.batchId ?? "base"}::${l.price}`}
                     className="flex items-center gap-2.5 border-b border-border/60 bg-transparent px-2 py-2.5 hover:bg-surface-subtle/60 transition"
                   >
                     {/* Icon */}
@@ -1513,7 +1521,18 @@ function Register({ shift }: { shift: Shift }) {
                       <button
                         type="button"
                         aria-label={`حذف ${l.name}`}
-                        onClick={() => setLines((c) => c.filter((x) => !(x.productId === l.productId && (x.batchId ?? null) === (l.batchId ?? null) && Math.abs(x.price - l.price) < 0.001)))}
+                        onClick={() =>
+                          setLines((c) =>
+                            c.filter(
+                              (x) =>
+                                !(
+                                  x.productId === l.productId &&
+                                  (x.batchId ?? null) === (l.batchId ?? null) &&
+                                  Math.abs(x.price - l.price) < 0.001
+                                ),
+                            ),
+                          )
+                        }
                         className="size-6 flex items-center justify-center rounded-md text-muted-foreground/60 hover:text-destructive hover:bg-destructive/10 transition"
                       >
                         <X className="size-3.5" />

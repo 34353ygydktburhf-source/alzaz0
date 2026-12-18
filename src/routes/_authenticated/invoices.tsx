@@ -86,7 +86,11 @@ function InvoicesPage() {
   const isManager = canManageCatalog(staff?.roles ?? []);
   const isOwner = staff?.roles.includes("admin") ?? false;
   const [range, setRange] = useState<DateRange>(defaultInvoiceRange);
-  const { data: invoices = [], isFetching, refetch } = useQuery({
+  const {
+    data: invoices = [],
+    isFetching,
+    refetch,
+  } = useQuery({
     ...invoicesQuery(range, staff?.id),
     placeholderData: keepPreviousData,
   });
@@ -275,7 +279,9 @@ function InvoicesPage() {
               <TableBody>
                 {treasuryEvents.map((ev) => (
                   <TableRow key={ev.id}>
-                    <TableCell className="font-bold text-xs">{KIND_LABEL[ev.kind] ?? ev.kind}</TableCell>
+                    <TableCell className="font-bold text-xs">
+                      {KIND_LABEL[ev.kind] ?? ev.kind}
+                    </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
                     </TableCell>
@@ -297,232 +303,243 @@ function InvoicesPage() {
         </div>
       ) : (
         <>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-3">
-        <StatCard
-          label="عدد الفواتير"
-          value={<span className="num">{formatNumber(filtered.length)}</span>}
-          icon={ReceiptIcon}
-        />
-        <StatCard
-          label="صافي المبيعات"
-          value={<Money value={round2(gross - refunded)} />}
-          icon={Wallet}
-          tone="success"
-        />
-        <StatCard
-          label="المرتجعات"
-          value={<Money value={refunded} />}
-          icon={RotateCcw}
-          tone="warning"
-        />
-      </div>
-
-      <Card className="p-4">
-        <div className="mb-4 grid items-end gap-3 md:grid-cols-2 xl:grid-cols-6">
-          <SearchField
-            className="xl:col-span-2"
-            value={search}
-            onValueChange={setSearch}
-            placeholder="رقم الفاتورة أو اسم/هاتف العميل…"
-          />
-          <Field label="من">
-            <Input
-              type="date"
-              value={range.from}
-              max={range.to}
-              onChange={(e) => e.target.value && setRange((r) => ({ ...r, from: e.target.value }))}
+          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+            <StatCard
+              label="عدد الفواتير"
+              value={<span className="num">{formatNumber(filtered.length)}</span>}
+              icon={ReceiptIcon}
             />
-          </Field>
-          <Field label="إلى">
-            <Input
-              type="date"
-              value={range.to}
-              min={range.from}
-              onChange={(e) => e.target.value && setRange((r) => ({ ...r, to: e.target.value }))}
+            <StatCard
+              label="صافي المبيعات"
+              value={<Money value={round2(gross - refunded)} />}
+              icon={Wallet}
+              tone="success"
             />
-          </Field>
-          <Field label="طريقة الدفع">
-            <Select value={method} onValueChange={setMethod}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">الكل</SelectItem>
-                {PAYMENT_METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {PAYMENT_LABELS[m]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="الحالة">
-            <Select value={status} onValueChange={setStatus}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">الكل</SelectItem>
-                {STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {INVOICE_STATUS_LABELS[s]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          {isManager && cashiers.length > 1 && (
-            <Field label="الكاشير">
-              <Select value={cashier} onValueChange={setCashier}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">كل الكاشيرين</SelectItem>
-                  {cashiers.map(([id, name]) => (
-                    <SelectItem key={id} value={id}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-        </div>
-
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon={ReceiptIcon}
-            title={invoices.length ? "لا توجد نتائج" : "لا توجد فواتير في هذه الفترة"}
-            description={
-              lookupNo
-                ? "الفاتورة ليست ضمن القائمة الحالية، يمكنك فتحها مباشرة برقمها."
-                : "غيّر الفترة أو معايير البحث"
-            }
-            action={
-              lookupNo && (
-                <Button onClick={() => setOpen(lookupNo)}>
-                  <Search /> فتح الفاتورة <span className="num">#{lookupNo}</span>
-                </Button>
-              )
-            }
-          />
-        ) : (
-          <div className={isFetching ? "opacity-60 transition-opacity" : undefined}>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>رقم الفاتورة</TableHead>
-                  <TableHead>التاريخ</TableHead>
-                  <TableHead>العميل</TableHead>
-                  {isManager && <TableHead>الكاشير</TableHead>}
-                  <TableHead>الدفع</TableHead>
-                  <TableHead>الإجمالي</TableHead>
-                  <TableHead>المرتجع</TableHead>
-                  <TableHead>الحالة</TableHead>
-                  <TableHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((i) => (
-                  <TableRow
-                    key={i.id}
-                    className="cursor-pointer hover:bg-surface-subtle/60"
-                    onClick={() => setOpen(i.invoice_no)}
-                    {...livEntityProps("invoice", i.invoice_no)}
-                  >
-                    <TableCell className="num font-bold" dir="ltr">
-                      <div className="inline-flex items-center gap-1.5">
-                        <span>#{i.invoice_no}</span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void navigator.clipboard.writeText(String(i.invoice_no));
-                            toast.success(`تم نسخ رقم الفاتورة: ${i.invoice_no}`);
-                          }}
-                          title="نسخ رقم الفاتورة"
-                          className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
-                        >
-                          <Copy className="size-3.5" />
-                        </button>
-                      </div>
-                    </TableCell>
-                    <TableCell className="num whitespace-nowrap">
-                      {formatDateTime(i.created_at)}
-                    </TableCell>
-                    <TableCell>
-                      {i.customer_name ?? <span className="text-muted-foreground">عميل نقدي</span>}
-                    </TableCell>
-                    {isManager && <TableCell>{i.cashier_name || "—"}</TableCell>}
-                    <TableCell>
-                      <PaymentBadge method={i.payment_method} />
-                    </TableCell>
-                    <TableCell className="font-black text-primary">
-                      <Money value={i.total} />
-                    </TableCell>
-                    <TableCell>
-                      {i.refunded > 0 ? (
-                        <Money value={i.refunded} className="font-bold text-warning" />
-                      ) : (
-                        "—"
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <InvoiceStatusBadge
-                        status={invoiceStatus(i.total, i.refunded, i.payment_method)}
-                      />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`مرتجع الفاتورة ${i.invoice_no}`}
-                          title="مرتجع / استبدال"
-                          asChild
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Link to="/returns" search={{ invoice: i.invoice_no }}>
-                            <RotateCcw className="size-3.5 text-warning" />
-                          </Link>
-                        </Button>
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label={`عرض الفاتورة ${i.invoice_no}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setOpen(i.invoice_no);
-                          }}
-                        >
-                          <Eye className="size-4" />
-                        </Button>
-                        {isManager && getStoredMockUser() && (
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            aria-label={`حذف الفاتورة ${i.invoice_no}`}
-                            title="حذف الفاتورة وكل ما يتعلق بها"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeletingInvoice(i);
-                            }}
-                          >
-                            <Trash2 className="size-3.5 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <StatCard
+              label="المرتجعات"
+              value={<Money value={refunded} />}
+              icon={RotateCcw}
+              tone="warning"
+            />
           </div>
-        )}
-      </Card>
-      {open !== null && <InvoiceDetailsDialog invoiceNo={open} viewerId={staff?.id} onClose={() => setOpen(null)} />}
+
+          <Card className="p-4">
+            <div className="mb-4 grid items-end gap-3 md:grid-cols-2 xl:grid-cols-6">
+              <SearchField
+                className="xl:col-span-2"
+                value={search}
+                onValueChange={setSearch}
+                placeholder="رقم الفاتورة أو اسم/هاتف العميل…"
+              />
+              <Field label="من">
+                <Input
+                  type="date"
+                  value={range.from}
+                  max={range.to}
+                  onChange={(e) =>
+                    e.target.value && setRange((r) => ({ ...r, from: e.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="إلى">
+                <Input
+                  type="date"
+                  value={range.to}
+                  min={range.from}
+                  onChange={(e) =>
+                    e.target.value && setRange((r) => ({ ...r, to: e.target.value }))
+                  }
+                />
+              </Field>
+              <Field label="طريقة الدفع">
+                <Select value={method} onValueChange={setMethod}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">الكل</SelectItem>
+                    {PAYMENT_METHODS.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {PAYMENT_LABELS[m]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="الحالة">
+                <Select value={status} onValueChange={setStatus}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">الكل</SelectItem>
+                    {STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {INVOICE_STATUS_LABELS[s]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+              {isManager && cashiers.length > 1 && (
+                <Field label="الكاشير">
+                  <Select value={cashier} onValueChange={setCashier}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">كل الكاشيرين</SelectItem>
+                      {cashiers.map(([id, name]) => (
+                        <SelectItem key={id} value={id}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </div>
+
+            {filtered.length === 0 ? (
+              <EmptyState
+                icon={ReceiptIcon}
+                title={invoices.length ? "لا توجد نتائج" : "لا توجد فواتير في هذه الفترة"}
+                description={
+                  lookupNo
+                    ? "الفاتورة ليست ضمن القائمة الحالية، يمكنك فتحها مباشرة برقمها."
+                    : "غيّر الفترة أو معايير البحث"
+                }
+                action={
+                  lookupNo && (
+                    <Button onClick={() => setOpen(lookupNo)}>
+                      <Search /> فتح الفاتورة <span className="num">#{lookupNo}</span>
+                    </Button>
+                  )
+                }
+              />
+            ) : (
+              <div className={isFetching ? "opacity-60 transition-opacity" : undefined}>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>رقم الفاتورة</TableHead>
+                      <TableHead>التاريخ</TableHead>
+                      <TableHead>العميل</TableHead>
+                      {isManager && <TableHead>الكاشير</TableHead>}
+                      <TableHead>الدفع</TableHead>
+                      <TableHead>الإجمالي</TableHead>
+                      <TableHead>المرتجع</TableHead>
+                      <TableHead>الحالة</TableHead>
+                      <TableHead />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filtered.map((i) => (
+                      <TableRow
+                        key={i.id}
+                        className="cursor-pointer hover:bg-surface-subtle/60"
+                        onClick={() => setOpen(i.invoice_no)}
+                        {...livEntityProps("invoice", i.invoice_no)}
+                      >
+                        <TableCell className="num font-bold" dir="ltr">
+                          <div className="inline-flex items-center gap-1.5">
+                            <span>#{i.invoice_no}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void navigator.clipboard.writeText(String(i.invoice_no));
+                                toast.success(`تم نسخ رقم الفاتورة: ${i.invoice_no}`);
+                              }}
+                              title="نسخ رقم الفاتورة"
+                              className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
+                            >
+                              <Copy className="size-3.5" />
+                            </button>
+                          </div>
+                        </TableCell>
+                        <TableCell className="num whitespace-nowrap">
+                          {formatDateTime(i.created_at)}
+                        </TableCell>
+                        <TableCell>
+                          {i.customer_name ?? (
+                            <span className="text-muted-foreground">عميل نقدي</span>
+                          )}
+                        </TableCell>
+                        {isManager && <TableCell>{i.cashier_name || "—"}</TableCell>}
+                        <TableCell>
+                          <PaymentBadge method={i.payment_method} />
+                        </TableCell>
+                        <TableCell className="font-black text-primary">
+                          <Money value={i.total} />
+                        </TableCell>
+                        <TableCell>
+                          {i.refunded > 0 ? (
+                            <Money value={i.refunded} className="font-bold text-warning" />
+                          ) : (
+                            "—"
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <InvoiceStatusBadge
+                            status={invoiceStatus(i.total, i.refunded, i.payment_method)}
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label={`مرتجع الفاتورة ${i.invoice_no}`}
+                              title="مرتجع / استبدال"
+                              asChild
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Link to="/returns" search={{ invoice: i.invoice_no }}>
+                                <RotateCcw className="size-3.5 text-warning" />
+                              </Link>
+                            </Button>
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              aria-label={`عرض الفاتورة ${i.invoice_no}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpen(i.invoice_no);
+                              }}
+                            >
+                              <Eye className="size-4" />
+                            </Button>
+                            {isManager && getStoredMockUser() && (
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                aria-label={`حذف الفاتورة ${i.invoice_no}`}
+                                title="حذف الفاتورة وكل ما يتعلق بها"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeletingInvoice(i);
+                                }}
+                              >
+                                <Trash2 className="size-3.5 text-destructive" />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </Card>
+          {open !== null && (
+            <InvoiceDetailsDialog
+              invoiceNo={open}
+              viewerId={staff?.id}
+              onClose={() => setOpen(null)}
+            />
+          )}
         </>
       )}
       <ConfirmDialog

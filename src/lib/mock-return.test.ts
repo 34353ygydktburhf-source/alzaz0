@@ -87,9 +87,9 @@ describe("local return validation", () => {
   });
 
   it("rejects unknown sale item IDs and empty return requests", () => {
-    expect(() =>
-      addMockReturn("sale-return-test", [], "مرتجع عادي", "كاشير الاختبار"),
-    ).toThrow("اختر صنفاً");
+    expect(() => addMockReturn("sale-return-test", [], "مرتجع عادي", "كاشير الاختبار")).toThrow(
+      "اختر صنفاً",
+    );
 
     expect(() =>
       addMockReturn(

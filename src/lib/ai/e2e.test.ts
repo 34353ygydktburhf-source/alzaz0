@@ -253,7 +253,15 @@ describe("LIV AI Phase 4 End-to-End Scenarios (Tests A–J)", () => {
     // Existing POS core flow integrity
     const added = addToCart(
       [],
-      { id: "p1", name: "قهوة تركي", barcode: null, price: 150, stock: 3, unit: "كجم", is_active: true },
+      {
+        id: "p1",
+        name: "قهوة تركي",
+        barcode: null,
+        price: 150,
+        stock: 3,
+        unit: "كجم",
+        is_active: true,
+      },
       2,
     );
     expect(added.ok).toBe(true);

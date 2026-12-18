@@ -208,9 +208,7 @@ export const financialReportQuery = (range: DateRange) =>
           periodInvoices.reduce((acc, d) => acc + Number(d.sale.total), 0) +
             legacySales.reduce((acc, s) => acc + Number(s.total), 0),
         );
-        const refunds = round2(
-          periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
-        );
+        const refunds = round2(periodReturns.reduce((acc, r) => acc + Number(r.total), 0));
         const netSales = calculatePeriodNetSales(totalCollected, refunds);
         const periodExpenses = round2(
           periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
@@ -298,7 +296,9 @@ export const financialReportQuery = (range: DateRange) =>
               returnCostInPeriod = round2(returnCostInPeriod + reversal);
               returnCostByPaymentMethod.set(
                 invoice.sale.payment_method,
-                round2((returnCostByPaymentMethod.get(invoice.sale.payment_method) ?? 0) + reversal),
+                round2(
+                  (returnCostByPaymentMethod.get(invoice.sale.payment_method) ?? 0) + reversal,
+                ),
               );
               const returnDay = localDay(new Date(returnRecord.created_at));
               returnCostByDay.set(
@@ -360,10 +360,26 @@ export const financialReportQuery = (range: DateRange) =>
         // Daily series (real sales - refunds, real profit = sales - refunds - COGS - daily expenses)
         const dayAgg = new Map<
           string,
-          { sales: number; cost: number; refunds: number; expenses: number; damaged: number; feeProfit: number; count: number }
+          {
+            sales: number;
+            cost: number;
+            refunds: number;
+            expenses: number;
+            damaged: number;
+            feeProfit: number;
+            count: number;
+          }
         >();
         const getDay = (day: string) =>
-          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, damaged: 0, feeProfit: 0, count: 0 };
+          dayAgg.get(day) ?? {
+            sales: 0,
+            cost: 0,
+            refunds: 0,
+            expenses: 0,
+            damaged: 0,
+            feeProfit: 0,
+            count: 0,
+          };
 
         for (const inv of periodInvoices) {
           const day = localDay(new Date(inv.sale.created_at));

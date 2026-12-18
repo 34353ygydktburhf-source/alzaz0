@@ -221,7 +221,12 @@ function ReturnsPage() {
       </Card>
 
       {invoice && (
-        <ReturnAndExchangeWorkspace key={invoice} invoiceNo={invoice} viewerId={staff?.id} canReturn={!!shift} />
+        <ReturnAndExchangeWorkspace
+          key={invoice}
+          invoiceNo={invoice}
+          viewerId={staff?.id}
+          canReturn={!!shift}
+        />
       )}
 
       {/* Recent Returns Table */}
@@ -449,7 +454,12 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
           .map((l) => ({
             name: l.product_name,
             quantity: l.return_quantity,
-            refund: returnLineRefund(l.unit_price, l.return_quantity, data.sale.subtotal, data.sale.total),
+            refund: returnLineRefund(
+              l.unit_price,
+              l.return_quantity,
+              data.sale.subtotal,
+              data.sale.total,
+            ),
           })),
         total: r.total,
       });
@@ -701,18 +711,20 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="مثال: مقاس غير مناسب، تالف، رغبة العميل…"
                     />
-                                      <label className="mt-2 flex items-center gap-2 cursor-pointer rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] font-bold text-destructive">
+                    <label className="mt-2 flex items-center gap-2 cursor-pointer rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-[11px] font-bold text-destructive">
                       <input
                         type="checkbox"
-                        checked={reason.includes("عيب تصنيع") || reason.includes("تالف") || reason.includes("هالك")}
+                        checked={
+                          reason.includes("عيب تصنيع") ||
+                          reason.includes("تالف") ||
+                          reason.includes("هالك")
+                        }
                         onChange={(e) => {
                           if (e.target.checked) {
                             setReason(reason.trim() ? `${reason.trim()} - عيب تصنيع` : "عيب تصنيع");
                           } else {
                             setReason(
-                              reason
-                                .replace(/\s*-\s*عيب تصنيع|عيب تصنيع|تالف|هالك/g, "")
-                                .trim(),
+                              reason.replace(/\s*-\s*عيب تصنيع|عيب تصنيع|تالف|هالك/g, "").trim(),
                             );
                           }
                         }}

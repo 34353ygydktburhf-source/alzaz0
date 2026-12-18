@@ -23,7 +23,13 @@ import { type AppRole, visibleNav } from "@/lib/navigation";
 import { APP_NAME } from "@/lib/seo";
 import { getStoreProfileSettings } from "@/lib/store-profile";
 
-export function AppSidebar({ roles, staff }: { roles: AppRole[]; staff: CurrentStaff | null | undefined }) {
+export function AppSidebar({
+  roles,
+  staff,
+}: {
+  roles: AppRole[];
+  staff: CurrentStaff | null | undefined;
+}) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { isMobile, setOpenMobile } = useSidebar();
   const groups = visibleNav(roles);

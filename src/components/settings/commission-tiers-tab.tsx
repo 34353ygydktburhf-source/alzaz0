@@ -127,7 +127,13 @@ function TierTableCard({
           </div>
         ))}
         {!disabled && (
-          <Button type="button" size="sm" variant="secondary" onClick={addRow} className="gap-1.5 mt-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={addRow}
+            className="gap-1.5 mt-2"
+          >
             <Plus className="size-3.5" />
             إضافة شريحة جديدة
           </Button>

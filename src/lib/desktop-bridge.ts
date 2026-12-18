@@ -75,7 +75,8 @@ export function initTauriDesktopBridge(): void {
     openBackupDir: () => invoke<{ ok: boolean }>("open_backup_dir"),
     chooseBackupDir: () => invoke<string | null>("choose_backup_dir"),
     listBackups: () => invoke<DesktopBackupInfo[]>("list_backups"),
-    restoreBackup: (filePath) => invoke<Record<string, string> | null>("restore_backup", { filePath }),
+    restoreBackup: (filePath) =>
+      invoke<Record<string, string> | null>("restore_backup", { filePath }),
     deleteBackup: (filePath) => invoke<boolean>("delete_backup", { filePath }),
     saveExportFile: (fileName, content) =>
       invoke<{ ok: boolean; filePath?: string; backupDir?: string }>("save_export_file", {
@@ -86,8 +87,7 @@ export function initTauriDesktopBridge(): void {
       void invoke<void>("set_pending_exit_state", { pendingCount });
     },
     confirmClose: () => invoke<void>("confirm_desktop_close"),
-    openExternal: (appUrl, webUrl) =>
-      invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
+    openExternal: (appUrl, webUrl) => invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
   };
 
   window.addEventListener("liv:desktop-close-requested", () => {
@@ -116,11 +116,7 @@ export function collectLocalStoreSnapshot(): Record<string, string> {
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if (
-      key.startsWith("liv:") ||
-      key.startsWith("liv_") ||
-      key.startsWith("liv-pos-cart:")
-    ) {
+    if (key.startsWith("liv:") || key.startsWith("liv_") || key.startsWith("liv-pos-cart:")) {
       const val = localStorage.getItem(key);
       if (val !== null) snapshot[key] = val;
     }
@@ -136,9 +132,7 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
     const key = localStorage.key(i);
     if (!key) continue;
     if (
-      (key.startsWith("liv:") ||
-        key.startsWith("liv_") ||
-        key.startsWith("liv-pos-cart:")) &&
+      (key.startsWith("liv:") || key.startsWith("liv_") || key.startsWith("liv-pos-cart:")) &&
       !(key in snapshot)
     ) {
       keysToRemove.push(key);
@@ -148,11 +142,7 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
     localStorage.removeItem(key);
   }
   for (const [key, val] of Object.entries(snapshot)) {
-    if (
-      key.startsWith("liv:") ||
-      key.startsWith("liv_") ||
-      key.startsWith("liv-pos-cart:")
-    ) {
+    if (key.startsWith("liv:") || key.startsWith("liv_") || key.startsWith("liv-pos-cart:")) {
       localStorage.setItem(key, val);
     }
   }

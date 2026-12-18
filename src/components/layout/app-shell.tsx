@@ -154,14 +154,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [navigate]);
 
   return (
-      <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
-        <MemoizedSidebar roles={roles} staff={staff} />
-        <SidebarInset className="min-w-0 bg-background">
-          <MemoizedHeader staff={staff} onOpenSearch={handleOpenSearch} />
-          <div className="flex-1">{children}</div>
-        </SidebarInset>
-        <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
-        <FloatingCalculator />
+    <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
+      <MemoizedSidebar roles={roles} staff={staff} />
+      <SidebarInset className="min-w-0 bg-background">
+        <MemoizedHeader staff={staff} onOpenSearch={handleOpenSearch} />
+        <div className="flex-1">{children}</div>
+      </SidebarInset>
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
+      <FloatingCalculator />
     </SidebarProvider>
   );
 }

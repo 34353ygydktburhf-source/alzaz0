@@ -216,7 +216,9 @@ export async function registerLocalAccount(input: {
   // Public registration is only for initial owner setup. Once an owner exists,
   // all additional staff accounts must be provisioned by the signed-in owner.
   if (accounts.length > 0) {
-    throw new Error("لا يمكن استخدام التسجيل العام بعد وجود حساب محفوظ. اطلب من المالك إنشاء حسابك من الإعدادات.");
+    throw new Error(
+      "لا يمكن استخدام التسجيل العام بعد وجود حساب محفوظ. اطلب من المالك إنشاء حسابك من الإعدادات.",
+    );
   }
   if (input.role !== "admin") {
     throw new Error("يجب أن يكون أول حساب محلي هو حساب المالك.");

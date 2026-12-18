@@ -38,7 +38,12 @@ export function Money({
       <span dir="ltr" className="truncate">
         {displayValue}
       </span>
-      <span className={cn("text-[0.75em] font-semibold text-muted-foreground shrink-0", symbolClassName)}>
+      <span
+        className={cn(
+          "text-[0.75em] font-semibold text-muted-foreground shrink-0",
+          symbolClassName,
+        )}
+      >
         {CURRENCY_SYMBOL}
       </span>
     </span>

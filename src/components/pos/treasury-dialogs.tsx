@@ -68,8 +68,10 @@ export function WalletTransferDialog({
     }
   }, [amount, autoFee, feeTouched]);
 
-  const nextCash = mode === "withdraw" ? round2(currentCash - amount) : round2(currentCash + amount + fee);
-  const nextWallet = mode === "withdraw" ? round2(currentWallet + amount + fee) : round2(currentWallet - amount);
+  const nextCash =
+    mode === "withdraw" ? round2(currentCash - amount) : round2(currentCash + amount + fee);
+  const nextWallet =
+    mode === "withdraw" ? round2(currentWallet + amount + fee) : round2(currentWallet - amount);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -405,7 +407,8 @@ export function MachineTransactionDialog({
 
           {nextMachine < 0 && amount > 0 && (
             <p className="text-[11px] font-bold text-destructive text-center">
-              تنبيه: رصيد المكنة سيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ — غذّيه من زر «عمليات سريعة ← تغذية / مصروف».
+              تنبيه: رصيد المكنة سيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ — غذّيه من زر «عمليات
+              سريعة ← تغذية / مصروف».
             </p>
           )}
 
@@ -423,12 +426,7 @@ export function MachineTransactionDialog({
   );
 }
 
-export function QuickTreasuryEntryDialog({
-  open,
-  onOpenChange,
-  shiftId,
-  onSaved,
-}: CommonProps) {
+export function QuickTreasuryEntryDialog({ open, onOpenChange, shiftId, onSaved }: CommonProps) {
   const [kind, setKind] = useState<"expense" | "deposit" | "fund_machine">("expense");
   const [source, setSource] = useState<TreasuryAccount>("cash");
   const [amountStr, setAmountStr] = useState("");

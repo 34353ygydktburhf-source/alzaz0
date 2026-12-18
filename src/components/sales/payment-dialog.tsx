@@ -106,7 +106,8 @@ export function PaymentDialog({
           </Field>
           {!isLocalMode && (method === "instapay" || method === "transfer") && (
             <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
-              تنبيه: قاعدة البيانات السحابية الحالية تحفظ InstaPay والتحويل البنكي ضمن «بطاقة»؛ ستظل العملية غير نقدية لكن لن تظهر كوسيلة مستقلة في التقارير.
+              تنبيه: قاعدة البيانات السحابية الحالية تحفظ InstaPay والتحويل البنكي ضمن «بطاقة»؛ ستظل
+              العملية غير نقدية لكن لن تظهر كوسيلة مستقلة في التقارير.
             </p>
           )}
           {hint && <p className="text-xs text-muted-foreground">{hint}</p>}

@@ -410,7 +410,13 @@ export function resumeHeldCart(
 export function applyBatchAllocationsToCart(
   lines: CartLine[],
   product: SellableProduct,
-  allocations: { batchId: string | null; batchLabel?: string; quantity: number; sellPrice: number; costPrice: number }[],
+  allocations: {
+    batchId: string | null;
+    batchLabel?: string;
+    quantity: number;
+    sellPrice: number;
+    costPrice: number;
+  }[],
 ): CartLine[] {
   const withoutProduct = lines.filter((l) => l.productId !== product.id);
   const grouped: CartLine[] = [];

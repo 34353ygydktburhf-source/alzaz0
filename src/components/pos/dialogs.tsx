@@ -301,7 +301,8 @@ export function CheckoutDialog({
 
           {!isLocalMode && (method === "instapay" || method === "transfer") && (
             <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
-              تنبيه: قاعدة البيانات السحابية الحالية لا تملك نوعًا مستقلًا لهذه الوسيلة؛ ستُسجّل العملية ضمن «بطاقة» في التقارير، ولن تدخل في حساب النقدية.
+              تنبيه: قاعدة البيانات السحابية الحالية لا تملك نوعًا مستقلًا لهذه الوسيلة؛ ستُسجّل العملية
+              ضمن «بطاقة» في التقارير، ولن تدخل في حساب النقدية.
             </p>
           )}
 

@@ -3,7 +3,13 @@ import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
-import { asReceivedPaymentMethod, round2, round3, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
+import {
+  asReceivedPaymentMethod,
+  round2,
+  round3,
+  type PaymentMethod,
+  type ReceivedPaymentMethod,
+} from "./pos";
 import { returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
@@ -187,7 +193,6 @@ export const MOCK_SUPPLIERS: MockSupplier[] = [
     last_purchase_at: null,
   },
 ];
-
 
 function safeWriteStorage(key: string, value: string): void {
   if (typeof window === "undefined") return;
@@ -415,7 +420,10 @@ export function adjustMockStock(productId: string, delta: number) {
         const key = "liv:stock-locations-v1";
         const raw = localStorage.getItem(key);
         if (raw) {
-          const map = JSON.parse(raw) as Record<string, { displayStock: number; warehouseStock: number }>;
+          const map = JSON.parse(raw) as Record<
+            string,
+            { displayStock: number; warehouseStock: number }
+          >;
           const saved = map[productId];
           if (saved) {
             let d = Math.max(0, Math.round((Number(saved.displayStock) || 0) * 1000) / 1000);
@@ -1183,7 +1191,8 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
       (typeof invoiceIdOrNo === "number" && d.sale.invoice_no === invoiceIdOrNo),
   );
   const targetId = target?.sale.id ?? (typeof invoiceIdOrNo === "string" ? invoiceIdOrNo : "");
-  const targetNo = target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
+  const targetNo =
+    target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
 
   let restoredItems = 0;
   // 1. Restore net sold quantities to product stock

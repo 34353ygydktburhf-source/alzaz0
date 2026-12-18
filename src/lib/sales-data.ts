@@ -21,11 +21,7 @@ import {
   upsertMockCustomer,
   upsertMockSupplier,
 } from "@/lib/mock-data";
-import {
-  asReceivedPaymentMethod,
-  toSupabasePaymentMethod,
-  type PaymentMethod,
-} from "@/lib/pos";
+import { asReceivedPaymentMethod, toSupabasePaymentMethod, type PaymentMethod } from "@/lib/pos";
 
 const num = (v: unknown) => Number(v ?? 0);
 
@@ -76,7 +72,11 @@ export const invoicesQuery = (range: DateRange, viewerId?: string) =>
       const mockUser = getStoredMockUser();
       if (mockUser) {
         const canViewAll = hasRolePermission(
-          mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+          mockUser.role === "admin"
+            ? ["admin"]
+            : mockUser.role === "manager"
+              ? ["manager"]
+              : ["cashier"],
           "all_invoices",
         );
         const fromIso = dayStartIso(range.from);
@@ -89,8 +89,7 @@ export const invoicesQuery = (range: DateRange, viewerId?: string) =>
         );
         const fullById = new Set(fullInvoices.map((invoice) => invoice.sale.id));
         const sales = getAllMockSales().filter(
-          (sale) =>
-            inRange(sale.created_at) && (canViewAll || sale.cashier_id === mockUser.id),
+          (sale) => inRange(sale.created_at) && (canViewAll || sale.cashier_id === mockUser.id),
         );
         const rows: InvoiceRow[] = fullInvoices.map((d) => ({
           id: d.sale.id,
@@ -280,7 +279,11 @@ export const invoiceDetailsQuery = (invoiceNo: number, viewerId?: string) =>
       if (mockUser) {
         const found = getMockInvoiceByNo(invoiceNo);
         const canViewAll = hasRolePermission(
-          mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+          mockUser.role === "admin"
+            ? ["admin"]
+            : mockUser.role === "manager"
+              ? ["manager"]
+              : ["cashier"],
           "all_invoices",
         );
         if (!found || (!canViewAll && found.sale.cashier_id !== mockUser.id)) {
@@ -405,7 +408,8 @@ export const shiftCashMovesQuery = (shiftId: string) =>
         } catch {
           openedMs = 0;
         }
-        const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+        const inShift = (iso?: string) =>
+          !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
         const cashRefunds = getMockReturns()
           .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
           .reduce((a, r) => a + r.total, 0);

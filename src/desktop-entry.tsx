@@ -90,8 +90,8 @@ void bootstrapDesktop().catch((error: unknown) => {
       <section className="w-full max-w-xl space-y-4 rounded-2xl border border-destructive/30 bg-card p-6 text-center shadow-sm">
         <h1 className="text-xl font-bold">تعذّر تشغيل قاعدة البيانات المحلية</h1>
         <p className="text-sm leading-7 text-muted-foreground">
-          لم يتمكن LIV Cashier من قراءة بيانات الجهاز أو الاتصال بمحرك التخزين. لم نفتح النظام حتى لا تعمل على
-          بيانات غير محفوظة. تحقق من صلاحيات مجلد بيانات التطبيق ثم أعد المحاولة.
+          لم يتمكن LIV Cashier من قراءة بيانات الجهاز أو الاتصال بمحرك التخزين. لم نفتح النظام حتى
+          لا تعمل على بيانات غير محفوظة. تحقق من صلاحيات مجلد بيانات التطبيق ثم أعد المحاولة.
         </p>
         <button
           type="button"

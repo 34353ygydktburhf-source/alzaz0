@@ -5,12 +5,12 @@ export type TreasuryAccount = "cash" | "wallet" | "machine";
 
 export type TreasuryEventKind =
   | "wallet_withdraw" // Client sends wallet -> we give cash (wallet +, cash -)
-  | "wallet_deposit"  // We send wallet -> client gives cash (wallet -, cash + amount + fee)
-  | "machine_tx"      // Machine payment (machine - amount, cash + amount + fee)
-  | "expense"         // Expense deducted from chosen account
-  | "deposit"         // Deposit added to chosen account
-  | "withdraw"        // Direct withdrawal from chosen account
-  | "fund_machine";   // Move cash from drawer -> machine balance
+  | "wallet_deposit" // We send wallet -> client gives cash (wallet -, cash + amount + fee)
+  | "machine_tx" // Machine payment (machine - amount, cash + amount + fee)
+  | "expense" // Expense deducted from chosen account
+  | "deposit" // Deposit added to chosen account
+  | "withdraw" // Direct withdrawal from chosen account
+  | "fund_machine"; // Move cash from drawer -> machine balance
 
 export interface CommissionTier {
   id: string;
@@ -166,9 +166,7 @@ export function getTreasuryEvents(): TreasuryEvent[] {
   return Array.isArray(saved) ? saved : [];
 }
 
-export function addTreasuryEvent(
-  input: Omit<TreasuryEvent, "id" | "created_at">,
-): TreasuryEvent {
+export function addTreasuryEvent(input: Omit<TreasuryEvent, "id" | "created_at">): TreasuryEvent {
   const entry: TreasuryEvent = {
     ...input,
     id: `tre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,

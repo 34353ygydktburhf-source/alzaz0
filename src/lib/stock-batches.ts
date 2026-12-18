@@ -157,7 +157,11 @@ export function deductBatchesAfterSale(
   const next = all.map((b) => ({ ...b }));
 
   for (const item of items) {
-    if (!item.productId || item.productId.startsWith("custom-") || item.productId.startsWith("service-")) {
+    if (
+      !item.productId ||
+      item.productId.startsWith("custom-") ||
+      item.productId.startsWith("service-")
+    ) {
       continue;
     }
     let remaining = round3(Math.max(0, item.quantity));

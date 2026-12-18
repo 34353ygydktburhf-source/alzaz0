@@ -36,9 +36,7 @@ describe("Windows desktop local persistence bridge", () => {
     expect(localStorage.getItem("liv:old-setting")).toBeNull();
     expect(localStorage.getItem("liv-pos-cart:stale-session")).toBeNull();
     expect(localStorage.getItem("liv:store-name")).toBe("المتجر");
-    expect(localStorage.getItem("liv-pos-cart:active-session")).toBe(
-      JSON.stringify({ items: [] }),
-    );
+    expect(localStorage.getItem("liv-pos-cart:active-session")).toBe(JSON.stringify({ items: [] }));
     expect(localStorage.getItem("unrelated-site-key")).toBe("keep");
   });
 
@@ -102,7 +100,11 @@ describe("Windows desktop local persistence bridge", () => {
     localStorage.setItem("liv:invoice", "latest");
 
     window.dispatchEvent(new Event("liv:desktop-close-requested"));
-    for (let attempt = 0; attempt < 20 && !commands.includes("confirm_desktop_close"); attempt += 1) {
+    for (
+      let attempt = 0;
+      attempt < 20 && !commands.includes("confirm_desktop_close");
+      attempt += 1
+    ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 

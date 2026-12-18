@@ -105,7 +105,9 @@ function DashboardPage() {
         if (!active) return;
         const latest = list[0];
         if (!latest) {
-          setBackupReminder("لم يتم إنشاء نسخة احتياطية على القرص بعد. يُنصح بأخذ نسخة احتياطية الآن.");
+          setBackupReminder(
+            "لم يتم إنشاء نسخة احتياطية على القرص بعد. يُنصح بأخذ نسخة احتياطية الآن.",
+          );
           return;
         }
         const ageDays = (Date.now() - new Date(latest.createdAt).getTime()) / (1000 * 60 * 60 * 24);

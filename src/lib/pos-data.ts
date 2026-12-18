@@ -227,7 +227,11 @@ export const todaySalesQuery = queryOptions({
       start.setHours(0, 0, 0, 0);
       const startMs = start.getTime();
       const canViewAll = hasRolePermission(
-        mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+        mockUser.role === "admin"
+          ? ["admin"]
+          : mockUser.role === "manager"
+            ? ["manager"]
+            : ["cashier"],
         "all_invoices",
       );
       const todayInvoices = getMockInvoices().filter(
@@ -252,10 +256,7 @@ export const todaySalesQuery = queryOptions({
     const roles = (roleRows ?? []).map((row) => row.role);
     const canViewAll = hasRolePermission(roles, "all_invoices");
 
-    let query = supabase
-      .from("sales")
-      .select("total")
-      .gte("created_at", start.toISOString());
+    let query = supabase.from("sales").select("total").gte("created_at", start.toISOString());
     if (!canViewAll) query = query.eq("cashier_id", user.id);
     const { data, error } = await query;
     if (error) throw error;
@@ -264,11 +265,7 @@ export const todaySalesQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-export async function openShift(
-  openingCash: number,
-  openingWallet = 0,
-  openingMachine = 0,
-) {
+export async function openShift(openingCash: number, openingWallet = 0, openingMachine = 0) {
   const mockUser = getStoredMockUser();
   validateShiftOpeningBalances(
     openingCash,
@@ -314,7 +311,8 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       .reduce((a, s) => a + Number(s.total), 0);
     const openingCash = Number(shift.opening_cash) || 0;
     const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
-    const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+    const inShift = (iso?: string) =>
+      !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
     const cashRefundsOnly = getMockReturns()
       .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
       .reduce((a, r) => a + Number(r.total), 0);

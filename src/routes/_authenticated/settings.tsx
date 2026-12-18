@@ -301,7 +301,10 @@ function SettingsPage() {
             if (typeof parsed.rolePermissions === "string") {
               localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
             } else if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
-              localStorage.setItem("liv:role-permissions-v1", JSON.stringify(parsed.rolePermissions));
+              localStorage.setItem(
+                "liv:role-permissions-v1",
+                JSON.stringify(parsed.rolePermissions),
+              );
             }
             if (typeof parsed.staffList === "string") {
               localStorage.setItem("liv:staff-directory-v1", parsed.staffList);
@@ -649,7 +652,10 @@ function SettingsPage() {
                 </form>
 
                 <div className="border-t border-border pt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <Field label="نسبة الضريبة الافتراضية % (إعداد غير مطبّق حالياً)" className="sm:w-44">
+                  <Field
+                    label="نسبة الضريبة الافتراضية % (إعداد غير مطبّق حالياً)"
+                    className="sm:w-44"
+                  >
                     <Input
                       type="number"
                       min="0"
@@ -669,8 +675,9 @@ function SettingsPage() {
                   )}
                 </div>
                 <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
-                  تنبيه: النسبة تُحفظ في بيانات المتجر فقط حالياً، ولا تُضاف إلى إجمالي البيع أو الإيصال أو التقارير.
-                  لا تعتمد عليها لحساب الضريبة المستحقة قبل تفعيل وربط الحساب الضريبي في قاعدة البيانات.
+                  تنبيه: النسبة تُحفظ في بيانات المتجر فقط حالياً، ولا تُضاف إلى إجمالي البيع أو
+                  الإيصال أو التقارير. لا تعتمد عليها لحساب الضريبة المستحقة قبل تفعيل وربط الحساب
+                  الضريبي في قاعدة البيانات.
                 </p>
               </CardContent>
             </Card>
@@ -988,7 +995,9 @@ function SettingsPage() {
                           void qc.invalidateQueries();
                           const list = await window.livDesktop.listBackups();
                           if (list) setDesktopBackups(list);
-                          toast.success("تم حفظ نسخة أمان واستعادة البيانات — جاري تحديث الشاشة...");
+                          toast.success(
+                            "تم حفظ نسخة أمان واستعادة البيانات — جاري تحديث الشاشة...",
+                          );
                           setTimeout(() => window.location.reload(), 600);
                           setRestoreTarget(null);
                         } else {
@@ -1049,7 +1058,8 @@ function SettingsPage() {
                   إنشاء حساب موظف محلي
                 </CardTitle>
                 <CardDescription>
-                  ينشئ المالك حساب دخول للمدير أو الكاشير. لا يمكن إنشاء حساب مالك إضافي من هذه الشاشة.
+                  ينشئ المالك حساب دخول للمدير أو الكاشير. لا يمكن إنشاء حساب مالك إضافي من هذه
+                  الشاشة.
                 </CardDescription>
               </CardHeader>
               <CardContent>

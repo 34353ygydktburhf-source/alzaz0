@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  calcTierFee,
-  DEFAULT_WALLET_TIERS,
-  validateCommissionTiers,
-} from "./treasury";
+import { calcTierFee, DEFAULT_WALLET_TIERS, validateCommissionTiers } from "./treasury";
 
 describe("commission tiers", () => {
   it("accepts the default contiguous wallet ranges", () => {
@@ -31,16 +27,12 @@ describe("commission tiers", () => {
 
   it("rejects invalid bounds and fees", () => {
     expect(
-      validateCommissionTiers([
-        { id: "a", minAmount: 1.5, maxAmount: 500, fee: 5 },
-      ]),
+      validateCommissionTiers([{ id: "a", minAmount: 1.5, maxAmount: 500, fee: 5 }]),
     ).toContain("أرقام صحيحة");
 
-    expect(
-      validateCommissionTiers([
-        { id: "a", minAmount: 1, maxAmount: 500, fee: -1 },
-      ]),
-    ).toContain("أرقام صحيحة");
+    expect(validateCommissionTiers([{ id: "a", minAmount: 1, maxAmount: 500, fee: -1 }])).toContain(
+      "أرقام صحيحة",
+    );
   });
 
   it("keeps valid tier fee calculations unchanged", () => {

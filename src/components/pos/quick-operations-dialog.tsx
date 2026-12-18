@@ -224,7 +224,12 @@ export function QuickOperationsDialog({
         </DialogHeader>
 
         {/* Smooth Unified Navigation Bar */}
-        <div className={cn("grid gap-1 rounded-xl bg-muted/70 p-1 border border-border/60", tabs.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+        <div
+          className={cn(
+            "grid gap-1 rounded-xl bg-muted/70 p-1 border border-border/60",
+            tabs.length === 3 ? "grid-cols-3" : "grid-cols-2",
+          )}
+        >
           {tabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -288,7 +293,9 @@ export function QuickOperationsDialog({
               <Input
                 value={itemName}
                 onChange={(e) => setItemName(e.target.value)}
-                placeholder={itemKind === "service" ? "مثال: توصيل أو تغليف" : "مثال: صنف بدون باركود"}
+                placeholder={
+                  itemKind === "service" ? "مثال: توصيل أو تغليف" : "مثال: صنف بدون باركود"
+                }
                 autoFocus
               />
             </div>
@@ -418,7 +425,8 @@ export function QuickOperationsDialog({
             </div>
             {(nextCashWallet < 0 || nextWallet < 0) && (
               <p className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] font-semibold text-foreground">
-                تنبيه: الرصيد هيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ أو لم يتم إدخاله عند فتح الوردية.
+                تنبيه: الرصيد هيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ أو لم يتم إدخاله عند فتح
+                الوردية.
               </p>
             )}
 

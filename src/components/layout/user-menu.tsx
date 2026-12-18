@@ -35,7 +35,13 @@ function initials(name: string) {
   );
 }
 
-export function UserMenu({ staff, inSidebar = false }: { staff: CurrentStaff | null | undefined; inSidebar?: boolean }) {
+export function UserMenu({
+  staff,
+  inSidebar = false,
+}: {
+  staff: CurrentStaff | null | undefined;
+  inSidebar?: boolean;
+}) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const role = staff ? primaryRole(staff.roles) : undefined;
@@ -91,7 +97,13 @@ export function UserMenu({ staff, inSidebar = false }: { staff: CurrentStaff | n
             : "flex items-center gap-2 rounded-xl p-1 pe-2 transition-colors hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
         }
       >
-        <Avatar className={inSidebar ? "size-9 shrink-0 rounded-full border border-border" : "size-9 rounded-lg border border-border"}>
+        <Avatar
+          className={
+            inSidebar
+              ? "size-9 shrink-0 rounded-full border border-border"
+              : "size-9 rounded-lg border border-border"
+          }
+        >
           {avatarUrl && (
             <AvatarImage
               src={avatarUrl}
@@ -116,18 +128,27 @@ export function UserMenu({ staff, inSidebar = false }: { staff: CurrentStaff | n
               : "hidden min-w-0 flex-col text-start leading-tight md:flex"
           }
         >
-          <span className="truncate text-sm font-semibold text-foreground">{staff?.fullName ?? "…"}</span>
+          <span className="truncate text-sm font-semibold text-foreground">
+            {staff?.fullName ?? "…"}
+          </span>
           <span className="text-[0.6875rem] text-muted-foreground">
             {role ? ROLE_LABELS[role] : ""}
           </span>
         </span>
         {inSidebar ? (
-          <MoreHorizontal className="size-4 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden" aria-hidden />
+          <MoreHorizontal
+            className="size-4 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
+            aria-hidden
+          />
         ) : (
           <ChevronDown className="hidden size-4 text-muted-foreground md:block" aria-hidden />
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" side={inSidebar ? "top" : "bottom"} className="w-64 rounded-xl p-1.5">
+      <DropdownMenuContent
+        align="end"
+        side={inSidebar ? "top" : "bottom"}
+        className="w-64 rounded-xl p-1.5"
+      >
         <DropdownMenuLabel className="flex flex-col gap-1 font-normal">
           <span className="truncate text-sm font-semibold">{staff?.fullName}</span>
           <span dir="ltr" className="truncate text-end text-xs text-muted-foreground">
