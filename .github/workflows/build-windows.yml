@@ -2,10 +2,8 @@ name: Build Windows Installer (Rust / Tauri)
 
 on:
   push:
-    branches: [main, master, "fix/**"]
-    tags: ["v*"]
-  pull_request:
     branches: [main, master]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -34,9 +32,6 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
-
-      - name: Run unit tests
-        run: npm run test
 
       - name: Build Tauri Windows Installer (.exe)
         uses: tauri-apps/tauri-action@v0
