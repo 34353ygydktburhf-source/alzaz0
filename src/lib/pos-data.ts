@@ -424,6 +424,7 @@ export async function completeSale(input: {
           paid_amount: input.paid,
           change_amount: saleResult.change_amount,
           cashier_name: mockUser.fullName,
+          cashier_id: mockUser.id,
           customer_id: customer?.id ?? null,
           customer_name: customer?.name ?? null,
           customer_phone: customer?.phone ?? null,
