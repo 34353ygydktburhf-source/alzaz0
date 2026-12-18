@@ -1,9 +1,7 @@
 import {
   getTreasuryEvents,
   MACHINE_SERVICES,
-  TREASURY_ACCOUNT_LABEL,
   type TreasuryEvent,
-  type TreasuryEventKind,
 } from "@/lib/treasury";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
@@ -241,15 +239,7 @@ function InvoicesPage() {
   const [viewTab, setViewTab] = useState<"sales" | "treasury">("sales");
   const treasuryEvents = getTreasuryEvents();
   const receiptEvents = treasuryEvents.filter((event) => Boolean(event.receiptNo));
-  const KIND_LABEL: Record<TreasuryEventKind, string> = {
-    wallet_withdraw: "سحب كاش من المحفظة",
-    wallet_deposit: "تحويل / إيداع لعميل",
-    machine_tx: "معاملة مكنة",
-    fund_machine: "تغذية المكنة من الدرج",
-    expense: "مصروف",
-    deposit: "إيداع",
-    withdraw: "سحب",
-  };
+
 
   return (
     <div className="page-container space-y-5">
@@ -405,7 +395,7 @@ function InvoicesPage() {
                 })}
               </TableBody>
             </Table>
-          )}}
+          )}
         </div>
       ) : (
         <>
