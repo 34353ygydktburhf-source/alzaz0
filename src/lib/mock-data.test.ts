@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   createMockPurchase,
+  getMockProducts,
   getMockSupplierPayments,
   getMockSuppliers,
 } from "./mock-data";
+import { getAllStockBatches } from "./stock-batches";
 
 describe("mock purchase accounting", () => {
   beforeEach(() => {
@@ -35,5 +37,19 @@ describe("mock purchase accounting", () => {
     });
     expect(getMockSupplierPayments("sup-1")).toHaveLength(1);
     expect(getMockSupplierPayments("sup-1")[0]?.amount).toBe(300);
+
+    expect(getMockProducts().find((product) => product.id === "prod-1")?.stock).toBe(55);
+    expect(getAllStockBatches().filter((batch) => batch.productId === "prod-1")).toMatchObject([
+      {
+        quantity: 10,
+        sellPrice: 42,
+        costPrice: 40,
+        label: "شراء #201",
+      },
+    ]);
+    expect(JSON.parse(localStorage.getItem("liv:stock-locations-v1") || "{}")["prod-1"]).toEqual({
+      displayStock: 45,
+      warehouseStock: 10,
+    });
   });
 });
