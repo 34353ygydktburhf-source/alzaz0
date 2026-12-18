@@ -12,6 +12,7 @@ import {
   getWalletTiers,
   saveMachineTiers,
   saveWalletTiers,
+  validateCommissionTiers,
   type CommissionTier,
 } from "@/lib/treasury";
 
@@ -154,6 +155,11 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setWalletTiers}
         onSave={() => {
+          const validationError = validateCommissionTiers(walletTiers);
+          if (validationError) {
+            toast.error(validationError);
+            return;
+          }
           saveWalletTiers(walletTiers);
           toast.success("تم حفظ شرائح عمولة المحافظ");
         }}
@@ -170,6 +176,11 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setMachineTiers}
         onSave={() => {
+          const validationError = validateCommissionTiers(machineTiers);
+          if (validationError) {
+            toast.error(validationError);
+            return;
+          }
           saveMachineTiers(machineTiers);
           toast.success("تم حفظ شرائح عمولة المكنة");
         }}
