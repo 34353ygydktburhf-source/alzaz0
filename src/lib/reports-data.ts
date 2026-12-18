@@ -15,6 +15,7 @@ import {
 import { PAYMENT_LABELS, PAYMENT_METHODS, round2, type PaymentMethod } from "@/lib/pos";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { localDay, type DateRange } from "@/lib/sales-data";
+import { collectReturnedQuantitiesByPeriod } from "@/lib/period-returns";
 
 export type ReportPeriod = "today" | "7d" | "30d" | "month" | "custom";
 
@@ -166,34 +167,12 @@ export const financialReportQuery = (range: DateRange) =>
           (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
         );
 
-        // Use return events from this report period, not the item's current cumulative
-        // returned_quantity. Later returns must not rewrite an earlier period's COGS.
-        const returnedQtyInPeriod = new Map<string, number>();
-        for (const invoice of periodInvoices) {
-          for (const returnRecord of invoice.returns ?? []) {
-            if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
-            for (const returnedLine of returnRecord.items ?? []) {
-              let saleItemId = returnedLine.sale_item_id;
-              if (!saleItemId) {
-                const matchingItems = invoice.items.filter(
-                  (item) => item.product_name === returnedLine.product_name,
-                );
-                if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
-              }
-              if (!saleItemId) continue;
-              const saleItem = invoice.items.find((item) => item.id === saleItemId);
-              if (!saleItem) continue;
-              const alreadyReturned = returnedQtyInPeriod.get(saleItemId) ?? 0;
-              returnedQtyInPeriod.set(
-                saleItemId,
-                Math.min(
-                  Number(saleItem.quantity),
-                  round2(alreadyReturned + Number(returnedLine.quantity)),
-                ),
-              );
-            }
-          }
-        }
+        // Use return events from this report period, not cumulative invoice quantities.
+        const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(
+          periodInvoices,
+          fromIso,
+          toIso,
+        );
 
         const invoiceIds = new Set(periodInvoices.map((d) => d.sale.id));
 
