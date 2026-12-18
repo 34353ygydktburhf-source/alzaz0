@@ -110,7 +110,11 @@ export function collectLocalStoreSnapshot(): Record<string, string> {
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if (key.startsWith("liv:") || key.startsWith("liv_")) {
+    if (
+      key.startsWith("liv:") ||
+      key.startsWith("liv_") ||
+      key.startsWith("liv-pos-cart:")
+    ) {
       const val = localStorage.getItem(key);
       if (val !== null) snapshot[key] = val;
     }
@@ -133,7 +137,11 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
     localStorage.removeItem(key);
   }
   for (const [key, val] of Object.entries(snapshot)) {
-    if (key.startsWith("liv:") || key.startsWith("liv_")) {
+    if (
+      key.startsWith("liv:") ||
+      key.startsWith("liv_") ||
+      key.startsWith("liv-pos-cart:")
+    ) {
       localStorage.setItem(key, val);
     }
   }
