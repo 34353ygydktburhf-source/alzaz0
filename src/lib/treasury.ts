@@ -188,7 +188,7 @@ export function getTreasuryEvents(): TreasuryEvent[] {
   if (!Array.isArray(saved)) return [];
 
   let sequence = saved.reduce((max, event) => {
-    const match = event.receiptNo?.match(/^TX-(\\d+)$/);
+    const match = event.receiptNo?.match(/^TX-(\d+)$/);
     return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
   let changed = false;
@@ -209,7 +209,7 @@ export function addTreasuryEvent(
 ): TreasuryEvent {
   const existing = getTreasuryEvents();
   const sequence = existing.reduce((max, event) => {
-    const match = event.receiptNo?.match(/^TX-(\\d+)$/);
+    const match = event.receiptNo?.match(/^TX-(\d+)$/);
     return match ? Math.max(max, Number(match[1])) : max;
   }, 0);
   const receiptNo = RECEIPT_EVENT_KINDS.has(input.kind)
