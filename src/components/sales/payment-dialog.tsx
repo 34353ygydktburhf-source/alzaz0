@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { PAYMENT_LABELS, type PaymentMethod } from "@/lib/pos";
 import { paymentError } from "@/lib/sales";
+import { getStoredMockUser } from "@/lib/mock-auth";
 
 const METHODS: PaymentMethod[] = ["cash", "card", "wallet", "instapay", "transfer"];
 
@@ -48,6 +49,7 @@ export function PaymentDialog({
   loading?: boolean | undefined;
   onSubmit: (v: { amount: number; method: PaymentMethod; note: string }) => void;
 }) {
+  const isLocalMode = Boolean(getStoredMockUser());
   const [amount, setAmount] = useState(owed > 0 ? String(owed) : "");
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [note, setNote] = useState("");
@@ -102,6 +104,12 @@ export function PaymentDialog({
               </SelectContent>
             </Select>
           </Field>
+          {!isLocalMode && (method === "instapay" || method === "transfer") && (
+            <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
+              تنبيه: قاعدة البيانات السحابية الحالية تحفظ InstaPay والتحويل البنكي ضمن «بطاقة»؛ ستظل
+              العملية غير نقدية لكن لن تظهر كوسيلة مستقلة في التقارير.
+            </p>
+          )}
           {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
           <Field label="ملاحظة (اختياري)">
             <Input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />

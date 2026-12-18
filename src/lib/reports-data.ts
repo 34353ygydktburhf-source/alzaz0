@@ -13,8 +13,10 @@ import {
   getMockReturns,
 } from "@/lib/mock-data";
 import { PAYMENT_LABELS, PAYMENT_METHODS, round2, type PaymentMethod } from "@/lib/pos";
+import { calculatePeriodNetSales } from "@/lib/sales";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { localDay, type DateRange } from "@/lib/sales-data";
+import { collectReturnedQuantitiesByPeriod } from "@/lib/period-returns";
 
 export type ReportPeriod = "today" | "7d" | "30d" | "month" | "custom";
 
@@ -61,6 +63,8 @@ export interface RecentInvoiceRow {
 }
 
 export interface FinancialReportData {
+  /** Source used to value sold goods in the COGS/profit calculation. */
+  costBasis: "stored_sale_cost_with_legacy_fallback" | "current_product_cost";
   grossSales: number;
   discounts: number;
   productDiscounts: number;
@@ -160,9 +164,19 @@ export const financialReportQuery = (range: DateRange) =>
           products.map((p) => [p.id, Number(p.cost ?? 0)]),
         );
 
-        const periodInvoices = getMockInvoices().filter(
+        const allMockInvoices = getMockInvoices();
+        const periodInvoices = allMockInvoices.filter(
           (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
         );
+
+        // Include return events for older invoices as well: a later-period return
+        // reverses the original sale-time COGS in the period the return is recorded.
+        const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(
+          allMockInvoices,
+          fromIso,
+          toIso,
+        );
+
         const invoiceIds = new Set(periodInvoices.map((d) => d.sale.id));
 
         // Legacy fallback: include any shift sale that lacks a full InvoiceDetails record
@@ -194,10 +208,8 @@ export const financialReportQuery = (range: DateRange) =>
           periodInvoices.reduce((acc, d) => acc + Number(d.sale.total), 0) +
             legacySales.reduce((acc, s) => acc + Number(s.total), 0),
         );
-        const refunds = round2(
-          periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
-        );
-        const netSales = round2(Math.max(0, totalCollected - refunds));
+        const refunds = round2(periodReturns.reduce((acc, r) => acc + Number(r.total), 0));
+        const netSales = calculatePeriodNetSales(totalCollected, refunds);
         const periodExpenses = round2(
           periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
         );
@@ -211,7 +223,7 @@ export const financialReportQuery = (range: DateRange) =>
           let saleCost = 0;
           for (const item of inv.items) {
             const qty = Number(item.quantity ?? 0);
-            const returnedQty = Number(item.returned_quantity ?? 0);
+            const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
             const netQty = Math.max(0, qty - returnedQty);
             if (netQty <= 0) continue;
 
@@ -222,7 +234,9 @@ export const financialReportQuery = (range: DateRange) =>
                   ? (costByProduct.get(item.product_id) ?? 0)
                   : 0;
             const unitPrice = Number(item.unit_price ?? 0);
-            const itemCost = round2(unitCost * netQty);
+            // Book the full original sale cost, then reverse returned cost
+            // separately in the period when the return event occurred.
+            const itemCost = round2(unitCost * qty);
             const itemRevenue = round2(
               qty > 0 && returnedQty > 0
                 ? unitPrice * netQty
@@ -254,7 +268,48 @@ export const financialReportQuery = (range: DateRange) =>
           costBySale.set(inv.sale.id, round2(saleCost));
         }
 
-        const estimatedCost = round2(totalCost);
+        let returnCostInPeriod = 0;
+        const returnCostByPaymentMethod = new Map<PaymentMethod, number>();
+        const returnCostByDay = new Map<string, number>();
+        for (const invoice of allMockInvoices) {
+          for (const returnRecord of invoice.returns ?? []) {
+            if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
+            for (const returnedLine of returnRecord.items ?? []) {
+              let saleItemId = returnedLine.sale_item_id;
+              if (!saleItemId) {
+                const matchingItems = invoice.items.filter(
+                  (item) => item.product_name === returnedLine.product_name,
+                );
+                if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
+              }
+              if (!saleItemId) continue;
+              const item = invoice.items.find((candidate) => candidate.id === saleItemId);
+              const qty = Number(returnedLine.quantity);
+              if (!item || !Number.isFinite(qty) || qty <= 0) continue;
+              const unitCost =
+                item.unit_cost !== undefined
+                  ? Number(item.unit_cost)
+                  : item.product_id
+                    ? (costByProduct.get(item.product_id) ?? 0)
+                    : 0;
+              const reversal = round2(unitCost * qty);
+              returnCostInPeriod = round2(returnCostInPeriod + reversal);
+              returnCostByPaymentMethod.set(
+                invoice.sale.payment_method,
+                round2(
+                  (returnCostByPaymentMethod.get(invoice.sale.payment_method) ?? 0) + reversal,
+                ),
+              );
+              const returnDay = localDay(new Date(returnRecord.created_at));
+              returnCostByDay.set(
+                returnDay,
+                round2((returnCostByDay.get(returnDay) ?? 0) + reversal),
+              );
+            }
+          }
+        }
+
+        const estimatedCost = round2(totalCost - returnCostInPeriod);
         const grossProfit = round2(netSales - estimatedCost);
         const periodDamagedList = getDamagedGoods().filter(
           (d) => d.created_at >= fromIso && d.created_at < toIso,
@@ -287,9 +342,10 @@ export const financialReportQuery = (range: DateRange) =>
           const refundedAmount = round2(
             matchingRefunds.reduce((acc, r) => acc + Number(r.total), 0),
           );
-          const netMethodAmount = round2(Math.max(0, collected - refundedAmount));
+          const netMethodAmount = calculatePeriodNetSales(collected, refundedAmount);
           const methodCost = round2(
-            matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0),
+            matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0) -
+              (returnCostByPaymentMethod.get(m) ?? 0),
           );
           return {
             method: m,
@@ -304,10 +360,26 @@ export const financialReportQuery = (range: DateRange) =>
         // Daily series (real sales - refunds, real profit = sales - refunds - COGS - daily expenses)
         const dayAgg = new Map<
           string,
-          { sales: number; cost: number; refunds: number; expenses: number; damaged: number; feeProfit: number; count: number }
+          {
+            sales: number;
+            cost: number;
+            refunds: number;
+            expenses: number;
+            damaged: number;
+            feeProfit: number;
+            count: number;
+          }
         >();
         const getDay = (day: string) =>
-          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, damaged: 0, feeProfit: 0, count: 0 };
+          dayAgg.get(day) ?? {
+            sales: 0,
+            cost: 0,
+            refunds: 0,
+            expenses: 0,
+            damaged: 0,
+            feeProfit: 0,
+            count: 0,
+          };
 
         for (const inv of periodInvoices) {
           const day = localDay(new Date(inv.sale.created_at));
@@ -334,6 +406,14 @@ export const financialReportQuery = (range: DateRange) =>
           dayAgg.set(day, {
             ...prev,
             refunds: round2(prev.refunds + Number(r.total)),
+          });
+        }
+        // Reverse original sale-time COGS on the day the return is processed.
+        for (const [day, returnCost] of returnCostByDay) {
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            cost: round2(prev.cost - returnCost),
           });
         }
         for (const e of periodExpensesList) {
@@ -363,7 +443,7 @@ export const financialReportQuery = (range: DateRange) =>
 
         const dailySeries: DailyPoint[] = daysList.map((day) => {
           const row = getDay(day);
-          const dayNetSales = round2(Math.max(0, row.sales - row.refunds));
+          const dayNetSales = calculatePeriodNetSales(row.sales, row.refunds);
           return {
             date: day,
             label: shortDayLabel(day),
@@ -436,6 +516,7 @@ export const financialReportQuery = (range: DateRange) =>
           .slice(0, 6);
 
         return {
+          costBasis: "stored_sale_cost_with_legacy_fallback",
           grossSales: round2(subtotalSum + productDiscounts),
           discounts,
           productDiscounts,
@@ -514,7 +595,7 @@ export const financialReportQuery = (range: DateRange) =>
       const discounts = round2(sales.reduce((acc, s) => acc + Number(s.discount), 0));
       const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total), 0));
       const totalCollected = round2(sales.reduce((acc, s) => acc + Number(s.total), 0));
-      const netSales = round2(Math.max(0, totalCollected - refunds));
+      const netSales = calculatePeriodNetSales(totalCollected, refunds);
 
       // Compute COGS from sale items
       let totalCost = 0;
@@ -632,6 +713,7 @@ export const financialReportQuery = (range: DateRange) =>
       );
 
       return {
+        costBasis: "current_product_cost",
         grossSales: round2(grossSales + productDiscounts),
         discounts,
         productDiscounts,
@@ -661,6 +743,12 @@ export function exportReportToCsv(data: FinancialReportData, range: DateRange): 
     ["إجمالي الخصومات", String(data.discounts)],
     ["إجمالي المرتجعات", String(data.refunds)],
     ["صافي المبيعات", String(data.netSales)],
+    [
+      "أساس التكلفة",
+      data.costBasis === "current_product_cost"
+        ? "تكلفة المنتج الحالية وقت إعداد التقرير وليست التكلفة المحفوظة وقت البيع"
+        : "تكلفة الفاتورة المحفوظة عند توفرها؛ قد تستخدم تكلفة المنتج الحالية للفواتير القديمة",
+    ],
     ["التكلفة التقديرية للبضاعة", String(data.estimatedCost)],
     ["صافي الربح التقديري", String(data.netProfit)],
     ["هامش الربح (%)", `${data.profitMargin}%`],

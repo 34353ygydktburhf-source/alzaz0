@@ -71,7 +71,6 @@ export function setStoredProductIcon(productId: string, iconKey: string | null):
   }
 }
 
-
 const STORAGE_CATEGORY_ICON_MAP_KEY = "liv:category-icons-map";
 
 export function getStoredCategoryIcon(categoryId?: string | null): string | null {

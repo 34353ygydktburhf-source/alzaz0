@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatNumber } from "@/lib/format";
+import { getDamagedGoods } from "@/lib/damaged-goods";
 import {
   getMockExpenses,
   getMockInvoices,
@@ -29,8 +30,11 @@ import {
   getMockSupplierPurchases,
 } from "@/lib/mock-data";
 import { round2 } from "@/lib/pos";
+import { calculatePeriodNetSales } from "@/lib/sales";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { getPeriodRange } from "@/lib/reports-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
+import { collectReturnedQuantitiesByPeriod } from "@/lib/period-returns";
 
 type SimplePeriod = "today" | "7d" | "month";
 
@@ -45,6 +49,7 @@ interface AccountantSummary {
   invoiceCount: number;
   totalCostOfSold: number;
   expenses: number;
+  damagedLoss: number;
   refunds: number;
   discounts: number;
   productDiscounts: number;
@@ -56,6 +61,7 @@ interface AccountantSummary {
   inventoryValue: number;
   topProductName: string | null;
   topProductProfit: number;
+  usedCurrentCostFallback: boolean;
 }
 
 function dayStartIso(day: string, offsetDays = 0): string {
@@ -69,11 +75,11 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   const toIso = dayStartIso(range.to, 1);
 
   const products = getMockProducts();
-  const costByProduct = new Map<string, number>(
-    products.map((p) => [p.id, Number(p.cost ?? 0)]),
-  );
+  const costByProduct = new Map<string, number>(products.map((p) => [p.id, Number(p.cost ?? 0)]));
 
-  const inventoryQty = round2(products.reduce((acc, p) => acc + Math.max(0, Number(p.stock ?? 0)), 0));
+  const inventoryQty = round2(
+    products.reduce((acc, p) => acc + Math.max(0, Number(p.stock ?? 0)), 0),
+  );
   const inventoryValue = round2(
     products.reduce(
       (acc, p) => acc + Math.max(0, Number(p.stock ?? 0)) * Math.max(0, Number(p.cost ?? 0)),
@@ -81,12 +87,13 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     ),
   );
 
-  const invoices = getMockInvoices().filter(
+  const allInvoices = getMockInvoices();
+  const invoices = allInvoices.filter(
     (inv) => inv.sale.created_at >= fromIso && inv.sale.created_at < toIso,
   );
-  const returns = getMockReturns().filter(
-    (r) => r.created_at >= fromIso && r.created_at < toIso,
-  );
+  const returns = getMockReturns().filter((r) => r.created_at >= fromIso && r.created_at < toIso);
+
+  const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(allInvoices, fromIso, toIso);
   const expensesList = getMockExpenses().filter(
     (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
   );
@@ -94,9 +101,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   const totalCollected = round2(
     invoices.reduce((acc, inv) => acc + Number(inv.sale.total ?? 0), 0),
   );
-  const discounts = round2(
-    invoices.reduce((acc, inv) => acc + Number(inv.sale.discount ?? 0), 0),
-  );
+  const discounts = round2(invoices.reduce((acc, inv) => acc + Number(inv.sale.discount ?? 0), 0));
   const productDiscounts = round2(
     getProductDiscountLogs()
       .filter((l) => l.created_at >= fromIso && l.created_at < toIso)
@@ -104,21 +109,36 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   );
   const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total ?? 0), 0));
   const expenses = round2(expensesList.reduce((acc, e) => acc + Number(e.amount ?? 0), 0));
-  const netSales = round2(Math.max(0, totalCollected - refunds));
+  const damagedLoss = round2(
+    getDamagedGoods()
+      .filter((item) => item.created_at >= fromIso && item.created_at < toIso)
+      .reduce((sum, item) => sum + (Number(item.totalCostLoss) || 0), 0),
+  );
+  const netSales = calculatePeriodNetSales(totalCollected, refunds);
 
   let totalCostOfSold = 0;
+  let usedCurrentCostFallback = false;
   const profitByProduct = new Map<string, { name: string; profit: number }>();
 
   for (const inv of invoices) {
     for (const item of inv.items) {
       const qty = Number(item.quantity ?? 0);
-      const returnedQty = Number(item.returned_quantity ?? 0);
+      const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
       const netQty = Math.max(0, qty - returnedQty);
       if (netQty <= 0) continue;
 
-      const unitCost = item.product_id ? (costByProduct.get(item.product_id) ?? 0) : 0;
+      if (item.unit_cost === undefined && item.product_id) {
+        usedCurrentCostFallback = true;
+      }
+      const unitCost =
+        item.unit_cost !== undefined
+          ? Number(item.unit_cost)
+          : item.product_id
+            ? (costByProduct.get(item.product_id) ?? 0)
+            : 0;
       const unitPrice = Number(item.unit_price ?? 0);
-      const itemCost = round2(unitCost * netQty);
+      // Book full sale cost, then reverse returned cost in the return period.
+      const itemCost = round2(unitCost * qty);
       const itemRev = round2(
         qty > 0 && returnedQty > 0
           ? unitPrice * netQty
@@ -135,8 +155,23 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     }
   }
 
-  totalCostOfSold = round2(totalCostOfSold);
-  const netProfit = round2(netSales - totalCostOfSold - expenses);
+  let returnCostInPeriod = 0;
+  for (const invoice of allInvoices) {
+    for (const item of invoice.items) {
+      const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
+      if (returnedQty <= 0) continue;
+      const unitCost =
+        item.unit_cost !== undefined
+          ? Number(item.unit_cost)
+          : item.product_id
+            ? (costByProduct.get(item.product_id) ?? 0)
+            : 0;
+      returnCostInPeriod = round2(returnCostInPeriod + unitCost * returnedQty);
+    }
+  }
+
+  totalCostOfSold = round2(totalCostOfSold - returnCostInPeriod);
+  const netProfit = round2(netSales - totalCostOfSold - expenses - damagedLoss);
 
   const purchases = getMockSupplierPurchases().filter((p) => {
     const day = (p.invoice_date || "").slice(0, 10);
@@ -167,6 +202,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     invoiceCount: invoices.length,
     totalCostOfSold,
     expenses,
+    damagedLoss,
     refunds,
     discounts,
     productDiscounts,
@@ -178,6 +214,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     inventoryValue,
     topProductName,
     topProductProfit,
+    usedCurrentCostFallback,
   };
 }
 
@@ -188,28 +225,55 @@ export function AccountantModeDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const isLocalMode = Boolean(getStoredMockUser());
   const [period, setPeriod] = useState<SimplePeriod>("month");
   const [analyzing, setAnalyzing] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isLocalMode) return;
     setAnalyzing(true);
     const t = window.setTimeout(() => {
       setTick((n) => n + 1);
       setAnalyzing(false);
     }, 550);
     return () => window.clearTimeout(t);
-  }, [open, period]);
+  }, [open, period, isLocalMode]);
 
   const summary = useMemo(
-    () => (open ? computeAccountantSummary(period) : null),
+    () => (open && isLocalMode ? computeAccountantSummary(period) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, period, tick],
+    [open, period, tick, isLocalMode],
   );
 
   const isProfit = (summary?.netProfit ?? 0) >= 0;
   const periodLabel = PERIOD_LABELS[period];
+
+  if (!isLocalMode) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>وضع المحاسب</DialogTitle>
+            <DialogDescription>
+              هذا الملخص يعتمد حالياً على مخزن البيانات المحلي، ولم يتم ربطه بعد بحسابات Supabase
+              السحابية.
+            </DialogDescription>
+          </DialogHeader>
+          <div
+            role="note"
+            className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm leading-7 text-muted-foreground"
+          >
+            لن نعرض أرقامًا محلية أو افتراضية على أنها حسابات المتجر السحابي. استخدم التقرير المالي
+            الرئيسي إلى أن يتم ربط هذا الوضع بمصدر Supabase والتحقق من التكلفة التاريخية.
+          </div>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            إغلاق
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -221,12 +285,12 @@ export function AccountantModeDialog({
             </span>
             وضع المحاسب
             <Badge variant="secondary" className="text-[10px]">
-              أرقام حقيقية 100%
+              ملخص محلي
             </Badge>
           </DialogTitle>
           <DialogDescription>
-            ملخص مبسط لحسابات المحل بالكلام العادي — محسوب مباشرة من فواتيرك ومرتجعاتك
-            ومصروفاتك ومشترياتك المسجلة فعلياً.
+            ملخص مبسط من البيانات المحفوظة محلياً على هذا الجهاز. تكلفة البضاعة القديمة قد تعتمد على
+            تكلفة المنتج الحالية.
           </DialogDescription>
         </DialogHeader>
 
@@ -261,6 +325,15 @@ export function AccountantModeDialog({
           </div>
         ) : (
           <div className="space-y-4">
+            {summary.usedCurrentCostFallback && (
+              <div
+                role="note"
+                className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-xs leading-6 text-muted-foreground"
+              >
+                تنبيه محاسبي: بعض الفواتير القديمة لا تحتوي على تكلفة الصنف وقت البيع؛ لذلك استُخدمت
+                تكلفة المنتج الحالية لهذه البنود، وقد يختلف الربح التاريخي إذا تغيّرت التكلفة لاحقاً.
+              </div>
+            )}
             {/* 4 Plain-Arabic Answer Cards */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div
@@ -273,9 +346,7 @@ export function AccountantModeDialog({
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span
                     className={
-                      isProfit
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : "text-destructive"
+                      isProfit ? "text-emerald-700 dark:text-emerald-300" : "text-destructive"
                     }
                   >
                     {isProfit ? `أنت كسبت كام ${periodLabel}؟` : `أنت خسرت كام ${periodLabel}؟`}
@@ -288,9 +359,7 @@ export function AccountantModeDialog({
                 </div>
                 <p
                   className={`mt-2 text-2xl font-extrabold num ${
-                    isProfit
-                      ? "text-emerald-700 dark:text-emerald-300"
-                      : "text-destructive"
+                    isProfit ? "text-emerald-700 dark:text-emerald-300" : "text-destructive"
                   }`}
                 >
                   <Money value={Math.abs(summary.netProfit)} />
@@ -353,17 +422,18 @@ export function AccountantModeDialog({
                 الخلاصة في كلمتين
               </p>
               <p className="text-foreground">
-                {summary.invoiceCount === 0 ? (
+                {summary.invoiceCount === 0 && summary.refunds === 0 ? (
                   <>
-                    لسه مفيش فواتير بيع مسجلة {periodLabel}. أول ما تبدأ تبيع، المحاسب
-                    هيطلعلك صافي ربحك ومصروفاتك فوراً هنا.
+                    لسه مفيش فواتير بيع مسجلة {periodLabel}. أول ما تبدأ تبيع، المحاسب هيطلعلك صافي
+                    ربحك ومصروفاتك فوراً هنا.
                   </>
                 ) : isProfit ? (
                   <>
                     أداءك كويس {periodLabel}: بعت بـ{" "}
-                    <strong>{formatNumber(summary.netSales)}</strong>، تكلفة البضاعة اللي
-                    اتباعت <strong>{formatNumber(summary.totalCostOfSold)}</strong>، وصرفت{" "}
-                    <strong>{formatNumber(summary.expenses)}</strong>، فصافي مكسبك الحقيقي{" "}
+                    <strong>{formatNumber(summary.netSales)}</strong>، تكلفة البضاعة اللي اتباعت{" "}
+                    <strong>{formatNumber(summary.totalCostOfSold)}</strong>، وصرفت{" "}
+                    <strong>{formatNumber(summary.expenses)}</strong>، وخسائر الهالك{" "}
+                    <strong>{formatNumber(summary.damagedLoss)}</strong>، فصافي مكسبك{" "}
                     <strong className="text-emerald-700 dark:text-emerald-300">
                       {formatNumber(summary.netProfit)}
                     </strong>
@@ -371,8 +441,8 @@ export function AccountantModeDialog({
                   </>
                 ) : (
                   <>
-                    خلي بالك {periodLabel}: المبيعات ({formatNumber(summary.netSales)}) أقل
-                    من مجموع التكلفة ({formatNumber(summary.totalCostOfSold)}) والمصروفات (
+                    خلي بالك {periodLabel}: المبيعات ({formatNumber(summary.netSales)}) أقل من مجموع
+                    التكلفة ({formatNumber(summary.totalCostOfSold)}) والمصروفات (
                     {formatNumber(summary.expenses)})، ففي عجز قدره{" "}
                     <strong className="text-destructive">
                       {formatNumber(Math.abs(summary.netProfit))}
@@ -384,8 +454,8 @@ export function AccountantModeDialog({
               {summary.topProductName && (
                 <p className="text-xs text-muted-foreground">
                   أكتر صنف كسبك {periodLabel}:{" "}
-                  <strong className="text-foreground">{summary.topProductName}</strong>{" "}
-                  (ربح {formatNumber(summary.topProductProfit)})
+                  <strong className="text-foreground">{summary.topProductName}</strong> (ربح{" "}
+                  {formatNumber(summary.topProductProfit)})
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
@@ -394,10 +464,7 @@ export function AccountantModeDialog({
                   {formatNumber(summary.inventoryQty)} قطعة
                 </strong>{" "}
                 بقيمة تكلفة{" "}
-                <strong className="text-foreground">
-                  {formatNumber(summary.inventoryValue)}
-                </strong>
-                .
+                <strong className="text-foreground">{formatNumber(summary.inventoryValue)}</strong>.
               </p>
             </div>
           </div>

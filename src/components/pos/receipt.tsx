@@ -90,8 +90,11 @@ export function Receipt({
           <span className="shrink-0 text-end">الإجمالي</span>
         </div>
         <ul className="divide-y divide-dotted divide-border-strong/60">
-          {data.lines.map((l) => (
-            <li key={l.productId} className="py-1.5 space-y-0.5">
+          {data.lines.map((l, index) => (
+            <li
+              key={`${l.productId}-${l.batchId ?? "no-batch"}-${index}`}
+              className="py-1.5 space-y-0.5"
+            >
               <div className="flex items-start justify-between gap-2">
                 <span className="font-bold leading-snug">{l.name}</span>
                 <span className="shrink-0 whitespace-nowrap text-end num font-bold">

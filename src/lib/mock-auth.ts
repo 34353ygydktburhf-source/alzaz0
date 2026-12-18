@@ -201,16 +201,27 @@ export async function registerLocalAccount(input: {
   email: string;
   password: string;
   role: AppRole;
+  remember?: boolean;
 }): Promise<MockUser> {
   const fullName = input.fullName.trim();
   const email = input.email.trim().toLowerCase();
   if (!fullName) throw new Error("يرجى إدخال الاسم الكامل.");
   if (!email) throw new Error("يرجى إدخال البريد الإلكتروني أو اسم المستخدم.");
-  if (input.password.length < 4) throw new Error("كلمة المرور يجب أن تكون 4 أحرف على الأقل.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
 
   const accounts = readAccountsRaw();
   if (accounts.some((a) => a.email.toLowerCase() === email)) {
     throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
+  }
+  // Public registration is only for initial owner setup. Once an owner exists,
+  // all additional staff accounts must be provisioned by the signed-in owner.
+  if (accounts.length > 0) {
+    throw new Error(
+      "لا يمكن استخدام التسجيل العام بعد وجود حساب محفوظ. اطلب من المالك إنشاء حسابك من الإعدادات.",
+    );
+  }
+  if (input.role !== "admin") {
+    throw new Error("يجب أن يكون أول حساب محلي هو حساب المالك.");
   }
   const roleLimit = ROLE_ACCOUNT_LIMITS[input.role];
   if (roleLimit !== null) {
@@ -243,8 +254,51 @@ export async function registerLocalAccount(input: {
     fullName: record.fullName,
     role: record.role,
   };
-  setStoredMockUser(session);
+  setStoredMockUser(session, input.remember ?? true);
   return session;
+}
+
+/** Creates a staff login account only from an authenticated local owner session. */
+export async function createLocalStaffAccount(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  role: "manager" | "cashier";
+}): Promise<LocalAccountPublic> {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("إنشاء حسابات الموظفين متاح لحساب المالك فقط.");
+  }
+
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!fullName) throw new Error("يرجى إدخال اسم الموظف.");
+  if (!email) throw new Error("يرجى إدخال البريد الإلكتروني أو اسم المستخدم.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
+
+  const accounts = readAccountsRaw();
+  if (accounts.some((a) => a.email.toLowerCase() === email)) {
+    throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
+  }
+  if (!canRegisterRole(input.role)) {
+    throw new Error("تم الوصول للحد الأقصى لحسابات المدير.");
+  }
+
+  const salt = generateSalt();
+  const passwordHash = await hashPassword(input.password, salt);
+  const record: StoredLocalAccount = {
+    id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    fullName,
+    email,
+    role: input.role,
+    salt,
+    passwordHash,
+    createdAt: new Date().toISOString(),
+  };
+  writeAccountsRaw([...accounts, record]);
+
+  const { id, fullName: name, email: accountEmail, role, createdAt } = record;
+  return { id, fullName: name, email: accountEmail, role, createdAt };
 }
 
 export async function loginLocalAccount(
@@ -259,7 +313,7 @@ export async function loginLocalAccount(
   const idx = accounts.findIndex((a) => a.email.toLowerCase() === email);
   const account = idx !== -1 ? accounts[idx] : undefined;
   if (!account) {
-    throw new Error("الحساب غير موجود. تأكد من البريد أو أنشئ حساباً جديداً.");
+    throw new Error("الحساب غير موجود. راجع بيانات الدخول أو اطلب من المالك إنشاء حسابك.");
   }
 
   const valid = await verifyPassword(password, account.salt, account.passwordHash);
@@ -325,8 +379,12 @@ export async function updateLocalAccountPassword(
   accountId: string,
   newPassword: string,
 ): Promise<void> {
-  if (newPassword.length < 4) {
-    throw new Error("كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل.");
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("تغيير كلمات مرور الحسابات المحلية متاح لحساب المالك فقط.");
+  }
+  if (newPassword.length < 8) {
+    throw new Error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.");
   }
   const accounts = readAccountsRaw();
   const idx = accounts.findIndex((a) => a.id === accountId);

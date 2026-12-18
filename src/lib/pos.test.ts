@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   addToCart,
+  applyBatchAllocationsToCart,
+  asReceivedPaymentMethod,
+  toSupabasePaymentMethod,
   cartSubtotal,
+  calculateSaleTotals,
   discountAmount,
   expectedDrawerCash,
   isDiscountAllowed,
@@ -77,6 +81,46 @@ describe("payment methods", () => {
   });
 });
 
+describe("payment method persistence", () => {
+  it("maps InstaPay and bank transfer to a non-cash Supabase method", () => {
+    expect(toSupabasePaymentMethod("instapay")).toBe("card");
+    expect(toSupabasePaymentMethod("transfer")).toBe("card");
+    expect(toSupabasePaymentMethod("cash")).toBe("cash");
+  });
+
+  it("does not allow customer credit to be recorded as a received payment", () => {
+    expect(asReceivedPaymentMethod("instapay")).toBe("instapay");
+    expect(() => asReceivedPaymentMethod("credit")).toThrow();
+  });
+});
+
+describe("sale totals", () => {
+  it("rounds subtotal and clamps discounts to the available subtotal", () => {
+    const lines = [
+      { ...tea, price: 1.005, quantity: 1 },
+      { ...tea, productId: "tea-2", price: 2.005, quantity: 1 },
+    ];
+    expect(calculateSaleTotals(lines, 5)).toEqual({
+      subtotal: 3.02,
+      discount: 3.02,
+      total: 0,
+    });
+  });
+
+  it("treats negative and non-finite discounts as zero", () => {
+    expect(calculateSaleTotals([{ ...tea, price: 10.25, quantity: 2 }], -5)).toEqual({
+      subtotal: 20.5,
+      discount: 0,
+      total: 20.5,
+    });
+    expect(calculateSaleTotals([{ ...tea, price: 10.25, quantity: 2 }], Number.NaN)).toEqual({
+      subtotal: 20.5,
+      discount: 0,
+      total: 20.5,
+    });
+  });
+});
+
 describe("cart", () => {
   it("never adds more than the stock on hand", () => {
     let r = addToCart([], tea, 3);
@@ -99,6 +143,28 @@ describe("cart", () => {
 describe("shift close", () => {
   it("expected cash is opening cash plus cash sales", () => {
     expect(expectedDrawerCash(500, 1250.75)).toBe(1750.75);
+  });
+});
+
+describe("batch allocation cart lines", () => {
+  it("keeps equal sell prices separate when cost or batch identity differs", () => {
+    const lines = applyBatchAllocationsToCart([], tea, [
+      { batchId: "lot-a", batchLabel: "دفعة أ", quantity: 2, sellPrice: 20, costPrice: 12 },
+      { batchId: "lot-b", batchLabel: "دفعة ب", quantity: 3, sellPrice: 20, costPrice: 15 },
+      { batchId: "lot-a", batchLabel: "دفعة أ", quantity: 1, sellPrice: 20, costPrice: 12 },
+    ]);
+
+    expect(lines).toHaveLength(2);
+    expect(
+      lines.map((line) => ({
+        batchId: line.batchId,
+        cost: line.cost,
+        quantity: line.quantity,
+      })),
+    ).toEqual([
+      { batchId: "lot-a", cost: 12, quantity: 3 },
+      { batchId: "lot-b", cost: 15, quantity: 3 },
+    ]);
   });
 });
 

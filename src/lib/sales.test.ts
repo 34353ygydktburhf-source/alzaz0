@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { expectedDrawerCash } from "./pos";
 import {
+  calculatePeriodNetSales,
   invoiceStatus,
   paymentError,
   purchaseDraftError,
@@ -10,6 +11,17 @@ import {
   returnDraftTotal,
   returnLineRefund,
 } from "./sales";
+
+describe("period net sales", () => {
+  it("allows a negative result when refunds from older invoices exceed current sales", () => {
+    expect(calculatePeriodNetSales(0, 125)).toBe(-125);
+    expect(calculatePeriodNetSales(80, 125)).toBe(-45);
+  });
+
+  it("rounds net sales to two decimal places", () => {
+    expect(calculatePeriodNetSales(100.105, 20.102)).toBe(80);
+  });
+});
 
 describe("returns", () => {
   it("refunds a line's share of the invoice after discount", () => {

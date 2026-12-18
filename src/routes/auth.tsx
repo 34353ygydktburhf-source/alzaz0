@@ -29,11 +29,8 @@ import {
   getLocalAccounts,
   getRememberedLogin,
   getStoredMockUser,
-  hasAnyLocalAccount,
   loginLocalAccount,
   PRESET_PROFILES,
-  getRoleAccountCounts,
-  ROLE_ACCOUNT_LIMITS,
   registerLocalAccount,
   saveRememberedLogin,
 } from "@/lib/mock-auth";
@@ -55,8 +52,6 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-const ROLES_LIST: AppRole[] = ["admin", "manager", "cashier"];
-
 const ROLE_ICONS: Record<AppRole, React.ComponentType<{ className?: string }>> = {
   admin: Crown,
   manager: UserCheck,
@@ -70,8 +65,9 @@ export function AuthPage() {
   const savedAccounts = useMemo(() => getLocalAccounts(), []);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
+  const canBootstrapOwner = savedAccounts.length === 0;
   const [activeTab, setActiveTab] = useState<"login" | "register">(() =>
-    hasAnyLocalAccount() ? "login" : "register",
+    savedAccounts.length > 0 ? "login" : "register",
   );
   const [loginEmail, setLoginEmail] = useState(() => initialRemembered.email);
   const [loginPassword, setLoginPassword] = useState("");
@@ -83,7 +79,6 @@ export function AuthPage() {
   const [regPassword, setRegPassword] = useState("");
   const [regConfirm, setRegConfirm] = useState("");
   const [showRegPassword, setShowRegPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<AppRole>("admin");
   const [loading, setLoading] = useState(false);
 
   const goNext = useCallback(
@@ -131,7 +126,8 @@ export function AuthPage() {
         fullName: regName,
         email: regEmail,
         password: regPassword,
-        role: selectedRole,
+        role: "admin",
+        remember: rememberMe,
       });
       saveRememberedLogin(user.email, rememberMe);
       toast.success(`تم إنشاء الحساب وتسجيل الدخول بنجاح: ${user.fullName}`);
@@ -152,7 +148,9 @@ export function AuthPage() {
         </div>
         <h1 className="text-display">تسجيل الدخول للنظام</h1>
         <p className="text-body text-muted-foreground">
-          سجّل الدخول بحسابك أو أنشئ حساباً جديداً محمياً بكلمة مرور تُحفظ محلياً على جهازك.
+          {canBootstrapOwner
+            ? "أنشئ حساب المالك الأول. وإذا كان لديك حساب سابق، يمكنك تسجيل الدخول به."
+            : "سجّل الدخول بحساب الموظف. إنشاء حسابات المديرين والكاشيرية يتم من إعدادات المالك."}
         </p>
       </div>
 
@@ -162,219 +160,202 @@ export function AuthPage() {
         className="mt-6"
         dir="rtl"
       >
-        <TabsList className="grid h-11 w-full grid-cols-2 rounded-xl bg-surface-subtle p-1">
-          <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
-            تسجيل الدخول
-          </TabsTrigger>
-          <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
-            إنشاء حساب جديد
-          </TabsTrigger>
+        <TabsList
+          className={`grid h-11 w-full rounded-xl bg-surface-subtle p-1 ${canBootstrapOwner && savedAccounts.length > 0 ? "grid-cols-2" : "grid-cols-1"}`}
+        >
+          {savedAccounts.length > 0 && (
+            <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
+              تسجيل الدخول
+            </TabsTrigger>
+          )}
+          {canBootstrapOwner && (
+            <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
+              إعداد حساب المالك
+            </TabsTrigger>
+          )}
         </TabsList>
 
-        <TabsContent value="login" className="mt-5">
-          {savedAccounts.length > 0 && (
-            <div className="mb-4 rounded-xl border border-border bg-surface-subtle/50 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-foreground">لدي حساب بالفعل</span>
-                <span className="text-[11px] text-muted-foreground">
-                  اختر حساباً محفوظاً للدخول السريع
-                </span>
-              </div>
-              <Select
-                dir="rtl"
-                value={
-                  savedAccounts.find(
-                    (a) => a.email.toLowerCase() === loginEmail.trim().toLowerCase(),
-                  )?.email ?? ""
-                }
-                onValueChange={(email) => {
-                  setLoginEmail(email);
-                  window.setTimeout(() => passwordInputRef.current?.focus(), 0);
-                }}
-              >
-                <SelectTrigger className="h-10 w-full bg-surface text-xs font-semibold">
-                  <SelectValue placeholder="اختر من الحسابات المحفوظة على هذا الجهاز..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {savedAccounts.map((acc) => {
-                    const Icon = ROLE_ICONS[acc.role];
-                    return (
-                      <SelectItem key={acc.id} value={acc.email} className="text-xs">
-                        <span className="inline-flex items-center gap-2">
-                          <Icon className="size-3.5 text-primary" />
-                          <span className="font-bold">{acc.fullName}</span>
-                          <span className="text-muted-foreground">
-                            ({PRESET_PROFILES[acc.role].label})
-                          </span>
-                        </span>
-                      </SelectItem>
-                    );
-                  })}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
-            <FormField id="login-email" label="البريد الإلكتروني أو اسم المستخدم">
-              <Input
-                id="login-email"
-                type="text"
-                dir="ltr"
-                className="text-end"
-                placeholder="owner@liv.com"
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                required
-                autoFocus={!initialRemembered.email}
-              />
-            </FormField>
-
-            <FormField id="login-password" label="كلمة المرور">
-              <div className="relative">
-                <Input
-                  ref={passwordInputRef}
-                  id="login-password"
-                  type={showLoginPassword ? "text" : "password"}
-                  dir="ltr"
-                  className="pl-11 pr-3 text-right"
-                  placeholder="••••••••"
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  required
-                  autoFocus={Boolean(initialRemembered.email)}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowLoginPassword((prev) => !prev)}
-                  aria-label={showLoginPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
-                  className="absolute inset-y-0 left-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+        {savedAccounts.length > 0 && (
+          <TabsContent value="login" className="mt-5">
+            {savedAccounts.length > 0 && (
+              <div className="mb-4 rounded-xl border border-border bg-surface-subtle/50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">لدي حساب بالفعل</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    اختر حساباً محفوظاً للدخول السريع
+                  </span>
+                </div>
+                <Select
+                  dir="rtl"
+                  value={
+                    savedAccounts.find(
+                      (a) => a.email.toLowerCase() === loginEmail.trim().toLowerCase(),
+                    )?.email ?? ""
+                  }
+                  onValueChange={(email) => {
+                    setLoginEmail(email);
+                    window.setTimeout(() => passwordInputRef.current?.focus(), 0);
+                  }}
                 >
-                  {showLoginPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
+                  <SelectTrigger className="h-10 w-full bg-surface text-xs font-semibold">
+                    <SelectValue placeholder="اختر من الحسابات المحفوظة على هذا الجهاز..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {savedAccounts.map((acc) => {
+                      const Icon = ROLE_ICONS[acc.role];
+                      return (
+                        <SelectItem key={acc.id} value={acc.email} className="text-xs">
+                          <span className="inline-flex items-center gap-2">
+                            <Icon className="size-3.5 text-primary" />
+                            <span className="font-bold">{acc.fullName}</span>
+                            <span className="text-muted-foreground">
+                              ({PRESET_PROFILES[acc.role].label})
+                            </span>
+                          </span>
+                        </SelectItem>
+                      );
+                    })}
+                  </SelectContent>
+                </Select>
               </div>
-            </FormField>
+            )}
 
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground select-none">
-              <Checkbox
-                checked={rememberMe}
-                onCheckedChange={(checked) => setRememberMe(checked === true)}
-              />
-              <span>تذكرني على هذا الجهاز</span>
-            </label>
+            <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
+              <FormField id="login-email" label="البريد الإلكتروني أو اسم المستخدم">
+                <Input
+                  id="login-email"
+                  type="text"
+                  dir="ltr"
+                  className="text-end"
+                  placeholder="owner@liv.com"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  required
+                  autoFocus={!initialRemembered.email}
+                />
+              </FormField>
 
-            <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
-              <LockKeyhole className="size-4" />
-              <span>دخول إلى التطبيق</span>
-              <ArrowLeft className="size-4" />
-            </Button>
-          </form>
-        </TabsContent>
-
-        <TabsContent value="register" className="mt-5">
-          <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
-            <FormField id="reg-name" label="الاسم الكامل">
-              <Input
-                id="reg-name"
-                placeholder="مثال: أحمد المنشاوي"
-                value={regName}
-                onChange={(e) => setRegName(e.target.value)}
-                required
-              />
-            </FormField>
-
-            <FormField id="reg-email" label="البريد الإلكتروني أو اسم المستخدم">
-              <Input
-                id="reg-email"
-                type="text"
-                dir="ltr"
-                className="text-end"
-                placeholder="owner@liv.com"
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                required
-              />
-            </FormField>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField id="reg-password" label="كلمة المرور">
+              <FormField id="login-password" label="كلمة المرور">
                 <div className="relative">
                   <Input
-                    id="reg-password"
-                    type={showRegPassword ? "text" : "password"}
+                    ref={passwordInputRef}
+                    id="login-password"
+                    type={showLoginPassword ? "text" : "password"}
                     dir="ltr"
                     className="pl-11 pr-3 text-right"
-                    placeholder="4 أحرف على الأقل"
-                    value={regPassword}
-                    onChange={(e) => setRegPassword(e.target.value)}
+                    placeholder="••••••••"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
                     required
+                    autoFocus={Boolean(initialRemembered.email)}
                   />
                   <button
                     type="button"
-                    onClick={() => setShowRegPassword((prev) => !prev)}
-                    aria-label={showRegPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                    onClick={() => setShowLoginPassword((prev) => !prev)}
+                    aria-label={showLoginPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
                     className="absolute inset-y-0 left-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
                   >
-                    {showRegPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                    {showLoginPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                   </button>
                 </div>
               </FormField>
-              <FormField id="reg-confirm" label="تأكيد كلمة المرور">
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground select-none">
+                <Checkbox
+                  checked={rememberMe}
+                  onCheckedChange={(checked) => setRememberMe(checked === true)}
+                />
+                <span>تذكرني على هذا الجهاز</span>
+              </label>
+
+              <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
+                <LockKeyhole className="size-4" />
+                <span>دخول إلى التطبيق</span>
+                <ArrowLeft className="size-4" />
+              </Button>
+            </form>
+          </TabsContent>
+        )}
+
+        {canBootstrapOwner && (
+          <TabsContent value="register" className="mt-5">
+            <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
+              <FormField id="reg-name" label="الاسم الكامل">
                 <Input
-                  id="reg-confirm"
-                  type={showRegPassword ? "text" : "password"}
-                  dir="ltr"
-                  className="text-end"
-                  placeholder="••••••••"
-                  value={regConfirm}
-                  onChange={(e) => setRegConfirm(e.target.value)}
+                  id="reg-name"
+                  placeholder="مثال: أحمد المنشاوي"
+                  value={regName}
+                  onChange={(e) => setRegName(e.target.value)}
                   required
                 />
               </FormField>
-            </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">الصلاحية المطلوبة</label>
-              <div className="grid grid-cols-3 gap-2">
-                {ROLES_LIST.map((role) => {
-                  const profile = PRESET_PROFILES[role];
-                  const Icon = ROLE_ICONS[role];
-                  const active = selectedRole === role;
-                  const count = getRoleAccountCounts()[role] ?? 0;
-                  const limit = ROLE_ACCOUNT_LIMITS[role];
-                  const isFull = limit !== null && count >= limit;
-                  return (
+              <FormField id="reg-email" label="البريد الإلكتروني أو اسم المستخدم">
+                <Input
+                  id="reg-email"
+                  type="text"
+                  dir="ltr"
+                  className="text-end"
+                  placeholder="owner@liv.com"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  required
+                />
+              </FormField>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField id="reg-password" label="كلمة المرور">
+                  <div className="relative">
+                    <Input
+                      id="reg-password"
+                      type={showRegPassword ? "text" : "password"}
+                      dir="ltr"
+                      className="pl-11 pr-3 text-right"
+                      placeholder="8 أحرف على الأقل"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      required
+                    />
                     <button
-                      key={role}
                       type="button"
-                      disabled={isFull}
-                      onClick={() => !isFull && setSelectedRole(role)}
-                      className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
-                        active && !isFull
-                          ? "border-primary bg-primary-soft/60 text-primary ring-1 ring-primary"
-                          : "border-border bg-surface hover:bg-surface-subtle text-muted-foreground"
-                      }`}
+                      onClick={() => setShowRegPassword((prev) => !prev)}
+                      aria-label={showRegPassword ? "إخفاء كلمة المرور" : "إظهار كلمة المرور"}
+                      className="absolute inset-y-0 left-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
                     >
-                      <Icon className="size-4" />
-                      <span className="text-xs font-bold">{profile.label}</span>
-                      {limit !== null && (
-                        <span className="text-[10px] font-semibold num opacity-80">
-                          {isFull ? `مكتمل (${count}/${limit})` : `${count}/${limit}`}
-                        </span>
-                      )}
+                      {showRegPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                     </button>
-                  );
-                })}
+                  </div>
+                </FormField>
+                <FormField id="reg-confirm" label="تأكيد كلمة المرور">
+                  <Input
+                    id="reg-confirm"
+                    type={showRegPassword ? "text" : "password"}
+                    dir="ltr"
+                    className="text-end"
+                    placeholder="••••••••"
+                    value={regConfirm}
+                    onChange={(e) => setRegConfirm(e.target.value)}
+                    required
+                  />
+                </FormField>
               </div>
-            </div>
 
-            <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
-              <UserPlus className="size-4" />
-              <span>إنشاء الحساب والدخول</span>
-              <ArrowLeft className="size-4" />
-            </Button>
-          </form>
-        </TabsContent>
+              <div className="rounded-xl border border-primary/20 bg-primary-soft/40 p-3 text-sm">
+                <p className="font-bold text-foreground">إنشاء حساب المالك الأول</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  الحساب الأول يحصل على صلاحيات المالك. بعد الإعداد، لا يمكن إنشاء حسابات من شاشة
+                  التسجيل العامة؛ تتم إضافة حسابات المديرين والكاشيرية من إعدادات المالك.
+                </p>
+              </div>
+
+              <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
+                <UserPlus className="size-4" />
+                <span>إنشاء الحساب والدخول</span>
+                <ArrowLeft className="size-4" />
+              </Button>
+            </form>
+          </TabsContent>
+        )}
       </Tabs>
     </AuthLayout>
   );

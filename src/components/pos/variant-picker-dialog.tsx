@@ -71,7 +71,8 @@ export function VariantPickerDialog({
                       </Badge>
                     ) : (
                       <span>
-                        المتاح: <strong className="text-foreground num">{formatNumber(v.stock)}</strong>{" "}
+                        المتاح:{" "}
+                        <strong className="text-foreground num">{formatNumber(v.stock)}</strong>{" "}
                         {product.unit}
                       </span>
                     )}

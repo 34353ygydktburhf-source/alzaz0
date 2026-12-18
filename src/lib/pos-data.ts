@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
 import { syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { hasRolePermission } from "@/lib/permissions";
 import {
   addMockCustomer,
   addMockHeldSale,
@@ -25,6 +26,7 @@ import {
   getMockShiftSales,
 } from "@/lib/mock-data";
 import {
+  calculateSaleTotals,
   cartSubtotal,
   DEFAULT_CASHIER_MAX_DISCOUNT_PERCENT,
   expectedDrawerCash,
@@ -49,6 +51,7 @@ export interface ShiftSale {
   payment_method: PaymentMethod;
   total: number;
   created_at: string;
+  cashier_id?: string;
 }
 
 export interface Customer {
@@ -73,6 +76,33 @@ export interface CloseShiftResult {
   expected_cash: number;
   counted_cash: number;
   difference: number;
+}
+
+/**
+ * The current Supabase open_shift RPC accepts opening cash only.
+ * Do not silently discard wallet or machine opening balances in cloud mode.
+ */
+export function validateShiftOpeningBalances(
+  openingCash: number,
+  openingWallet: number,
+  openingMachine: number,
+  isLocalMode: boolean,
+): void {
+  const amounts = [
+    ["النقدية", openingCash],
+    ["المحفظة", openingWallet],
+    ["المكنة", openingMachine],
+  ] as const;
+  for (const [label, amount] of amounts) {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new Error(`رصيد ${label} يجب أن يكون رقمًا صحيحًا غير سالب.`);
+    }
+  }
+  if (!isLocalMode && (round2(openingWallet) > 0 || round2(openingMachine) > 0)) {
+    throw new Error(
+      "الربط السحابي الحالي يدعم عهدة الدرج النقدية فقط. أرصدة المحفظة والمكنة لن تُحفظ حتى يتم تحديث دالة قاعدة البيانات.",
+    );
+  }
 }
 
 export const openShiftQuery = queryOptions({
@@ -196,8 +226,18 @@ export const todaySalesQuery = queryOptions({
       const start = new Date();
       start.setHours(0, 0, 0, 0);
       const startMs = start.getTime();
+      const canViewAll = hasRolePermission(
+        mockUser.role === "admin"
+          ? ["admin"]
+          : mockUser.role === "manager"
+            ? ["manager"]
+            : ["cashier"],
+        "all_invoices",
+      );
       const todayInvoices = getMockInvoices().filter(
-        (inv) => new Date(inv.sale.created_at).getTime() >= startMs,
+        (inv) =>
+          new Date(inv.sale.created_at).getTime() >= startMs &&
+          (canViewAll || inv.sale.cashier_id === mockUser.id),
       );
       return {
         total: round2(todayInvoices.reduce((s, inv) => s + Number(inv.sale.total), 0)),
@@ -206,22 +246,33 @@ export const todaySalesQuery = queryOptions({
     }
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    const { data, error } = await supabase
-      .from("sales")
-      .select("total")
-      .gte("created_at", start.toISOString());
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) return { total: 0, count: 0 };
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id);
+    const roles = (roleRows ?? []).map((row) => row.role);
+    const canViewAll = hasRolePermission(roles, "all_invoices");
+
+    let query = supabase.from("sales").select("total").gte("created_at", start.toISOString());
+    if (!canViewAll) query = query.eq("cashier_id", user.id);
+    const { data, error } = await query;
     if (error) throw error;
-    return { total: data.reduce((s, r) => s + Number(r.total), 0), count: data.length };
+    return { total: data.reduce((sum, row) => sum + Number(row.total), 0), count: data.length };
   },
   staleTime: 5 * 60 * 1000,
 });
 
-export async function openShift(
-  openingCash: number,
-  openingWallet = 0,
-  openingMachine = 0,
-) {
+export async function openShift(openingCash: number, openingWallet = 0, openingMachine = 0) {
   const mockUser = getStoredMockUser();
+  validateShiftOpeningBalances(
+    openingCash,
+    openingWallet,
+    openingMachine,
+    Boolean(mockUser && typeof window !== "undefined"),
+  );
   if (mockUser && typeof window !== "undefined") {
     const shift: Shift = {
       id: "mock-shift-" + Date.now(),
@@ -260,7 +311,8 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       .reduce((a, s) => a + Number(s.total), 0);
     const openingCash = Number(shift.opening_cash) || 0;
     const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
-    const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+    const inShift = (iso?: string) =>
+      !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
     const cashRefundsOnly = getMockReturns()
       .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
       .reduce((a, r) => a + Number(r.total), 0);
@@ -330,15 +382,15 @@ export async function completeSale(input: {
   customerId: string | null;
 }): Promise<SaleResult> {
   const mockUser = getStoredMockUser();
+  const totals = calculateSaleTotals(input.lines, input.discount);
   if (mockUser) {
-    const subtotal = input.lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const total = Math.max(0, subtotal - input.discount);
+    const { subtotal, discount, total } = totals;
     const invoiceNo = nextMockInvoiceNo();
     const saleResult: SaleResult = {
       sale_id: "mock-sale-" + Date.now(),
       invoice_no: invoiceNo,
       subtotal,
-      discount: input.discount,
+      discount,
       total,
       paid_amount: input.paid,
       change_amount: Math.max(0, input.paid - total),
@@ -362,6 +414,7 @@ export async function completeSale(input: {
         payment_method: input.method,
         total,
         created_at: nowIso,
+        cashier_id: mockUser.id,
       });
 
       // Deduct stock and log inventory movement for each sold item
@@ -397,11 +450,12 @@ export async function completeSale(input: {
           created_at: nowIso,
           payment_method: input.method,
           subtotal,
-          discount: input.discount,
+          discount,
           total,
           paid_amount: input.paid,
           change_amount: saleResult.change_amount,
           cashier_name: mockUser.fullName,
+          cashier_id: mockUser.id,
           customer_id: customer?.id ?? null,
           customer_name: customer?.name ?? null,
           customer_phone: customer?.phone ?? null,
@@ -436,7 +490,7 @@ export async function completeSale(input: {
 
   const { data, error } = await supabase.rpc("complete_sale", {
     p_items: input.lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
-    p_discount: input.discount,
+    p_discount: totals.discount,
     p_payment_method: rpcPaymentMethod,
     p_paid: input.paid,
     ...(input.customerId ? { p_customer_id: input.customerId } : {}),

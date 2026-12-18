@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { hasRolePermission } from "@/lib/permissions";
 import {
   addMockCustomerPayment,
   addMockReturn,
@@ -20,7 +21,7 @@ import {
   upsertMockCustomer,
   upsertMockSupplier,
 } from "@/lib/mock-data";
-import type { PaymentMethod } from "@/lib/pos";
+import { asReceivedPaymentMethod, toSupabasePaymentMethod, type PaymentMethod } from "@/lib/pos";
 
 const num = (v: unknown) => Number(v ?? 0);
 
@@ -64,14 +65,32 @@ function dayStartIso(day: string, offsetDays = 0): string {
 }
 
 /** Invoices in a date range (own invoices for cashiers, all for managers and admins). */
-export const invoicesQuery = (range: DateRange) =>
+export const invoicesQuery = (range: DateRange, viewerId?: string) =>
   queryOptions({
-    queryKey: ["invoices", range.from, range.to],
+    queryKey: ["invoices", range.from, range.to, viewerId ?? "anonymous"],
     queryFn: async (): Promise<InvoiceRow[]> => {
-      if (getStoredMockUser()) {
-        const fullInvoices = getMockInvoices();
-        const fullById = new Map(fullInvoices.map((d) => [d.sale.id, d]));
-        const sales = getAllMockSales();
+      const mockUser = getStoredMockUser();
+      if (mockUser) {
+        const canViewAll = hasRolePermission(
+          mockUser.role === "admin"
+            ? ["admin"]
+            : mockUser.role === "manager"
+              ? ["manager"]
+              : ["cashier"],
+          "all_invoices",
+        );
+        const fromIso = dayStartIso(range.from);
+        const toIso = dayStartIso(range.to, 1);
+        const inRange = (createdAt: string) => createdAt >= fromIso && createdAt < toIso;
+        const fullInvoices = getMockInvoices().filter(
+          (invoice) =>
+            inRange(invoice.sale.created_at) &&
+            (canViewAll || invoice.sale.cashier_id === mockUser.id),
+        );
+        const fullById = new Set(fullInvoices.map((invoice) => invoice.sale.id));
+        const sales = getAllMockSales().filter(
+          (sale) => inRange(sale.created_at) && (canViewAll || sale.cashier_id === mockUser.id),
+        );
         const rows: InvoiceRow[] = fullInvoices.map((d) => ({
           id: d.sale.id,
           invoice_no: d.sale.invoice_no,
@@ -81,23 +100,23 @@ export const invoicesQuery = (range: DateRange) =>
           discount: d.sale.discount,
           total: d.sale.total,
           refunded: d.refunded,
-          cashier_id: "mock-cashier",
+          cashier_id: d.sale.cashier_id ?? "",
           cashier_name: d.sale.cashier_name || "الكاشير",
           customer_name: d.sale.customer_name || "عميل نقدي",
           customer_phone: d.sale.customer_phone,
         }));
-        for (const s of sales) {
-          if (!fullById.has(s.id)) {
+        for (const sale of sales) {
+          if (!fullById.has(sale.id)) {
             rows.push({
-              id: s.id,
-              invoice_no: s.invoice_no,
-              created_at: s.created_at,
-              payment_method: s.payment_method,
-              subtotal: s.total,
+              id: sale.id,
+              invoice_no: sale.invoice_no,
+              created_at: sale.created_at,
+              payment_method: sale.payment_method,
+              subtotal: sale.total,
               discount: 0,
-              total: s.total,
+              total: sale.total,
               refunded: 0,
-              cashier_id: "mock-cashier",
+              cashier_id: sale.cashier_id ?? "",
               cashier_name: "الكاشير",
               customer_name: "عميل نقدي",
               customer_phone: null,
@@ -106,7 +125,18 @@ export const invoicesQuery = (range: DateRange) =>
         }
         return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
       }
-      const { data, error } = await supabase
+
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData.user;
+      if (!user) return [];
+      const { data: roleRows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id);
+      const roles = (roleRows ?? []).map((row) => row.role);
+      const canViewAll = hasRolePermission(roles, "all_invoices");
+
+      let query = supabase
         .from("sales")
         .select(
           "id,invoice_no,created_at,payment_method,subtotal,discount,total,cashier_id,cashier:profiles!sales_cashier_id_fkey(full_name),customer:customers!sales_customer_id_fkey(name,phone),sale_returns(total)",
@@ -115,20 +145,23 @@ export const invoicesQuery = (range: DateRange) =>
         .lt("created_at", dayStartIso(range.to, 1))
         .order("created_at", { ascending: false })
         .limit(1000);
+      if (!canViewAll) query = query.eq("cashier_id", user.id);
+
+      const { data, error } = await query;
       if (error) throw error;
-      return data.map((s) => ({
-        id: s.id,
-        invoice_no: Number(s.invoice_no),
-        created_at: s.created_at,
-        payment_method: s.payment_method,
-        subtotal: num(s.subtotal),
-        discount: num(s.discount),
-        total: num(s.total),
-        refunded: (s.sale_returns ?? []).reduce((a, r) => a + num(r.total), 0),
-        cashier_id: s.cashier_id,
-        cashier_name: s.cashier?.full_name ?? "",
-        customer_name: s.customer?.name ?? null,
-        customer_phone: s.customer?.phone ?? null,
+      return data.map((sale) => ({
+        id: sale.id,
+        invoice_no: Number(sale.invoice_no),
+        created_at: sale.created_at,
+        payment_method: sale.payment_method,
+        subtotal: num(sale.subtotal),
+        discount: num(sale.discount),
+        total: num(sale.total),
+        refunded: (sale.sale_returns ?? []).reduce((sum, row) => sum + num(row.total), 0),
+        cashier_id: sale.cashier_id,
+        cashier_name: sale.cashier?.full_name ?? "",
+        customer_name: sale.customer?.name ?? null,
+        customer_phone: sale.customer?.phone ?? null,
       }));
     },
     staleTime: 0,
@@ -155,7 +188,12 @@ export interface InvoiceReturn {
   refund_method: PaymentMethod;
   reason: string;
   cashier_name: string;
-  items: { product_name: string; quantity: number; refund_amount: number }[];
+  items: {
+    sale_item_id?: string;
+    product_name: string;
+    quantity: number;
+    refund_amount: number;
+  }[];
 }
 
 export interface InvoiceDetails {
@@ -170,6 +208,7 @@ export interface InvoiceDetails {
     paid_amount: number;
     change_amount: number;
     cashier_name: string;
+    cashier_id?: string;
     customer_id: string | null;
     customer_name: string | null;
     customer_phone: string | null;
@@ -193,6 +232,7 @@ function parseDetails(raw: unknown): InvoiceDetails {
     reason: String(x["reason"] ?? ""),
     cashier_name: String(x["cashier_name"] ?? ""),
     items: ((x["items"] as J[]) ?? []).map((i) => ({
+      sale_item_id: typeof i["sale_item_id"] === "string" ? i["sale_item_id"] : undefined,
       product_name: String(i["product_name"]),
       quantity: num(i["quantity"]),
       refund_amount: num(i["refund_amount"]),
@@ -210,6 +250,7 @@ function parseDetails(raw: unknown): InvoiceDetails {
       paid_amount: num(s["paid_amount"]),
       change_amount: num(s["change_amount"]),
       cashier_name: String(s["cashier_name"] ?? ""),
+      cashier_id: typeof s["cashier_id"] === "string" ? s["cashier_id"] : undefined,
       customer_id: (s["customer_id"] as string | null) ?? null,
       customer_name: (s["customer_name"] as string | null) ?? null,
       customer_phone: (s["customer_phone"] as string | null) ?? null,
@@ -230,15 +271,47 @@ function parseDetails(raw: unknown): InvoiceDetails {
 }
 
 /** Any staff member can open an invoice by number (needed for returns). */
-export const invoiceDetailsQuery = (invoiceNo: number) =>
+export const invoiceDetailsQuery = (invoiceNo: number, viewerId?: string) =>
   queryOptions({
-    queryKey: ["invoice", invoiceNo],
+    queryKey: ["invoice", invoiceNo, viewerId ?? "anonymous"],
     queryFn: async (): Promise<InvoiceDetails> => {
-      if (getStoredMockUser()) {
+      const mockUser = getStoredMockUser();
+      if (mockUser) {
         const found = getMockInvoiceByNo(invoiceNo);
-        if (!found) throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+        const canViewAll = hasRolePermission(
+          mockUser.role === "admin"
+            ? ["admin"]
+            : mockUser.role === "manager"
+              ? ["manager"]
+              : ["cashier"],
+          "all_invoices",
+        );
+        if (!found || (!canViewAll && found.sale.cashier_id !== mockUser.id)) {
+          throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+        }
         return found;
       }
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData.user;
+      if (!user) throw new Error("يجب تسجيل الدخول لعرض الفاتورة.");
+
+      const { data: roleRows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id);
+      const roles = (roleRows ?? []).map((row) => row.role);
+      const canViewAll = hasRolePermission(roles, "all_invoices");
+
+      const { data: sale, error: saleError } = await supabase
+        .from("sales")
+        .select("cashier_id")
+        .eq("invoice_no", invoiceNo)
+        .maybeSingle();
+      if (saleError) throw saleError;
+      if (!sale || (!canViewAll && sale.cashier_id !== user.id)) {
+        throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+      }
+
       const { data, error } = await supabase.rpc("invoice_details", { p_invoice_no: invoiceNo });
       if (error) throw error;
       return parseDetails(data);
@@ -335,7 +408,8 @@ export const shiftCashMovesQuery = (shiftId: string) =>
         } catch {
           openedMs = 0;
         }
-        const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+        const inShift = (iso?: string) =>
+          !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
         const cashRefunds = getMockReturns()
           .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
           .reduce((a, r) => a + r.total, 0);
@@ -547,14 +621,12 @@ export async function collectCustomerPayment(
   method: PaymentMethod,
   note: string,
 ) {
+  const receivedMethod = asReceivedPaymentMethod(method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      method === "card" || method === "wallet" ? method : "cash";
-    const res = addMockCustomerPayment(customerId, amount, m, note);
+    const res = addMockCustomerPayment(customerId, amount, receivedMethod, note);
     return { payment_no: res.payment_no, amount, balance: res.balance };
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    method === "card" || method === "wallet" || method === "credit" ? method : "cash";
+  const rpcMethod = toSupabasePaymentMethod(receivedMethod);
   const { data, error } = await supabase.rpc("collect_customer_payment", {
     p_customer_id: customerId,
     p_amount: amount,
@@ -734,15 +806,11 @@ export async function createPurchase(input: {
   invoiceDate: string;
   notes: string;
 }) {
+  if (input.paid > 0) asReceivedPaymentMethod(input.method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      input.method === "card" || input.method === "wallet" ? input.method : "cash";
-    return createMockPurchase({ ...input, method: m });
+    return createMockPurchase({ ...input });
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    input.method === "card" || input.method === "wallet" || input.method === "credit"
-      ? input.method
-      : "cash";
+  const rpcMethod = toSupabasePaymentMethod(input.method);
   const { data, error } = await supabase.rpc("create_purchase", {
     p_supplier_id: input.supplierId,
     p_items: input.items,
@@ -767,13 +835,11 @@ export async function recordSupplierPayment(
   method: PaymentMethod,
   note: string,
 ) {
+  const receivedMethod = asReceivedPaymentMethod(method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      method === "card" || method === "wallet" ? method : "cash";
-    return recordMockSupplierPayment(supplierId, amount, m, note);
+    return recordMockSupplierPayment(supplierId, amount, receivedMethod, note);
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    method === "card" || method === "wallet" || method === "credit" ? method : "cash";
+  const rpcMethod = toSupabasePaymentMethod(receivedMethod);
   const { data, error } = await supabase.rpc("record_supplier_payment", {
     p_supplier_id: supplierId,
     p_amount: amount,

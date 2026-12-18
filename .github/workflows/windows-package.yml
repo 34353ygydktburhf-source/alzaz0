@@ -1,0 +1,67 @@
+name: Verify Windows Installer and ZIP
+
+on:
+  push:
+    branches: ["fix/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run unit tests on Windows
+        run: npm run test
+
+      - name: Run local SQLite storage tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Windows installer
+        run: npm run desktop:pack
+
+      - name: Package Windows installer into ZIP
+        shell: pwsh
+        run: |
+          $nsisDir = "src-tauri\target\release\bundle\nsis"
+          $exe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $exe) {
+            $exe = Get-ChildItem -Path $nsisDir -Filter "*.exe" | Select-Object -First 1
+          }
+          if (-not $exe) {
+            throw "No NSIS setup executable found in $nsisDir"
+          }
+          New-Item -ItemType Directory -Force -Path "release-zip" | Out-Null
+          Copy-Item -LiteralPath $exe.FullName -Destination "release-zip\LIV-Cashier-Windows-Setup.exe" -Force
+          Compress-Archive -LiteralPath "release-zip\LIV-Cashier-Windows-Setup.exe" -DestinationPath "release-zip\LIV-Cashier-Windows-Setup.zip" -CompressionLevel Optimal -Force
+          Write-Host "Created installer and shareable ZIP."
+
+      - name: Upload Windows installer and ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIV-Cashier-Windows-Installer-and-ZIP
+          path: |
+            release-zip/LIV-Cashier-Windows-Setup.exe
+            release-zip/LIV-Cashier-Windows-Setup.zip
+          retention-days: 90

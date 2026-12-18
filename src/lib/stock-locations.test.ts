@@ -63,14 +63,18 @@ describe("Dual-Stock (Display vs Warehouse) & Backorder Rules", () => {
 
     // Add external supply directly to display, then validation passes
     addExternalSupply(emptyProd, 2, "display");
-    expect(validateCartStockLocations(r.lines, [emptyProd]).ok).toBe(true);
+    // The refreshed product query reflects the total-stock increase from the supply.
+    const suppliedProduct = { ...emptyProd, stock: 2 };
+    expect(validateCartStockLocations(r.lines, [suppliedProduct]).ok).toBe(true);
   });
 
   it("deducts Display stock after completing a sale", () => {
     setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
     const { lines } = addToCart([], coffee, 4, { allowBackorder: true });
     deductDisplayStockAfterSale(lines, [coffee]);
-    expect(getProductStockSplit(coffee)).toEqual({
+    // The sale has reduced total product stock from 15 to 11 in the refreshed catalogue.
+    const soldProduct = { ...coffee, stock: 11 };
+    expect(getProductStockSplit(soldProduct)).toEqual({
       displayStock: 1,
       warehouseStock: 10,
       totalStock: 11,

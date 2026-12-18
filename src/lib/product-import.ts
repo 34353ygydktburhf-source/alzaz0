@@ -105,8 +105,7 @@ export function parseProductsJsonText(rawText: string): {
     list = parsed;
   } else if (parsed && typeof parsed === "object") {
     const record = parsed as Record<string, unknown>;
-    const candidate =
-      record.products ?? record.items ?? record.data ?? record["المنتجات"];
+    const candidate = record.products ?? record.items ?? record.data ?? record["المنتجات"];
     if (Array.isArray(candidate)) {
       list = candidate;
     }
@@ -138,40 +137,27 @@ export function parseProductsJsonText(rawText: string): {
       continue;
     }
 
-    const barcodeText = toText(
-      pick(obj, ["barcode", "sku", "code", "الباركود", "الكود"]),
-    );
+    const barcodeText = toText(pick(obj, ["barcode", "sku", "code", "الباركود", "الكود"]));
     const price = Math.max(
       0,
       toNumber(pick(obj, ["price", "sale_price", "السعر", "سعر البيع"]), 0),
     );
     const cost = Math.max(
       0,
-      toNumber(
-        pick(obj, ["cost", "cost_price", "buy_price", "التكلفة", "سعر الشراء"]),
-        0,
-      ),
+      toNumber(pick(obj, ["cost", "cost_price", "buy_price", "التكلفة", "سعر الشراء"]), 0),
     );
     const stock = Math.max(
       0,
-      toNumber(
-        pick(obj, ["stock", "quantity", "qty", "الكمية", "المخزون", "الرصيد"]),
-        0,
-      ),
+      toNumber(pick(obj, ["stock", "quantity", "qty", "الكمية", "المخزون", "الرصيد"]), 0),
     );
-    const unit =
-      toText(pick(obj, ["unit", "الوحدة"])) || "قطعة";
+    const unit = toText(pick(obj, ["unit", "الوحدة"])) || "قطعة";
     const minStock = Math.max(
       0,
-      toNumber(
-        pick(obj, ["min_stock", "minStock", "reorder_level", "حد الطلب"]),
-        5,
-      ),
+      toNumber(pick(obj, ["min_stock", "minStock", "reorder_level", "حد الطلب"]), 5),
     );
     const categoryId = toText(pick(obj, ["category_id", "categoryId"])) || null;
     const categoryName =
-      toText(pick(obj, ["category", "category_name", "categoryName", "التصنيف", "القسم"])) ||
-      null;
+      toText(pick(obj, ["category", "category_name", "categoryName", "التصنيف", "القسم"])) || null;
     const rawActive = pick(obj, ["is_active", "active", "نشط"]);
     const isActive =
       typeof rawActive === "boolean"
@@ -198,7 +184,8 @@ export function parseProductsJsonText(rawText: string): {
     return {
       items: [],
       skippedCount,
-      error: "لم يتم العثور على أي منتجات صالحة داخل الملف (يجب أن يحتوي كل منتج على حقل name أو الاسم).",
+      error:
+        "لم يتم العثور على أي منتجات صالحة داخل الملف (يجب أن يحتوي كل منتج على حقل name أو الاسم).",
     };
   }
 
@@ -350,8 +337,8 @@ export function applyProductImport(
     if (!pair) return p;
     const nextCat =
       pair.incoming.category_id || pair.incoming.category_name
-        ? resolveCategoryId(pair.incoming, categories, categoryMap, trackedCreateCategory) ??
-          p.category_id
+        ? (resolveCategoryId(pair.incoming, categories, categoryMap, trackedCreateCategory) ??
+          p.category_id)
         : p.category_id;
     return {
       ...p,

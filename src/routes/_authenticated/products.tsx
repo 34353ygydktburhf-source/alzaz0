@@ -1008,7 +1008,12 @@ function ProductDialog({
             <Field label="اسم المنتج" className="sm:col-span-2">
               <Input value={form.name} onChange={(e) => set("name")(e.target.value)} autoFocus />
               {(() => {
-                const norm = (s: string) => s.trim().toLowerCase().replace(/\u0640/g, "").replace(/\s+/g, " ");
+                const norm = (s: string) =>
+                  s
+                    .trim()
+                    .toLowerCase()
+                    .replace(/\u0640/g, "")
+                    .replace(/\s+/g, " ");
                 const q = norm(form.name);
                 if (q.length < 2) return null;
                 const nameMatch = allProducts.find(
@@ -1402,12 +1407,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
                 تُطبَّق تلقائياً على جميع منتجات هذا القسم
               </p>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setPickerOpen(true)}
-            >
+            <Button type="button" size="sm" variant="outline" onClick={() => setPickerOpen(true)}>
               {iconKey ? "تغيير الأيقونة" : "اختيار أيقونة"}
             </Button>
           </div>

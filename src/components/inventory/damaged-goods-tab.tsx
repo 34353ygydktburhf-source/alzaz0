@@ -145,7 +145,9 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
             <CardTitle className="text-xs text-muted-foreground">إجمالي القطع التالفة</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xl font-black text-destructive num">{formatNumber(totals.totalQty)}</p>
+            <p className="text-xl font-black text-destructive num">
+              {formatNumber(totals.totalQty)}
+            </p>
           </CardContent>
         </Card>
         <Card>
@@ -220,7 +222,9 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
                     </Badge>
                   </TableCell>
                   <TableCell className="num font-bold">{formatNumber(r.quantity)}</TableCell>
-                  <TableCell className="num"><Money value={r.unitCost} /></TableCell>
+                  <TableCell className="num">
+                    <Money value={r.unitCost} />
+                  </TableCell>
                   <TableCell className="num font-bold text-destructive">
                     <Money value={r.totalCostLoss} />
                   </TableCell>

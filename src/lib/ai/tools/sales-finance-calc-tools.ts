@@ -171,7 +171,7 @@ export const getCashRegisterSummaryTool = defineAiTool({
   requiredPermission: "pos",
   requiresConfirmation: false,
   inputSchema: z.object({}),
-  execute: async (_input, ctx): Promise<any> => {
+  execute: async (_input, ctx) => {
     const shift = await ctx.queryClient.ensureQueryData(openShiftQuery);
     if (!shift) {
       return { ok: true, data: { hasOpenShift: false, message: "لا توجد وردية مفتوحة حالياً." } };
@@ -225,6 +225,11 @@ export const getProfitSummaryTool = defineAiTool({
         netProfit: report.netProfit,
         profitMarginPercent:
           report.netSales > 0 ? round2((report.netProfit / report.netSales) * 100) : 0,
+        costBasis: report.costBasis,
+        profitInterpretation:
+          report.costBasis === "current_product_cost"
+            ? "تقديري: التكلفة مبنية على تكلفة المنتج الحالية، وليست تكلفة الشراء المحفوظة وقت البيع."
+            : "تعتمد التكلفة على بيانات تكلفة الفاتورة عند توفرها، مع احتمال استخدام التكلفة الحالية لبعض الفواتير القديمة.",
       },
     };
   },

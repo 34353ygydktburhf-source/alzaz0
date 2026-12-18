@@ -64,12 +64,12 @@ pub struct DesktopStorageManager {
 }
 
 impl DesktopStorageManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
+    pub fn new(app_data_dir: PathBuf) -> Result<Self, String> {
         let data_dir = app_data_dir.join("data");
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
         let config_file = data_dir.join("desktop-config.json");
-        let _ = fs::create_dir_all(&data_dir);
+        fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
 
         let manager = Self {
             data_dir,
@@ -79,8 +79,8 @@ impl DesktopStorageManager {
             io_lock: Mutex::new(()),
         };
 
-        let _ = manager.init_and_migrate_db();
-        manager
+        manager.init_and_migrate_db()?;
+        Ok(manager)
     }
 
     fn open_db(&self) -> rusqlite::Result<Connection> {
@@ -88,7 +88,7 @@ impl DesktopStorageManager {
         conn.busy_timeout(Duration::from_millis(5000))?;
         let _ = conn.execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              CREATE TABLE IF NOT EXISTS kv_store (
                key TEXT PRIMARY KEY,
                value TEXT NOT NULL,
@@ -106,38 +106,40 @@ impl DesktopStorageManager {
 
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))
-            .unwrap_or(0);
+            .map_err(|error| error.to_string())?;
 
         if count == 0 && self.legacy_store_file.exists() {
-            if let Ok(raw) = fs::read_to_string(&self.legacy_store_file) {
-                if let Ok(snapshot) = serde_json::from_str::<HashMap<String, String>>(&raw) {
-                    if !snapshot.is_empty() {
-                        let now = Utc::now().to_rfc3339();
-                        let tx = conn.transaction().map_err(|e| e.to_string())?;
-                        {
-                            let mut stmt = tx
-                                .prepare(
-                                    "INSERT INTO kv_store (key, value, updated_at)
-                                     VALUES (?1, ?2, ?3)
-                                     ON CONFLICT(key) DO UPDATE SET
-                                       value = excluded.value,
-                                       updated_at = excluded.updated_at",
-                                )
-                                .map_err(|e| e.to_string())?;
-                            for (key, value) in &snapshot {
-                                stmt.execute(params![key, value, now])
-                                    .map_err(|e| e.to_string())?;
-                            }
-                        }
-                        tx.commit().map_err(|e| e.to_string())?;
+            let raw = fs::read_to_string(&self.legacy_store_file)
+                .map_err(|error| format!("Failed to read legacy local store: {}", error))?;
+            let snapshot = serde_json::from_str::<HashMap<String, String>>(&raw)
+                .map_err(|error| format!("Legacy local store is invalid JSON: {}", error))?;
 
-                        // Keep legacy JSON safely as a backup copy after successful migration.
-                        let migrated_path = self.data_dir.join("store-data.json.migrated");
-                        if !migrated_path.exists() {
-                            let _ = fs::rename(&self.legacy_store_file, migrated_path);
-                        }
+            if !snapshot.is_empty() {
+                let now = Utc::now().to_rfc3339();
+                let tx = conn.transaction().map_err(|e| e.to_string())?;
+                {
+                    let mut stmt = tx
+                        .prepare(
+                            "INSERT INTO kv_store (key, value, updated_at)
+                             VALUES (?1, ?2, ?3)
+                             ON CONFLICT(key) DO UPDATE SET
+                               value = excluded.value,
+                               updated_at = excluded.updated_at",
+                        )
+                        .map_err(|e| e.to_string())?;
+                    for (key, value) in &snapshot {
+                        stmt.execute(params![key, value, now])
+                            .map_err(|e| e.to_string())?;
                     }
                 }
+                tx.commit().map_err(|e| e.to_string())?;
+            }
+
+            // Keep the legacy file as a recoverable copy only after it has been parsed safely.
+            let migrated_path = self.data_dir.join("store-data.json.migrated");
+            if !migrated_path.exists() {
+                fs::rename(&self.legacy_store_file, migrated_path)
+                    .map_err(|error| error.to_string())?;
             }
         }
 
@@ -241,28 +243,30 @@ impl DesktopStorageManager {
         Ok(resolved_str)
     }
 
-    pub fn load_store_data(&self) -> Option<HashMap<String, String>> {
-        let _guard = self.io_lock.lock().ok()?;
-        let conn = self.open_db().ok()?;
-        let mut stmt = conn.prepare("SELECT key, value FROM kv_store").ok()?;
+    pub fn load_store_data(&self) -> Result<Option<HashMap<String, String>>, String> {
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "Storage lock is unavailable".to_string())?;
+        let conn = self.open_db().map_err(|error| error.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM kv_store")
+            .map_err(|error| error.to_string())?;
         let rows = stmt
             .query_map([], |row| {
                 let key: String = row.get(0)?;
                 let value: String = row.get(1)?;
                 Ok((key, value))
             })
-            .ok()?;
+            .map_err(|error| error.to_string())?;
 
         let mut map = HashMap::new();
-        for row in rows.flatten() {
-            map.insert(row.0, row.1);
+        for row in rows {
+            let (key, value) = row.map_err(|error| error.to_string())?;
+            map.insert(key, value);
         }
 
-        if map.is_empty() {
-            None
-        } else {
-            Some(map)
-        }
+        Ok(if map.is_empty() { None } else { Some(map) })
     }
 
     /// Writes only changed/added keys and removes deleted keys inside one atomic SQLite transaction.
@@ -274,6 +278,13 @@ impl DesktopStorageManager {
 
         let result = (|| -> rusqlite::Result<()> {
             let mut conn = self.open_db()?;
+            let existing_count: i64 =
+                conn.query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))?;
+            if snapshot.is_empty() && existing_count > 0 {
+                // An empty renderer snapshot must never erase an established local database.
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+
             let now = Utc::now().to_rfc3339();
             let tx = conn.transaction()?;
 
@@ -439,10 +450,28 @@ impl DesktopStorageManager {
         list
     }
 
+    /// Resolves a backup path only when it is a regular file directly inside the
+    /// currently configured backup directory. Canonicalization blocks traversal and
+    /// symlink escapes from delete/restore commands exposed to the WebView.
+    fn resolve_backup_file(&self, file_path: &str) -> Option<PathBuf> {
+        let backup_dir = PathBuf::from(self.get_backup_dir()).canonicalize().ok()?;
+        let target = PathBuf::from(file_path).canonicalize().ok()?;
+        let file_name = target.file_name()?.to_str()?;
+        if target.parent()? != backup_dir.as_path()
+            || !file_name.starts_with("liv-backup-")
+            || !file_name.ends_with(".json")
+            || !fs::metadata(&target).ok()?.is_file()
+        {
+            return None;
+        }
+        Some(target)
+    }
+
     pub fn restore_backup(&self, file_path: String) -> Option<HashMap<String, String>> {
         let snapshot = {
             let _guard = self.io_lock.lock().ok()?;
-            let content = fs::read_to_string(&file_path).ok()?;
+            let target = self.resolve_backup_file(&file_path)?;
+            let content = fs::read_to_string(target).ok()?;
             let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
             parsed.snapshot
         };
@@ -460,15 +489,11 @@ impl DesktopStorageManager {
             Err(_) => return false,
         };
 
-        let target = PathBuf::from(&file_path);
-        let file_name = match target.file_name().and_then(|n| n.to_str()) {
-            Some(name) => name,
+        let target = match self.resolve_backup_file(&file_path) {
+            Some(path) => path,
             None => return false,
         };
-        if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
-            return false;
-        }
-        fs::remove_file(&target).is_ok()
+        fs::remove_file(target).is_ok()
     }
 
     pub fn save_export_file(&self, file_name: String, content: String) -> BackupSaveResult {
@@ -506,5 +531,109 @@ impl DesktopStorageManager {
                 backup_dir: None,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_manager() -> (DesktopStorageManager, PathBuf) {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "liv-cashier-storage-test-{}-{}",
+            std::process::id(),
+            unique
+        ));
+        fs::create_dir_all(&root).expect("create temporary storage directory");
+        (
+            DesktopStorageManager::new(root.clone()).expect("initialize temporary local storage"),
+            root,
+        )
+    }
+
+    #[test]
+    fn sqlite_store_round_trips_and_deletes_removed_keys_atomically() {
+        let (manager, root) = test_manager();
+        let mut snapshot = HashMap::new();
+        snapshot.insert("liv:products".to_string(), "[1,2,3]".to_string());
+        snapshot.insert("liv:profile".to_string(), "{\"name\":\"shop\"}".to_string());
+
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot.clone()));
+
+        snapshot.remove("liv:products");
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot.clone()));
+
+        assert!(!manager.save_store_data(HashMap::new()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
+
+        let empty_root = root.join("empty-store");
+        let empty_manager =
+            DesktopStorageManager::new(empty_root).expect("initialize empty store");
+        assert!(empty_manager.save_store_data(HashMap::new()).ok);
+        assert_eq!(empty_manager.load_store_data().unwrap(), None);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_legacy_store_blocks_startup_instead_of_silently_resetting_data() {
+        let root = std::env::temp_dir().join(format!(
+            "liv-cashier-invalid-legacy-{}",
+            std::process::id()
+        ));
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).expect("create legacy data directory");
+        fs::write(data_dir.join("store-data.json"), "{not-valid-json")
+            .expect("write invalid legacy data");
+
+        let result = DesktopStorageManager::new(root.clone());
+        assert!(result.is_err());
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_restore_recovers_the_previous_local_database_snapshot() {
+        let (manager, root) = test_manager();
+        let original = HashMap::from([
+            ("liv:products".to_string(), "[{\"id\":\"p1\"}]".to_string()),
+            ("liv:invoice".to_string(), "{\"invoiceNo\":17}".to_string()),
+        ]);
+        assert!(manager.save_store_data(original.clone()).ok);
+
+        let backup = manager.save_backup(original.clone(), "manual".to_string());
+        assert!(backup.ok);
+        let backup_path = backup.file_path.expect("backup file path");
+
+        let changed = HashMap::from([("liv:products".to_string(), "[]".to_string())]);
+        assert!(manager.save_store_data(changed).ok);
+
+        let restored = manager
+            .restore_backup(backup_path)
+            .expect("restore a backup from the configured backup directory");
+        assert_eq!(restored, original);
+        assert_eq!(manager.load_store_data().unwrap(), Some(original));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_restore_and_delete_reject_files_outside_the_backup_directory() {
+        let (manager, root) = test_manager();
+        let outside_file = root.join("not-a-backup.json");
+        fs::write(&outside_file, "{\"snapshot\":{}}").expect("write outside test file");
+        let outside_path = outside_file.to_string_lossy().to_string();
+
+        assert!(manager.restore_backup(outside_path.clone()).is_none());
+        assert!(!manager.delete_backup(outside_path));
+
+        let _ = fs::remove_dir_all(root);
     }
 }

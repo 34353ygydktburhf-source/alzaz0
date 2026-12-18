@@ -373,7 +373,9 @@ function CustomerDialog({
     onSuccess: (savedId) => {
       const targetId =
         customer?.id ??
-        (typeof savedId === "string" ? savedId : (savedId as unknown as { id?: string } | null | undefined)?.id);
+        (typeof savedId === "string"
+          ? savedId
+          : (savedId as unknown as { id?: string } | null | undefined)?.id);
       if (targetId) saveCustomerProfileExtra(targetId, extra);
       toast.success(customer ? "تم حفظ بروفايل العميل" : "تمت إضافة العميل");
       void qc.invalidateQueries({ queryKey: ["customers"] });

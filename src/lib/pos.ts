@@ -15,6 +15,22 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
   "credit",
 ];
 
+/** Payment methods that represent money actually received (not customer credit). */
+export type ReceivedPaymentMethod = Exclude<PaymentMethod, "credit">;
+
+/** The current Supabase RPC enum has no separate InstaPay or bank-transfer values. */
+export type SupabasePaymentMethod = "cash" | "card" | "wallet" | "credit";
+
+export function asReceivedPaymentMethod(method: PaymentMethod): ReceivedPaymentMethod {
+  if (method === "credit") throw new Error("لا يمكن تسجيل الآجل كدفعة محصلة");
+  return method;
+}
+
+/** Keep electronic transfers out of the cash ledger until the database supports dedicated rails. */
+export function toSupabasePaymentMethod(method: PaymentMethod): SupabasePaymentMethod {
+  return method === "instapay" || method === "transfer" ? "card" : method;
+}
+
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cash: "نقدي (الدرج)",
   card: "بطاقة بنكية",
@@ -154,6 +170,17 @@ export function lineTotal(line: Pick<CartLine, "price" | "quantity">): number {
 
 export function cartSubtotal(lines: CartLine[]): number {
   return round2(lines.reduce((sum, l) => sum + lineTotal(l), 0));
+}
+
+/** Normalizes a requested money discount against the rounded cart subtotal. */
+export function calculateSaleTotals(
+  lines: CartLine[],
+  requestedDiscount: number,
+): { subtotal: number; discount: number; total: number } {
+  const subtotal = cartSubtotal(lines);
+  const safeDiscount = Number.isFinite(requestedDiscount) ? requestedDiscount : 0;
+  const discount = round2(Math.min(subtotal, Math.max(0, safeDiscount)));
+  return { subtotal, discount, total: round2(subtotal - discount) };
 }
 
 export function cartCount(lines: CartLine[]): number {
@@ -383,7 +410,13 @@ export function resumeHeldCart(
 export function applyBatchAllocationsToCart(
   lines: CartLine[],
   product: SellableProduct,
-  allocations: { batchId: string | null; batchLabel?: string; quantity: number; sellPrice: number; costPrice: number }[],
+  allocations: {
+    batchId: string | null;
+    batchLabel?: string;
+    quantity: number;
+    sellPrice: number;
+    costPrice: number;
+  }[],
 ): CartLine[] {
   const withoutProduct = lines.filter((l) => l.productId !== product.id);
   const grouped: CartLine[] = [];
@@ -391,10 +424,16 @@ export function applyBatchAllocationsToCart(
     const qty = round3(a.quantity);
     if (qty <= 0) continue;
     const price = round2(a.sellPrice);
-    const samePriceIdx = grouped.findIndex((g) => Math.abs(g.price - price) < 0.001);
-    if (samePriceIdx >= 0) {
-      const prev = grouped[samePriceIdx]!;
-      grouped[samePriceIdx] = {
+    const cost = round2(a.costPrice);
+    const sameAllocationIdx = grouped.findIndex(
+      (g) =>
+        Math.abs(g.price - price) < 0.001 &&
+        Math.abs(round2(g.cost ?? 0) - cost) < 0.001 &&
+        (g.batchId ?? null) === a.batchId,
+    );
+    if (sameAllocationIdx >= 0) {
+      const prev = grouped[sameAllocationIdx]!;
+      grouped[sameAllocationIdx] = {
         ...prev,
         quantity: round3(prev.quantity + qty),
       };
@@ -405,7 +444,7 @@ export function applyBatchAllocationsToCart(
         unit: product.unit,
         price,
         originalPrice: a.batchId ? undefined : product.originalPrice,
-        cost: round2(a.costPrice),
+        cost,
         batchId: a.batchId,
         batchLabel: a.batchLabel,
         quantity: qty,

@@ -392,6 +392,17 @@ function ReportsPage() {
       ) : viewMode === "ledger" ? (
         /* ══════════════ FULL-SCREEN LEDGER VIEW ══════════════ */
         <div className="space-y-4 animate-in fade-in duration-200">
+          {report.costBasis === "current_product_cost" && (
+            <div
+              role="note"
+              className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-xs leading-6 text-muted-foreground"
+            >
+              <strong className="text-foreground">تنبيه محاسبي:</strong> تكلفة البضاعة والربح هنا
+              تقديريان؛ قاعدة البيانات السحابية لا تحفظ حتى الآن تكلفة الصنف وقت البيع، لذلك يُستخدم
+              سعر التكلفة الحالي. تغيّر تكلفة المنتج أو المرتجعات قد يغيّر الربح التاريخي. لا تعتمد
+              على هذا الرقم كتقرير ربح نهائي.
+            </div>
+          )}
           {/* Compact Summary Strip */}
           <Card className="p-4 bg-surface-subtle/50">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
@@ -579,6 +590,17 @@ function ReportsPage() {
       ) : (
         /* ══════════════ VISUAL CHARTS VIEW ══════════════ */
         <>
+          {report.costBasis === "current_product_cost" && (
+            <div
+              role="note"
+              className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-xs leading-6 text-muted-foreground"
+            >
+              <strong className="text-foreground">تنبيه محاسبي:</strong> تكلفة البضاعة والربح هنا
+              تقديريان؛ قاعدة البيانات السحابية لا تحفظ حتى الآن تكلفة الصنف وقت البيع، لذلك يُستخدم
+              سعر التكلفة الحالي. تغيّر تكلفة المنتج أو المرتجعات قد يغيّر الربح التاريخي. لا تعتمد
+              على هذا الرقم كتقرير ربح نهائي.
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* 1. Net Sales */}
             <Card className="p-5 border-border/80 bg-gradient-to-br from-surface to-primary-soft/15 shadow-xs hover:shadow-md transition-shadow">

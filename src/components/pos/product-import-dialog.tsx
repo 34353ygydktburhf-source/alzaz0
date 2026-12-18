@@ -109,13 +109,7 @@ export function ProductImportDialog({
 
   const handleApply = (mode: "merge" | "replace") => {
     if (!analysis) return;
-    const result = applyProductImport(
-      mode,
-      analysis,
-      existingProducts,
-      categories,
-      createCategory,
-    );
+    const result = applyProductImport(mode, analysis, existingProducts, categories, createCategory);
     onCommit(result.nextProducts, {
       mode,
       addedCount: result.addedCount,
@@ -137,8 +131,8 @@ export function ProductImportDialog({
             استيراد منتجات من ملف JSON
           </DialogTitle>
           <DialogDescription>
-            ارمِ أي ملف JSON للمنتجات (سواء عملته يدوي أو صدّرته). البرنامج هيكتشف الأصناف
-            المتكررة تلقائي بالاسم أو الباركود ويخيرك بين جمع الكميات أو استبدال الكل.
+            ارمِ أي ملف JSON للمنتجات (سواء عملته يدوي أو صدّرته). البرنامج هيكتشف الأصناف المتكررة
+            تلقائي بالاسم أو الباركود ويخيرك بين جمع الكميات أو استبدال الكل.
           </DialogDescription>
         </DialogHeader>
 
@@ -240,8 +234,8 @@ export function ProductImportDialog({
                           {pair.existing.name}
                         </span>
                         <span dir="ltr" className="shrink-0 text-muted-foreground">
-                          {formatNumber(pair.existing.stock)} +{" "}
-                          {formatNumber(pair.incoming.stock)} ={" "}
+                          {formatNumber(pair.existing.stock)} + {formatNumber(pair.incoming.stock)}{" "}
+                          ={" "}
                           <strong className="text-foreground">
                             {formatNumber(pair.combinedStock)}
                           </strong>
@@ -258,8 +252,8 @@ export function ProductImportDialog({
               )}
 
               <p className="text-[11px] text-muted-foreground">
-                سيتم حفظ نسخة احتياطية تلقائية قبل الاستيراد بحيث يمكنك الضغط على «تراجع
-                واستعادة» في أي وقت.
+                سيتم حفظ نسخة احتياطية تلقائية قبل الاستيراد بحيث يمكنك الضغط على «تراجع واستعادة»
+                في أي وقت.
               </p>
             </div>
           )}
@@ -282,21 +276,13 @@ export function ProductImportDialog({
                     <RefreshCw className="size-4" />
                     استبدال الكل ({formatNumber(analysis.allIncoming.length)})
                   </Button>
-                  <Button
-                    type="button"
-                    className="gap-1.5"
-                    onClick={() => handleApply("merge")}
-                  >
+                  <Button type="button" className="gap-1.5" onClick={() => handleApply("merge")}>
                     <Layers className="size-4" />
                     {hasDuplicates ? "دمج وجمع الكميات" : "إضافة على الموجودة"}
                   </Button>
                 </>
               ) : (
-                <Button
-                  type="button"
-                  className="gap-1.5"
-                  onClick={() => handleApply("replace")}
-                >
+                <Button type="button" className="gap-1.5" onClick={() => handleApply("replace")}>
                   <Upload className="size-4" />
                   إضافة {formatNumber(analysis.allIncoming.length)} منتج
                 </Button>

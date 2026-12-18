@@ -372,7 +372,8 @@ function Index() {
               </Badge>
               <p className="text-lg font-black text-foreground">LIV Cashier</p>
               <p className="mt-2 text-xs text-muted-foreground max-w-[240px]">
-                إدارة سريعة للمبيعات، دفعات المخزن، المرتجعات، الخزنة والورديات بدون تعقيد أو استهلاك موارد.
+                إدارة سريعة للمبيعات، دفعات المخزن، المرتجعات، الخزنة والورديات بدون تعقيد أو
+                استهلاك موارد.
               </p>
             </div>
 

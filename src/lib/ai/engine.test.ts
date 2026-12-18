@@ -81,19 +81,37 @@ function seedQueryClient(): QueryClient {
     ],
   );
 
-  qc.setQueryData(["invoice", 1024], {
-    id: "sale-1024",
-    invoice_no: 1024,
-    created_at: "2026-11-24T10:00:00Z",
-    subtotal: 300,
-    discount: 30,
-    total: 270,
-    paid: 300,
-    payment_method: "cash",
+  // invoiceDetailsQuery returns the normalized InvoiceDetails shape with sale nested.
+  qc.setQueryData(["invoice", 1024, "staff-cashier"], {
+    sale: {
+      id: "sale-1024",
+      invoice_no: 1024,
+      created_at: "2026-11-24T10:00:00Z",
+      subtotal: 300,
+      discount: 30,
+      total: 270,
+      paid_amount: 300,
+      change_amount: 0,
+      payment_method: "cash",
+      cashier_name: "كاشير الاختبار",
+      customer_id: null,
+      customer_name: null,
+      customer_phone: null,
+    },
     items: [
-      { id: "si-1", product_id: "p1", name: "قهوة تركي", quantity: 2, price: 150, total: 300 },
+      {
+        id: "si-1",
+        product_id: "p1",
+        product_name: "قهوة تركي",
+        unit: "كجم",
+        unit_price: 150,
+        quantity: 2,
+        line_total: 300,
+        returned_quantity: 0,
+      },
     ],
     returns: [],
+    refunded: 0,
   });
 
   qc.setQueryData(["sales", "today"], { count: 12, total: 4850 });

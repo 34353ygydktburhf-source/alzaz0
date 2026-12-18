@@ -12,6 +12,7 @@ import {
   getWalletTiers,
   saveMachineTiers,
   saveWalletTiers,
+  validateCommissionTiers,
   type CommissionTier,
 } from "@/lib/treasury";
 
@@ -126,7 +127,13 @@ function TierTableCard({
           </div>
         ))}
         {!disabled && (
-          <Button type="button" size="sm" variant="secondary" onClick={addRow} className="gap-1.5 mt-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={addRow}
+            className="gap-1.5 mt-2"
+          >
             <Plus className="size-3.5" />
             إضافة شريحة جديدة
           </Button>
@@ -154,6 +161,11 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setWalletTiers}
         onSave={() => {
+          const validationError = validateCommissionTiers(walletTiers);
+          if (validationError) {
+            toast.error(validationError);
+            return;
+          }
           saveWalletTiers(walletTiers);
           toast.success("تم حفظ شرائح عمولة المحافظ");
         }}
@@ -170,6 +182,11 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setMachineTiers}
         onSave={() => {
+          const validationError = validateCommissionTiers(machineTiers);
+          if (validationError) {
+            toast.error(validationError);
+            return;
+          }
           saveMachineTiers(machineTiers);
           toast.success("تم حفظ شرائح عمولة المكنة");
         }}
