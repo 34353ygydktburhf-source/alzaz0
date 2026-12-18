@@ -60,19 +60,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Could not install gsudo for the medium-integrity Windows smoke test."
           }
-          $gsudoPath = @(
-            "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe",
-            "$env:ProgramFiles\gsudo\gsudo.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $gsudoPath) {
-            $packageRoot = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages"
-            $gsudoPath = Get-ChildItem -Path $packageRoot -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue |
-              Select-Object -First 1 -ExpandProperty FullName
+          $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
+          $searchRoots = @(
+            $env:ProgramFiles,
+            $programFilesX86,
+            (Join-Path $env:LOCALAPPDATA "Programs"),
+            (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages")
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $gsudoPath = $null
+          foreach ($root in $searchRoots) {
+            $candidate = Get-ChildItem -Path $root -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1
+            if ($candidate) {
+              $gsudoPath = $candidate.FullName
+              break
+            }
           }
           if (-not $gsudoPath) {
-            throw "gsudo was installed but its executable could not be located."
+            throw "gsudo was installed but its executable could not be located in the standard Windows install roots."
           }
-          Add-Content -Path $env:GITHUB_PATH -Value (Split-Path -Parent $gsudoPath)
+          Add-Content -Path $env:GITHUB_ENV -Value "LIV_GSUDO_PATH=$gsudoPath"
           Write-Host "Using gsudo: $gsudoPath"
 
       - name: Verify installer, install app, and check rendered window
@@ -91,7 +98,7 @@ jobs:
             $env:LIV_CASHIER_MEDIUM_INTEGRITY = "1"
             $env:LIV_CASHIER_VERIFY_SCRIPT = $scriptPath
             Write-Host "Re-running the installed-app smoke test at Medium integrity for WebView2 Runtime 150+ compatibility."
-            gsudo --integrity Medium {
+            & $env:LIV_GSUDO_PATH --integrity Medium {
               & "$PSHOME\pwsh.exe" -NoProfile -File $env:LIV_CASHIER_VERIFY_SCRIPT
             }
             if ($LASTEXITCODE -ne 0) {
