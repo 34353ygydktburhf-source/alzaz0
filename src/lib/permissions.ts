@@ -201,6 +201,8 @@ export interface StaffMemberRecord {
   role: AppRole;
   status: "active" | "inactive";
   joinedDate: string;
+  /** True only when a real local sign-in account is linked to this profile. */
+  hasLoginAccount?: boolean;
 }
 
 const STAFF_STORAGE_KEY = "liv:staff-directory-v1";
