@@ -29,11 +29,8 @@ import {
   getLocalAccounts,
   getRememberedLogin,
   getStoredMockUser,
-  hasAnyLocalAccount,
   loginLocalAccount,
   PRESET_PROFILES,
-  getRoleAccountCounts,
-  ROLE_ACCOUNT_LIMITS,
   registerLocalAccount,
   saveRememberedLogin,
 } from "@/lib/mock-auth";
@@ -55,8 +52,6 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-const ROLES_LIST: AppRole[] = ["admin", "manager", "cashier"];
-
 const ROLE_ICONS: Record<AppRole, React.ComponentType<{ className?: string }>> = {
   admin: Crown,
   manager: UserCheck,
@@ -70,8 +65,9 @@ export function AuthPage() {
   const savedAccounts = useMemo(() => getLocalAccounts(), []);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
+  const canBootstrapOwner = !savedAccounts.some((account) => account.role === "admin");
   const [activeTab, setActiveTab] = useState<"login" | "register">(() =>
-    hasAnyLocalAccount() ? "login" : "register",
+    savedAccounts.length > 0 ? "login" : "register",
   );
   const [loginEmail, setLoginEmail] = useState(() => initialRemembered.email);
   const [loginPassword, setLoginPassword] = useState("");
@@ -83,7 +79,6 @@ export function AuthPage() {
   const [regPassword, setRegPassword] = useState("");
   const [regConfirm, setRegConfirm] = useState("");
   const [showRegPassword, setShowRegPassword] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<AppRole>("admin");
   const [loading, setLoading] = useState(false);
 
   const goNext = useCallback(
@@ -131,7 +126,7 @@ export function AuthPage() {
         fullName: regName,
         email: regEmail,
         password: regPassword,
-        role: selectedRole,
+        role: "admin",
       });
       saveRememberedLogin(user.email, rememberMe);
       toast.success(`تم إنشاء الحساب وتسجيل الدخول بنجاح: ${user.fullName}`);
@@ -162,15 +157,22 @@ export function AuthPage() {
         className="mt-6"
         dir="rtl"
       >
-        <TabsList className="grid h-11 w-full grid-cols-2 rounded-xl bg-surface-subtle p-1">
-          <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
-            تسجيل الدخول
-          </TabsTrigger>
-          <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
-            إنشاء حساب جديد
-          </TabsTrigger>
+        <TabsList
+          className={`grid h-11 w-full rounded-xl bg-surface-subtle p-1 ${canBootstrapOwner && savedAccounts.length > 0 ? "grid-cols-2" : "grid-cols-1"}`}
+        >
+          {savedAccounts.length > 0 && (
+            <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
+              تسجيل الدخول
+            </TabsTrigger>
+          )}
+          {canBootstrapOwner && (
+            <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
+              إعداد حساب المالك
+            </TabsTrigger>
+          )}
         </TabsList>
 
+        {savedAccounts.length > 0 && (
         <TabsContent value="login" className="mt-5">
           {savedAccounts.length > 0 && (
             <div className="mb-4 rounded-xl border border-border bg-surface-subtle/50 p-3 space-y-2">
@@ -270,7 +272,9 @@ export function AuthPage() {
             </Button>
           </form>
         </TabsContent>
+        )}
 
+        {canBootstrapOwner && (
         <TabsContent value="register" className="mt-5">
           <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
             <FormField id="reg-name" label="الاسم الكامل">
@@ -304,7 +308,7 @@ export function AuthPage() {
                     type={showRegPassword ? "text" : "password"}
                     dir="ltr"
                     className="pl-11 pr-3 text-right"
-                    placeholder="4 أحرف على الأقل"
+                    placeholder="8 أحرف على الأقل"
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     required
@@ -333,39 +337,14 @@ export function AuthPage() {
               </FormField>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">الصلاحية المطلوبة</label>
-              <div className="grid grid-cols-3 gap-2">
-                {ROLES_LIST.map((role) => {
-                  const profile = PRESET_PROFILES[role];
-                  const Icon = ROLE_ICONS[role];
-                  const active = selectedRole === role;
-                  const count = getRoleAccountCounts()[role] ?? 0;
-                  const limit = ROLE_ACCOUNT_LIMITS[role];
-                  const isFull = limit !== null && count >= limit;
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      disabled={isFull}
-                      onClick={() => !isFull && setSelectedRole(role)}
-                      className={`flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition-all disabled:cursor-not-allowed disabled:opacity-45 ${
-                        active && !isFull
-                          ? "border-primary bg-primary-soft/60 text-primary ring-1 ring-primary"
-                          : "border-border bg-surface hover:bg-surface-subtle text-muted-foreground"
-                      }`}
-                    >
-                      <Icon className="size-4" />
-                      <span className="text-xs font-bold">{profile.label}</span>
-                      {limit !== null && (
-                        <span className="text-[10px] font-semibold num opacity-80">
-                          {isFull ? `مكتمل (${count}/${limit})` : `${count}/${limit}`}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="rounded-xl border border-primary/20 bg-primary-soft/40 p-3 text-sm">
+              <p className="font-bold text-foreground">إنشاء حساب المالك الأول</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                الحساب الأول يحصل على صلاحيات المالك. بعد الإعداد، لا يمكن إنشاء حسابات من شاشة التسجيل العامة؛
+                تتم إضافة حسابات المديرين والكاشيرية من إعدادات المالك.
+              </p>
+            </div>
+
             </div>
 
             <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
@@ -375,6 +354,7 @@ export function AuthPage() {
             </Button>
           </form>
         </TabsContent>
+        )}
       </Tabs>
     </AuthLayout>
   );
