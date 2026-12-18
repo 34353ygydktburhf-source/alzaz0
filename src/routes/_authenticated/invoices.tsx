@@ -59,11 +59,10 @@ import { pageMeta } from "@/lib/seo";
 
 export const Route = createFileRoute("/_authenticated/invoices")({
   head: () => ({ meta: pageMeta("الفواتير", "سجل فواتير المبيعات والبحث فيها وإعادة طباعتها.") }),
-  loader: ({ context }) =>
-    Promise.all([
-      context.queryClient.ensureQueryData(invoicesQuery(defaultInvoiceRange())),
-      context.queryClient.ensureQueryData(currentStaffQuery),
-    ]),
+  loader: async ({ context }) => {
+    const staff = await context.queryClient.ensureQueryData(currentStaffQuery);
+    await context.queryClient.ensureQueryData(invoicesQuery(defaultInvoiceRange(), staff?.id));
+  },
   component: InvoicesPage,
   errorComponent: ({ error }) => <ErrorBox error={error} />,
 });
@@ -88,7 +87,7 @@ function InvoicesPage() {
   const isOwner = staff?.roles.includes("admin") ?? false;
   const [range, setRange] = useState<DateRange>(defaultInvoiceRange);
   const { data: invoices = [], isFetching, refetch } = useQuery({
-    ...invoicesQuery(range),
+    ...invoicesQuery(range, staff?.id),
     placeholderData: keepPreviousData,
   });
   const [search, setSearch] = useState("");
@@ -523,7 +522,7 @@ function InvoicesPage() {
           </div>
         )}
       </Card>
-      {open !== null && <InvoiceDetailsDialog invoiceNo={open} onClose={() => setOpen(null)} />}
+      {open !== null && <InvoiceDetailsDialog invoiceNo={open} viewerId={staff?.id} onClose={() => setOpen(null)} />}
         </>
       )}
       <ConfirmDialog
