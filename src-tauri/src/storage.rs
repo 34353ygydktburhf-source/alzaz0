@@ -64,12 +64,12 @@ pub struct DesktopStorageManager {
 }
 
 impl DesktopStorageManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
+    pub fn new(app_data_dir: PathBuf) -> Result<Self, String> {
         let data_dir = app_data_dir.join("data");
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
         let config_file = data_dir.join("desktop-config.json");
-        let _ = fs::create_dir_all(&data_dir);
+        fs::create_dir_all(&data_dir).map_err(|error| error.to_string())?;
 
         let manager = Self {
             data_dir,
@@ -79,8 +79,8 @@ impl DesktopStorageManager {
             io_lock: Mutex::new(()),
         };
 
-        let _ = manager.init_and_migrate_db();
-        manager
+        manager.init_and_migrate_db()?;
+        Ok(manager)
     }
 
     fn open_db(&self) -> rusqlite::Result<Connection> {
@@ -109,35 +109,37 @@ impl DesktopStorageManager {
             .unwrap_or(0);
 
         if count == 0 && self.legacy_store_file.exists() {
-            if let Ok(raw) = fs::read_to_string(&self.legacy_store_file) {
-                if let Ok(snapshot) = serde_json::from_str::<HashMap<String, String>>(&raw) {
-                    if !snapshot.is_empty() {
-                        let now = Utc::now().to_rfc3339();
-                        let tx = conn.transaction().map_err(|e| e.to_string())?;
-                        {
-                            let mut stmt = tx
-                                .prepare(
-                                    "INSERT INTO kv_store (key, value, updated_at)
-                                     VALUES (?1, ?2, ?3)
-                                     ON CONFLICT(key) DO UPDATE SET
-                                       value = excluded.value,
-                                       updated_at = excluded.updated_at",
-                                )
-                                .map_err(|e| e.to_string())?;
-                            for (key, value) in &snapshot {
-                                stmt.execute(params![key, value, now])
-                                    .map_err(|e| e.to_string())?;
-                            }
-                        }
-                        tx.commit().map_err(|e| e.to_string())?;
+            let raw = fs::read_to_string(&self.legacy_store_file)
+                .map_err(|error| format!("Failed to read legacy local store: {}", error))?;
+            let snapshot = serde_json::from_str::<HashMap<String, String>>(&raw)
+                .map_err(|error| format!("Legacy local store is invalid JSON: {}", error))?;
 
-                        // Keep legacy JSON safely as a backup copy after successful migration.
-                        let migrated_path = self.data_dir.join("store-data.json.migrated");
-                        if !migrated_path.exists() {
-                            let _ = fs::rename(&self.legacy_store_file, migrated_path);
-                        }
+            if !snapshot.is_empty() {
+                let now = Utc::now().to_rfc3339();
+                let tx = conn.transaction().map_err(|e| e.to_string())?;
+                {
+                    let mut stmt = tx
+                        .prepare(
+                            "INSERT INTO kv_store (key, value, updated_at)
+                             VALUES (?1, ?2, ?3)
+                             ON CONFLICT(key) DO UPDATE SET
+                               value = excluded.value,
+                               updated_at = excluded.updated_at",
+                        )
+                        .map_err(|e| e.to_string())?;
+                    for (key, value) in &snapshot {
+                        stmt.execute(params![key, value, now])
+                            .map_err(|e| e.to_string())?;
                     }
                 }
+                tx.commit().map_err(|e| e.to_string())?;
+            }
+
+            // Keep the legacy file as a recoverable copy only after it has been parsed safely.
+            let migrated_path = self.data_dir.join("store-data.json.migrated");
+            if !migrated_path.exists() {
+                fs::rename(&self.legacy_store_file, migrated_path)
+                    .map_err(|error| error.to_string())?;
             }
         }
 
@@ -548,7 +550,7 @@ mod tests {
             unique
         ));
         fs::create_dir_all(&root).expect("create temporary storage directory");
-        (DesktopStorageManager::new(root.clone()), root)
+        (DesktopStorageManager::new(root.clone()).expect("initialize temporary local storage"), root)
     }
 
     #[test]
@@ -569,9 +571,26 @@ mod tests {
         assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
 
         let empty_root = root.join("empty-store");
-        let empty_manager = DesktopStorageManager::new(empty_root);
+        let empty_manager = DesktopStorageManager::new(empty_root).expect("initialize empty store");
         assert!(empty_manager.save_store_data(HashMap::new()).ok);
         assert_eq!(empty_manager.load_store_data().unwrap(), None);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_legacy_store_blocks_startup_instead_of_silently_resetting_data() {
+        let root = std::env::temp_dir().join(format!(
+            "liv-cashier-invalid-legacy-{}",
+            std::process::id()
+        ));
+        let data_dir = root.join("data");
+        fs::create_dir_all(&data_dir).expect("create legacy data directory");
+        fs::write(data_dir.join("store-data.json"), "{not-valid-json")
+            .expect("write invalid legacy data");
+
+        let result = DesktopStorageManager::new(root.clone());
+        assert!(result.is_err());
 
         let _ = fs::remove_dir_all(root);
     }
