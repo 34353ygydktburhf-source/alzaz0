@@ -206,11 +206,19 @@ export async function registerLocalAccount(input: {
   const email = input.email.trim().toLowerCase();
   if (!fullName) throw new Error("يرجى إدخال الاسم الكامل.");
   if (!email) throw new Error("يرجى إدخال البريد الإلكتروني أو اسم المستخدم.");
-  if (input.password.length < 4) throw new Error("كلمة المرور يجب أن تكون 4 أحرف على الأقل.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
 
   const accounts = readAccountsRaw();
   if (accounts.some((a) => a.email.toLowerCase() === email)) {
     throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
+  }
+  // Public registration is only for initial owner setup. Once an owner exists,
+  // all additional staff accounts must be provisioned by the signed-in owner.
+  if (accounts.some((a) => a.role === "admin")) {
+    throw new Error("تم إعداد حساب المالك بالفعل. اطلب من المالك إنشاء حساب الموظف من الإعدادات.");
+  }
+  if (input.role !== "admin") {
+    throw new Error("يجب أن يكون أول حساب محلي هو حساب المالك.");
   }
   const roleLimit = ROLE_ACCOUNT_LIMITS[input.role];
   if (roleLimit !== null) {
@@ -245,6 +253,49 @@ export async function registerLocalAccount(input: {
   };
   setStoredMockUser(session);
   return session;
+}
+
+/** Creates a staff login account only from an authenticated local owner session. */
+export async function createLocalStaffAccount(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  role: "manager" | "cashier";
+}): Promise<LocalAccountPublic> {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("إنشاء حسابات الموظفين متاح لحساب المالك فقط.");
+  }
+
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!fullName) throw new Error("يرجى إدخال اسم الموظف.");
+  if (!email) throw new Error("يرجى إدخال البريد الإلكتروني أو اسم المستخدم.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
+
+  const accounts = readAccountsRaw();
+  if (accounts.some((a) => a.email.toLowerCase() === email)) {
+    throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
+  }
+  if (!canRegisterRole(input.role)) {
+    throw new Error("تم الوصول للحد الأقصى لحسابات المدير.");
+  }
+
+  const salt = generateSalt();
+  const passwordHash = await hashPassword(input.password, salt);
+  const record: StoredLocalAccount = {
+    id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    fullName,
+    email,
+    role: input.role,
+    salt,
+    passwordHash,
+    createdAt: new Date().toISOString(),
+  };
+  writeAccountsRaw([...accounts, record]);
+
+  const { id, fullName: name, email: accountEmail, role, createdAt } = record;
+  return { id, fullName: name, email: accountEmail, role, createdAt };
 }
 
 export async function loginLocalAccount(
@@ -325,8 +376,8 @@ export async function updateLocalAccountPassword(
   accountId: string,
   newPassword: string,
 ): Promise<void> {
-  if (newPassword.length < 4) {
-    throw new Error("كلمة المرور الجديدة يجب أن تكون 4 أحرف على الأقل.");
+  if (newPassword.length < 8) {
+    throw new Error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.");
   }
   const accounts = readAccountsRaw();
   const idx = accounts.findIndex((a) => a.id === accountId);
