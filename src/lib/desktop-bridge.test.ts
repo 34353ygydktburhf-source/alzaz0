@@ -6,6 +6,7 @@ import {
   hydrateFromDesktopDisk,
   initTauriDesktopBridge,
   syncSnapshotToDesktopDisk,
+  triggerDesktopBackup,
 } from "./desktop-bridge";
 
 describe("Windows desktop local persistence bridge", () => {
@@ -83,6 +84,23 @@ describe("Windows desktop local persistence bridge", () => {
     initTauriDesktopBridge();
 
     await expect(hydrateFromDesktopDisk()).rejects.toThrow("SQLite read failed");
+  });
+
+  it("does not create a backup when the SQLite save fails", async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === "save_store_data") return { ok: false };
+      if (command === "save_backup") return { ok: true, filePath: "backup.json" };
+      return undefined;
+    });
+
+    window.__TAURI_INTERNALS__ = {
+      invoke: invoke as unknown as NonNullable<Window["__TAURI_INTERNALS"]>["invoke"],
+    };
+    initTauriDesktopBridge();
+
+    localStorage.setItem("liv:invoice", "invoice");
+    await expect(triggerDesktopBackup("manual")).resolves.toEqual({ ok: false });
+    expect(invoke).not.toHaveBeenCalledWith("save_backup", expect.anything());
   });
 
   it("forces pending and current data to disk before allowing shutdown", async () => {
