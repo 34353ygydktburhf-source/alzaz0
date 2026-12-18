@@ -416,7 +416,7 @@ export function applyBatchAllocationsToCart(
     );
     if (sameAllocationIdx >= 0) {
       const prev = grouped[sameAllocationIdx]!;
-      grouped[samePriceIdx] = {
+      grouped[sameAllocationIdx] = {
         ...prev,
         quantity: round3(prev.quantity + qty),
       };
