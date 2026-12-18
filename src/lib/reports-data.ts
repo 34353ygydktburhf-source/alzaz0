@@ -61,6 +61,8 @@ export interface RecentInvoiceRow {
 }
 
 export interface FinancialReportData {
+  /** Source used to value sold goods in the COGS/profit calculation. */
+  costBasis: "stored_sale_cost_with_legacy_fallback" | "current_product_cost";
   grossSales: number;
   discounts: number;
   productDiscounts: number;
@@ -466,6 +468,7 @@ export const financialReportQuery = (range: DateRange) =>
           .slice(0, 6);
 
         return {
+          costBasis: "stored_sale_cost_with_legacy_fallback",
           grossSales: round2(subtotalSum + productDiscounts),
           discounts,
           productDiscounts,
@@ -662,6 +665,7 @@ export const financialReportQuery = (range: DateRange) =>
       );
 
       return {
+        costBasis: "current_product_cost",
         grossSales: round2(grossSales + productDiscounts),
         discounts,
         productDiscounts,
@@ -691,6 +695,12 @@ export function exportReportToCsv(data: FinancialReportData, range: DateRange): 
     ["إجمالي الخصومات", String(data.discounts)],
     ["إجمالي المرتجعات", String(data.refunds)],
     ["صافي المبيعات", String(data.netSales)],
+    [
+      "أساس التكلفة",
+      data.costBasis === "current_product_cost"
+        ? "تكلفة المنتج الحالية وقت إعداد التقرير وليست التكلفة المحفوظة وقت البيع"
+        : "تكلفة الفاتورة المحفوظة عند توفرها؛ قد تستخدم تكلفة المنتج الحالية للفواتير القديمة",
+    ],
     ["التكلفة التقديرية للبضاعة", String(data.estimatedCost)],
     ["صافي الربح التقديري", String(data.netProfit)],
     ["هامش الربح (%)", `${data.profitMargin}%`],
