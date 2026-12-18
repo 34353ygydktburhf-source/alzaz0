@@ -158,7 +158,7 @@ export function AuthPage() {
         dir="rtl"
       >
         <TabsList
-          className={`grid h-11 w-full rounded-xl bg-surface-subtle p-1 ${canBootstrapOwner ? "grid-cols-1" : "grid-cols-1"}`}
+          className="grid h-11 w-full grid-cols-1 rounded-xl bg-surface-subtle p-1"
         >
           {savedAccounts.length > 0 && (
             <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
@@ -338,7 +338,7 @@ export function AuthPage() {
             </div>
 
             <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
-              <UserPlus className="size-4" />
+              <Crown className="size-4" />
               <span>إنشاء الحساب والدخول</span>
               <ArrowLeft className="size-4" />
             </Button>
