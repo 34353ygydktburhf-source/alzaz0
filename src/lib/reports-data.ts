@@ -210,7 +210,7 @@ export const financialReportQuery = (range: DateRange) =>
         const refunds = round2(
           periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
         );
-        const netSales = round2(Math.max(0, totalCollected - refunds));
+        const netSales = round2(totalCollected - refunds);
         const periodExpenses = round2(
           periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
         );
@@ -341,7 +341,7 @@ export const financialReportQuery = (range: DateRange) =>
           const refundedAmount = round2(
             matchingRefunds.reduce((acc, r) => acc + Number(r.total), 0),
           );
-          const netMethodAmount = round2(Math.max(0, collected - refundedAmount));
+          const netMethodAmount = round2(collected - refundedAmount);
           const methodCost = round2(
             matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0) -
               (returnCostByPaymentMethod.get(m) ?? 0),
@@ -426,7 +426,7 @@ export const financialReportQuery = (range: DateRange) =>
 
         const dailySeries: DailyPoint[] = daysList.map((day) => {
           const row = getDay(day);
-          const dayNetSales = round2(Math.max(0, row.sales - row.refunds));
+          const dayNetSales = round2(row.sales - row.refunds);
           return {
             date: day,
             label: shortDayLabel(day),
