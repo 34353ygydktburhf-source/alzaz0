@@ -75,12 +75,14 @@ export function toReceiptData(d: InvoiceDetails): ReceiptData {
 /** Invoice items, returns and actions (reprint, return). Opened by invoice number. */
 export function InvoiceDetailsDialog({
   invoiceNo,
+  viewerId,
   onClose,
 }: {
   invoiceNo: number;
+  viewerId?: string;
   onClose: () => void;
 }) {
-  const { data, error, isPending } = useQuery(invoiceDetailsQuery(invoiceNo));
+  const { data, error, isPending } = useQuery(invoiceDetailsQuery(invoiceNo, viewerId));
   const [printing, setPrinting] = useState(false);
   const fullyReturned = data
     ? data.items.every((i) => remainingQuantity(i.quantity, i.returned_quantity) === 0)
