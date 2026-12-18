@@ -215,12 +215,24 @@ export const todaySalesQuery = queryOptions({
     }
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    const { data, error } = await supabase
+    const { data: userData } = await supabase.auth.getUser();
+    const user = userData.user;
+    if (!user) return { total: 0, count: 0 };
+    const { data: roleRows } = await supabase
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", user.id);
+    const roles = (roleRows ?? []).map((row) => row.role);
+    const canViewAll = hasRolePermission(roles, "all_invoices");
+
+    let query = supabase
       .from("sales")
       .select("total")
       .gte("created_at", start.toISOString());
+    if (!canViewAll) query = query.eq("cashier_id", user.id);
+    const { data, error } = await query;
     if (error) throw error;
-    return { total: data.reduce((s, r) => s + Number(r.total), 0), count: data.length };
+    return { total: data.reduce((sum, row) => sum + Number(row.total), 0), count: data.length };
   },
   staleTime: 5 * 60 * 1000,
 });
