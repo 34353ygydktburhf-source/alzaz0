@@ -20,7 +20,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import { LivAiOrb, type LivAiOrbState } from "@/components/ai/liv-ai-orb";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { assetUrl, isDesktopApp } from "@/lib/desktop-bridge";
@@ -69,7 +68,7 @@ const APP_MODULES = [
   },
 ];
 
-const ORB_DEMO_STATES: Array<{ state: LivAiOrbState; label: string; hint: string }> = [
+const ORB_DEMO_STATES: Array<{ state: string; label: string; hint: string }> = [
   { state: "idle", label: "استعداد", hint: "جاهز لاستقبال أوامر البحث والحسابات فوراً" },
   { state: "listening", label: "العدسة / التعليم", hint: "يفحص العناصر أو يشرح الأزرار للمبتدئين" },
   {
@@ -85,7 +84,7 @@ const ORB_DEMO_STATES: Array<{ state: LivAiOrbState; label: string; hint: string
 ];
 
 function Index() {
-  const [demoOrbState, setDemoOrbState] = useState<LivAiOrbState>("idle");
+  const [demoOrbState, setDemoOrbState] = useState<string>("idle");
   const [demoCart, setDemoCart] = useState<Array<{ name: string; price: number; qty: number }>>([
     { name: "قهوة تركي سادة 250جم", price: 150, qty: 2 },
     { name: "شاي أخضر فاخر", price: 80, qty: 1 },
@@ -363,36 +362,18 @@ function Index() {
               </div>
             </div>
 
-            {/* Center Column: Enlarged Interactive Particle Orb */}
-            <div className="flex flex-col items-center justify-center text-center order-1 lg:order-2">
+            {/* Center Column: Clean static core summary (AI Orb removed for zero overhead) */}
+            <div className="flex flex-col items-center justify-center text-center order-1 lg:order-2 rounded-2xl border border-border bg-card p-6 shadow-sm">
               <Badge
                 variant="outline"
                 className="mb-3 border-primary/30 bg-primary-soft text-primary text-[11px] font-bold"
               >
-                المساعد الذكي المدمج · LIV AI
+                نظام نقاط البيع والمحاسبة
               </Badge>
-
-              <div className="relative flex items-center justify-center py-2">
-                <div className="absolute size-56 rounded-full bg-gradient-to-b from-amber-500/15 via-primary/10 to-transparent blur-2xl pointer-events-none" />
-                <LivAiOrb state={demoOrbState} size={200} className="cursor-pointer" />
-              </div>
-
-              <p className="mt-2 text-xs font-bold text-foreground">{activeOrbMeta.hint}</p>
-
-              <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-                {ORB_DEMO_STATES.map((s) => (
-                  <Button
-                    key={s.state}
-                    type="button"
-                    size="sm"
-                    variant={demoOrbState === s.state ? "default" : "outline"}
-                    onClick={() => setDemoOrbState(s.state)}
-                    className="h-7 px-2.5 text-[11px] font-bold rounded-full"
-                  >
-                    {s.label}
-                  </Button>
-                ))}
-              </div>
+              <p className="text-lg font-black text-foreground">LIV Cashier</p>
+              <p className="mt-2 text-xs text-muted-foreground max-w-[240px]">
+                إدارة سريعة للمبيعات، دفعات المخزن، المرتجعات، الخزنة والورديات بدون تعقيد أو استهلاك موارد.
+              </p>
             </div>
 
             {/* Right Column: Interactive Guide & RBAC */}

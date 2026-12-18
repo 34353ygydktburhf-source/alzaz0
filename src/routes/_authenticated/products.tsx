@@ -1,3 +1,4 @@
+import { shortUnit } from "@/lib/format";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -716,7 +717,7 @@ function ProductsPage() {
                       </span>
                     </TableCell>
                     <TableCell className="num font-bold">
-                      {formatNumber(p.stock, 2).replace(/[.,٫]0+$/, "")} {p.unit}
+                      {formatNumber(p.stock, 2).replace(/[.,٫]0+$/, "")} {shortUnit(p.unit)}
                     </TableCell>
                     <TableCell>
                       <Badge variant={!p.is_active ? "outline" : statusVariant[s]}>

@@ -1,3 +1,4 @@
+import { shortUnit } from "@/lib/format";
 import { addStockBatch, deleteStockBatch, getProductBatchesLIFO } from "@/lib/stock-batches";
 import { DamagedGoodsTab } from "@/components/inventory/damaged-goods-tab";
 import { saveExportedFile } from "@/lib/desktop-bridge";
@@ -536,13 +537,13 @@ function InventoryPage() {
                           </div>
                         </TableCell>
                         <TableCell className="num font-bold text-foreground">
-                          {qty(split.displayStock)} {p.unit}
+                          {qty(split.displayStock)} {shortUnit(p.unit)}
                         </TableCell>
                         <TableCell className="num font-bold text-primary">
-                          {qty(split.warehouseStock)} {p.unit}
+                          {qty(split.warehouseStock)} {shortUnit(p.unit)}
                         </TableCell>
                         <TableCell className="num font-black text-foreground">
-                          {qty(split.totalStock)} {p.unit}
+                          {qty(split.totalStock)} {shortUnit(p.unit)}
                         </TableCell>
                         <TableCell className="num text-muted-foreground font-semibold">
                           {qty(p.min_stock)}

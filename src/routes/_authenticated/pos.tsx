@@ -1,3 +1,4 @@
+import { shortUnit } from "@/lib/format";
 import { hasRolePermission } from "@/lib/permissions";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { QuickOperationsDialog, type QuickOperationTab } from "@/components/pos/quick-operations-dialog";
@@ -1320,11 +1321,11 @@ function Register({ shift }: { shift: Shift }) {
                           </span>
                         ) : lowStock ? (
                           <span className="rounded-full bg-warning/20 px-2.5 py-0.5 text-[11px] font-extrabold text-warning border border-warning/30 num">
-                            عرض: {qty(split.displayStock)} {p.unit}
+                            عرض: {qty(split.displayStock)} {shortUnit(p.unit)}
                           </span>
                         ) : (
                           <span className="rounded-full bg-surface-subtle px-2.5 py-0.5 text-[11px] font-semibold text-foreground/80 border border-border/60 num">
-                            عرض: {qty(split.displayStock)} {p.unit}
+                            عرض: {qty(split.displayStock)} {shortUnit(p.unit)}
                           </span>
                         )}
                         {split.warehouseStock > 0 && (
