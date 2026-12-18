@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatNumber } from "@/lib/format";
 import {
+  getDamagedGoods,
   getMockExpenses,
   getMockInvoices,
   getMockProducts,
@@ -47,6 +48,7 @@ interface AccountantSummary {
   invoiceCount: number;
   totalCostOfSold: number;
   expenses: number;
+  damagedLoss: number;
   refunds: number;
   discounts: number;
   productDiscounts: number;
@@ -114,6 +116,11 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   );
   const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total ?? 0), 0));
   const expenses = round2(expensesList.reduce((acc, e) => acc + Number(e.amount ?? 0), 0));
+  const damagedLoss = round2(
+    getDamagedGoods()
+      .filter((item) => item.created_at >= fromIso && item.created_at < toIso)
+      .reduce((sum, item) => sum + (Number(item.totalCostLoss) || 0), 0),
+  );
   const netSales = round2(Math.max(0, totalCollected - refunds));
 
   let totalCostOfSold = 0;
@@ -171,7 +178,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   }
 
   totalCostOfSold = round2(totalCostOfSold - returnCostInPeriod);
-  const netProfit = round2(netSales - totalCostOfSold - expenses);
+  const netProfit = round2(netSales - totalCostOfSold - expenses - damagedLoss);
 
   const purchases = getMockSupplierPurchases().filter((p) => {
     const day = (p.invoice_date || "").slice(0, 10);
@@ -202,6 +209,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     invoiceCount: invoices.length,
     totalCostOfSold,
     expenses,
+    damagedLoss,
     refunds,
     discounts,
     productDiscounts,
@@ -433,7 +441,8 @@ export function AccountantModeDialog({
                     أداءك كويس {periodLabel}: بعت بـ{" "}
                     <strong>{formatNumber(summary.netSales)}</strong>، تكلفة البضاعة اللي
                     اتباعت <strong>{formatNumber(summary.totalCostOfSold)}</strong>، وصرفت{" "}
-                    <strong>{formatNumber(summary.expenses)}</strong>، فصافي مكسبك الحقيقي{" "}
+                    <strong>{formatNumber(summary.expenses)}</strong>، وخسائر الهالك{" "}
+                    <strong>{formatNumber(summary.damagedLoss)}</strong>، فصافي مكسبك{" "}
                     <strong className="text-emerald-700 dark:text-emerald-300">
                       {formatNumber(summary.netProfit)}
                     </strong>
