@@ -316,7 +316,8 @@ jobs:
             await new Promise((resolve) => setTimeout(resolve, 500));
           }
           throw new Error("The installed application did not render the authenticated dashboard. Last WebView target: " + JSON.stringify(target));
-          '@            if ($LASTEXITCODE -ne 0) {
+          '@
+          if ($LASTEXITCODE -ne 0) {
               throw "The UI smoke-test script failed."
             }
             if ([string]::IsNullOrWhiteSpace($pageText)) {
