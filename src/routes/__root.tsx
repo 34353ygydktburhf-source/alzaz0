@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { LivAiProvider } from "@/components/ai/liv-ai-context";
 import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
@@ -190,7 +191,13 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
+      {isDesktopApp() ? (
+        <LivAiProvider>
+          <Outlet />
+        </LivAiProvider>
+      ) : (
+        <Outlet />
+      )}
       <Toaster />
     </QueryClientProvider>
   );
