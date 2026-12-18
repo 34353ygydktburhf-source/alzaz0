@@ -112,6 +112,44 @@ export function saveMachineTiers(tiers: CommissionTier[]): void {
   writeJson(MACHINE_TIERS_KEY, tiers);
 }
 
+/** Validate ordered integer EGP ranges so each whole-pound amount resolves unambiguously. */
+export function validateCommissionTiers(tiers: CommissionTier[]): string | null {
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    return "يجب إضافة شريحة عمولة واحدة على الأقل.";
+  }
+
+  const sorted = [...tiers].sort((a, b) => a.minAmount - b.minAmount);
+  const ids = new Set<string>();
+  for (const tier of sorted) {
+    if (!tier.id || ids.has(tier.id)) return "معرّفات شرائح العمولة يجب أن تكون فريدة.";
+    ids.add(tier.id);
+    if (
+      !Number.isFinite(tier.minAmount) ||
+      !Number.isFinite(tier.maxAmount) ||
+      !Number.isFinite(tier.fee) ||
+      !Number.isInteger(tier.minAmount) ||
+      !Number.isInteger(tier.maxAmount) ||
+      tier.minAmount < 0 ||
+      tier.maxAmount < tier.minAmount ||
+      tier.fee < 0
+    ) {
+      return "تأكد أن حدود الشريحة أرقام صحيحة، وأن الحد الأعلى لا يقل عن الأدنى والعمولة غير سالبة.";
+    }
+  }
+
+  for (let index = 1; index < sorted.length; index += 1) {
+    const previous = sorted[index - 1]!;
+    const current = sorted[index]!;
+    if (current.minAmount <= previous.maxAmount) {
+      return "هناك تداخل بين شرائح العمولة. اجعل بداية كل شريحة بعد نهاية السابقة.";
+    }
+    if (current.minAmount > previous.maxAmount + 1) {
+      return "هناك مبالغ بلا شريحة عمولة بين نطاقين. أكمل النطاقات المتتابعة.";
+    }
+  }
+  return null;
+}
+
 export function calcTierFee(amount: number, tiers: CommissionTier[]): number {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) return 0;
