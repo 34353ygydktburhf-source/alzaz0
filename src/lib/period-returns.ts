@@ -26,11 +26,8 @@ export interface PeriodInvoice<TItem extends PeriodSaleItem = PeriodSaleItem> {
  * name identifies exactly one invoice line; ambiguous legacy lines are left out
  * rather than inventing an allocation.
  */
-export function collectReturnedQuantitiesByPeriod<
-  TInvoice extends PeriodInvoice<TItem>,
-  TItem extends PeriodSaleItem,
->(
-  invoices: TInvoice[],
+export function collectReturnedQuantitiesByPeriod(
+  invoices: PeriodInvoice[],
   fromIso: string,
   toIso: string,
 ): Map<string, number> {
