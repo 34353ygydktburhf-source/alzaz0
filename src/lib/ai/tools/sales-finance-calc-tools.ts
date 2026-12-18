@@ -171,7 +171,7 @@ export const getCashRegisterSummaryTool = defineAiTool({
   requiredPermission: "pos",
   requiresConfirmation: false,
   inputSchema: z.object({}),
-  execute: async (_input, ctx): Promise<any> => {
+  execute: async (_input, ctx) => {
     const shift = await ctx.queryClient.ensureQueryData(openShiftQuery);
     if (!shift) {
       return { ok: true, data: { hasOpenShift: false, message: "لا توجد وردية مفتوحة حالياً." } };
