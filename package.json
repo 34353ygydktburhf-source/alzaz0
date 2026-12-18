@@ -12,6 +12,7 @@
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
     "desktop:build": "vite build --config vite.desktop.config.ts",
+    "desktop:pack": "tauri build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
