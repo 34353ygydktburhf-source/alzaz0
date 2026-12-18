@@ -971,35 +971,26 @@ function Register({ shift }: { shift: Shift }) {
               </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 text-xs font-bold ms-2">
-              <button
-                type="button"
-                onClick={() => setDrawerDetailsOpen(true)}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
-                title={`الدرج: ${formatMoney(liveCash)} · المحفظة: ${formatMoney(liveWallet)} (انقر للتفصيل)`}
-              >
-                <Banknote className="size-4 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-muted-foreground font-semibold">الدرج</span>
-                <span className="text-foreground">{formatMoney(round2(liveCash + liveWallet))}</span>
-              </button>
+
               <button
                 type="button"
                 onClick={() => setQuickOpsTab("wallet")}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title="تحويل محفظة"
               >
-                <Wallet className="size-4 text-primary" />
+                <Wallet className="size-4 text-primary shrink-0" />
                 <span className="text-muted-foreground font-semibold">المحفظة</span>
-                <span className="text-foreground">{formatMoney(liveWallet)}</span>
+                <Money value={liveWallet} className="text-xs font-bold text-foreground" />
               </button>
               <button
                 type="button"
                 onClick={() => setTreasuryDialog("machine")}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title="معاملات المكنة"
               >
-                <Smartphone className="size-4 text-foreground/80" />
+                <Smartphone className="size-4 text-foreground/80 shrink-0" />
                 <span className="text-muted-foreground font-semibold">المكنة</span>
-                <span className="text-foreground">{formatMoney(liveMachine)}</span>
+                <Money value={liveMachine} className="text-xs font-bold text-foreground" />
               </button>
 
             </div>

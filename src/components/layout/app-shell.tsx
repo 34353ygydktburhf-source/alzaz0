@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 
-import { LivAiProvider, useLivAi } from "@/components/ai/liv-ai-context";
+import { LivAiProvider } from "@/components/ai/liv-ai-context";
 import { FloatingCalculator } from "@/components/app/floating-calculator";
 import { AppHeader } from "@/components/layout/app-header";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -40,26 +40,7 @@ const TABLET_MAX = 1280;
 const MemoizedSidebar = memo(AppSidebar);
 const MemoizedHeader = memo(AppHeader);
 
-const LivAiDrawer = lazy(() =>
-  import("@/components/ai/liv-ai-drawer").then((m) => ({ default: m.LivAiDrawer })),
-);
-const LivAiLens = lazy(() =>
-  import("@/components/ai/liv-ai-lens").then((m) => ({ default: m.LivAiLens })),
-);
-const LivAiGuide = lazy(() =>
-  import("@/components/ai/liv-ai-guide").then((m) => ({ default: m.LivAiGuide })),
-);
-
-function AiOverlays() {
-  const { lensActive, guideActive } = useLivAi();
-  return (
-    <Suspense fallback={null}>
-      <LivAiDrawer />
-      {lensActive && <LivAiLens />}
-      {guideActive && <LivAiGuide />}
-    </Suspense>
-  );
-}
+// AI overlays removed per user request
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { data: staff } = useCurrentStaff();
@@ -183,8 +164,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarInset>
         <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
         <FloatingCalculator />
-        <AiOverlays />
-      </SidebarProvider>
+        </SidebarProvider>
     </LivAiProvider>
   );
 }

@@ -221,7 +221,7 @@ function ReportsPage() {
         title="التقارير المالية والتحليلات"
         description={`متابعة الأرباح، المبيعات، طرق الدفع، وأفضل الأصناف (${activeRange.from} إلى ${activeRange.to})`}
         actions={
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div className="flex items-center gap-1.5 shrink-0 print:hidden">
             <Button
               size="sm"
               onClick={() => setAccountantOpen(true)}

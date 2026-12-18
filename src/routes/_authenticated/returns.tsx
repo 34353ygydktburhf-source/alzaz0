@@ -1,3 +1,4 @@
+import { isDefectReason } from "@/lib/damaged-goods";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -121,6 +122,13 @@ function ReturnsPage() {
   const [lookup, setLookup] = useState(invoice ? String(invoice) : "");
   useEffect(() => setLookup(invoice ? String(invoice) : ""), [invoice]);
 
+  const [returnFilter, setReturnFilter] = useState<"all" | "defect" | "normal">("all");
+  const filteredRecent = recent.filter((r) => {
+    if (returnFilter === "all") return true;
+    const isDef = isDefectReason(r.reason ?? "");
+    return returnFilter === "defect" ? isDef : !isDef;
+  });
+
   return (
     <div className="page-container space-y-5">
       <PageHeader
@@ -217,11 +225,33 @@ function ReturnsPage() {
 
       {/* Recent Returns Table */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="flex items-center gap-2 text-base">
             <RotateCcw className="size-4 text-primary" />
-            سجل المرتجعات الأخيرة
+            سجل المرتجعات الأخيرة ({filteredRecent.length})
           </CardTitle>
+          <div className="inline-flex rounded-xl border border-border bg-muted/60 p-1 gap-1">
+            {(
+              [
+                { id: "all", label: "الكل" },
+                { id: "defect", label: "عيب تصنيع" },
+                { id: "normal", label: "مرتجع عادي" },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setReturnFilter(f.id)}
+                className={`h-7 rounded-lg px-2.5 text-xs font-bold transition-all cursor-pointer ${
+                  returnFilter === f.id
+                    ? "bg-background text-foreground shadow-sm border border-border/60"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
         </CardHeader>
         <CardContent>
           {recent.length === 0 ? (
@@ -244,7 +274,7 @@ function ReturnsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recent.map((r) => (
+                {filteredRecent.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="num font-bold" dir="ltr">
                       #{r.return_no}
