@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  createLocalStaffAccount,
   ensureDesktopMockUser,
+  getLocalAccounts,
   getStoredMockUser,
   loginAsMockRole,
+  loginLocalAccount,
   logoutMock,
+  registerLocalAccount,
   PRESET_PROFILES,
 } from "./mock-auth";
 
@@ -50,6 +54,72 @@ describe("mock auth system", () => {
     expect(getStoredMockUser()).not.toBeNull();
     logoutMock();
     expect(getStoredMockUser()).toBeNull();
+  });
+
+  it("limits public registration to the initial owner account", async () => {
+    const owner = await registerLocalAccount({
+      fullName: "مالك المتجر",
+      email: "owner@test.local",
+      password: "OwnerPass123",
+      role: "admin",
+    });
+
+    expect(owner.role).toBe("admin");
+    await expect(
+      registerLocalAccount({
+        fullName: "حساب غير مصرح",
+        email: "other@test.local",
+        password: "OtherPass123",
+        role: "cashier",
+      }),
+    ).rejects.toThrow("تم إعداد حساب المالك بالفعل");
+  });
+
+  it("allows only the owner to create manager and cashier login accounts", async () => {
+    await registerLocalAccount({
+      fullName: "مالك المتجر",
+      email: "owner@test.local",
+      password: "OwnerPass123",
+      role: "admin",
+    });
+
+    loginAsMockRole("manager");
+    await expect(
+      createLocalStaffAccount({
+        fullName: "موظف",
+        email: "staff@test.local",
+        password: "StaffPass123",
+        role: "cashier",
+      }),
+    ).rejects.toThrow("متاح لحساب المالك فقط");
+
+    loginAsMockRole("admin");
+    const created = await createLocalStaffAccount({
+      fullName: "كاشير جديد",
+      email: "cashier@test.local",
+      password: "CashierPass123",
+      role: "cashier",
+    });
+    expect(created).toMatchObject({
+      fullName: "كاشير جديد",
+      email: "cashier@test.local",
+      role: "cashier",
+    });
+    expect(getLocalAccounts().map((account) => account.email)).toContain("cashier@test.local");
+
+    const loggedIn = await loginLocalAccount("cashier@test.local", "CashierPass123");
+    expect(loggedIn.role).toBe("cashier");
+  });
+
+  it("requires at least eight characters for new local passwords", async () => {
+    await expect(
+      registerLocalAccount({
+        fullName: "مالك المتجر",
+        email: "owner@test.local",
+        password: "1234",
+        role: "admin",
+      }),
+    ).rejects.toThrow("8 أحرف على الأقل");
   });
 
   it("creates an admin session when desktop login is bypassed", () => {
