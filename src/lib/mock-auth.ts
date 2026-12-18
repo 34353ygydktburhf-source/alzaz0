@@ -201,6 +201,7 @@ export async function registerLocalAccount(input: {
   email: string;
   password: string;
   role: AppRole;
+  remember?: boolean;
 }): Promise<MockUser> {
   const fullName = input.fullName.trim();
   const email = input.email.trim().toLowerCase();
@@ -251,7 +252,7 @@ export async function registerLocalAccount(input: {
     fullName: record.fullName,
     role: record.role,
   };
-  setStoredMockUser(session);
+  setStoredMockUser(session, input.remember ?? true);
   return session;
 }
 
