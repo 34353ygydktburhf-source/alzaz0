@@ -20,7 +20,11 @@ import {
   upsertMockCustomer,
   upsertMockSupplier,
 } from "@/lib/mock-data";
-import type { PaymentMethod } from "@/lib/pos";
+import {
+  asReceivedPaymentMethod,
+  toSupabasePaymentMethod,
+  type PaymentMethod,
+} from "@/lib/pos";
 
 const num = (v: unknown) => Number(v ?? 0);
 
@@ -547,14 +551,12 @@ export async function collectCustomerPayment(
   method: PaymentMethod,
   note: string,
 ) {
+  const receivedMethod = asReceivedPaymentMethod(method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      method === "card" || method === "wallet" ? method : "cash";
-    const res = addMockCustomerPayment(customerId, amount, m, note);
+    const res = addMockCustomerPayment(customerId, amount, receivedMethod, note);
     return { payment_no: res.payment_no, amount, balance: res.balance };
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    method === "card" || method === "wallet" || method === "credit" ? method : "cash";
+  const rpcMethod = toSupabasePaymentMethod(receivedMethod);
   const { data, error } = await supabase.rpc("collect_customer_payment", {
     p_customer_id: customerId,
     p_amount: amount,
@@ -734,15 +736,11 @@ export async function createPurchase(input: {
   invoiceDate: string;
   notes: string;
 }) {
+  if (input.paid > 0) asReceivedPaymentMethod(input.method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      input.method === "card" || input.method === "wallet" ? input.method : "cash";
-    return createMockPurchase({ ...input, method: m });
+    return createMockPurchase({ ...input });
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    input.method === "card" || input.method === "wallet" || input.method === "credit"
-      ? input.method
-      : "cash";
+  const rpcMethod = toSupabasePaymentMethod(input.method);
   const { data, error } = await supabase.rpc("create_purchase", {
     p_supplier_id: input.supplierId,
     p_items: input.items,
@@ -767,13 +765,11 @@ export async function recordSupplierPayment(
   method: PaymentMethod,
   note: string,
 ) {
+  const receivedMethod = asReceivedPaymentMethod(method);
   if (getStoredMockUser()) {
-    const m: "cash" | "card" | "wallet" =
-      method === "card" || method === "wallet" ? method : "cash";
-    return recordMockSupplierPayment(supplierId, amount, m, note);
+    return recordMockSupplierPayment(supplierId, amount, receivedMethod, note);
   }
-  const rpcMethod: "cash" | "card" | "wallet" | "credit" =
-    method === "card" || method === "wallet" || method === "credit" ? method : "cash";
+  const rpcMethod = toSupabasePaymentMethod(receivedMethod);
   const { data, error } = await supabase.rpc("record_supplier_payment", {
     p_supplier_id: supplierId,
     p_amount: amount,
