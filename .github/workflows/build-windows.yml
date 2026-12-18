@@ -157,32 +157,80 @@ jobs:
           if (typeof WebSocket === "undefined") {
             throw new Error("Node.js WebSocket support is unavailable.");
           }
-          const ws = new WebSocket(process.env.LIV_CDP_URL);
-          const bodyText = await new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error("Timed out reading the app window.")), 10000);
-            ws.addEventListener("open", () => {
-              ws.send(JSON.stringify({
-                id: 1,
-                method: "Runtime.evaluate",
-                params: { expression: "document.body.innerText", returnByValue: true }
-              }));
+
+          async function evaluate(url, expression) {
+            const ws = new WebSocket(url);
+            return await new Promise((resolve, reject) => {
+              const timeout = setTimeout(() => {
+                ws.close();
+                reject(new Error("Timed out evaluating the LIV Cashier window."));
+              }, 10000);
+              ws.addEventListener("open", () => {
+                ws.send(JSON.stringify({
+                  id: 1,
+                  method: "Runtime.evaluate",
+                  params: { expression, returnByValue: true }
+                }));
+              });
+              ws.addEventListener("message", (event) => {
+                const message = JSON.parse(event.data);
+                if (message.id !== 1) return;
+                clearTimeout(timeout);
+                ws.close();
+                if (message.error) reject(new Error(message.error.message));
+                else resolve(message.result?.result?.value ?? "");
+              });
+              ws.addEventListener("error", () => {
+                clearTimeout(timeout);
+                reject(new Error("Could not connect to the LIV Cashier WebView2 page."));
+              });
             });
-            ws.addEventListener("message", (event) => {
-              const message = JSON.parse(event.data);
-              if (message.id !== 1) return;
-              clearTimeout(timeout);
-              if (message.error) reject(new Error(message.error.message));
-              else resolve(message.result?.result?.value ?? "");
-              ws.close();
-            });
-            ws.addEventListener("error", () => {
-              clearTimeout(timeout);
-              reject(new Error("Could not connect to the LIV Cashier WebView2 page."));
-            });
+          }
+
+          const initialUrl = process.env.LIV_CDP_URL;
+          const testOwner = JSON.stringify({
+            id: "ci-owner",
+            email: "ci.owner@liv.test",
+            fullName: "Windows Smoke Test",
+            role: "admin"
           });
-          process.stdout.write(String(bodyText));
-          '@
-            if ($LASTEXITCODE -ne 0) {
+          await evaluate(
+            initialUrl,
+            `localStorage.setItem("liv:mock-auth-user", ${JSON.stringify(testOwner)}); location.hash = "#/dashboard"; location.reload(); "auth seeded"`
+          );
+
+          let target = null;
+          for (let attempt = 0; attempt < 40; attempt++) {
+            try {
+              const targets = await (await fetch("http://127.0.0.1:9222/json")).json();
+              target = targets.find((item) => item.type === "page") ?? null;
+              if (target) {
+                const state = await evaluate(
+                  target.webSocketDebuggerUrl,
+                  'JSON.stringify({ hash: location.hash, title: document.title, text: document.body.innerText })'
+                );
+                const parsed = JSON.parse(state);
+                if (
+                  parsed.hash.includes("/dashboard") &&
+                  parsed.text.includes("مبيعات اليوم")
+                ) {
+                  process.stdout.write(parsed.text);
+                  process.exit(0);
+                }
+                if (
+                  parsed.text.includes("تعذر تحميل هذه الصفحة") ||
+                  parsed.text.includes("useLivAi must be used inside LivAiProvider")
+                ) {
+                  throw new Error("React dashboard route failed: " + parsed.text);
+                }
+              }
+            } catch (error) {
+              if (String(error).includes("React dashboard route failed")) throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+          throw new Error("The installed application did not render the authenticated dashboard. Last WebView target: " + JSON.stringify(target));
+          '@            if ($LASTEXITCODE -ne 0) {
               throw "The UI smoke-test script failed."
             }
             if ([string]::IsNullOrWhiteSpace($pageText)) {
