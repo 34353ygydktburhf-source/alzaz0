@@ -117,7 +117,8 @@ function ReturnsPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: shift } = useSuspenseQuery(openShiftQuery);
   const { data: recent } = useSuspenseQuery(recentReturnsQuery);
-  const { data: recentInvoices = [] } = useQuery(invoicesQuery(defaultInvoiceRange()));
+  const { data: staff } = useSuspenseQuery(currentStaffQuery);
+  const { data: recentInvoices = [] } = useQuery(invoicesQuery(defaultInvoiceRange(), staff?.id));
 
   const [lookup, setLookup] = useState(invoice ? String(invoice) : "");
   useEffect(() => setLookup(invoice ? String(invoice) : ""), [invoice]);
@@ -220,7 +221,7 @@ function ReturnsPage() {
       </Card>
 
       {invoice && (
-        <ReturnAndExchangeWorkspace key={invoice} invoiceNo={invoice} canReturn={!!shift} />
+        <ReturnAndExchangeWorkspace key={invoice} invoiceNo={invoice} viewerId={staff?.id} canReturn={!!shift} />
       )}
 
       {/* Recent Returns Table */}
@@ -318,12 +319,14 @@ function ReturnsPage() {
 
 function ReturnAndExchangeWorkspace({
   invoiceNo,
+  viewerId,
   canReturn,
 }: {
   invoiceNo: number;
+  viewerId?: string;
   canReturn: boolean;
 }) {
-  const { data, error, isPending } = useQuery(invoiceDetailsQuery(invoiceNo));
+  const { data, error, isPending } = useQuery(invoiceDetailsQuery(invoiceNo, viewerId));
 
   if (isPending)
     return (
