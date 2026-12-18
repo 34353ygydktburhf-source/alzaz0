@@ -38,7 +38,8 @@ jobs:
       - name: Fix only files reported by ESLint
         shell: pwsh
         run: |
-          npx prettier --write `
+          git config core.autocrlf false
+          npx prettier --write --end-of-line lf `
             src/components/app/money.tsx `
             src/components/inventory/damaged-goods-tab.tsx `
             src/components/layout/app-shell.tsx `
