@@ -163,6 +163,36 @@ export const financialReportQuery = (range: DateRange) =>
         const periodInvoices = getMockInvoices().filter(
           (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
         );
+
+        // Use return events from this report period, not the item's current cumulative
+        // returned_quantity. Later returns must not rewrite an earlier period's COGS.
+        const returnedQtyInPeriod = new Map<string, number>();
+        for (const invoice of periodInvoices) {
+          for (const returnRecord of invoice.returns) {
+            if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
+            for (const returnedLine of returnRecord.items) {
+              let saleItemId = returnedLine.sale_item_id;
+              if (!saleItemId) {
+                const matchingItems = invoice.items.filter(
+                  (item) => item.product_name === returnedLine.product_name,
+                );
+                if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
+              }
+              if (!saleItemId) continue;
+              const saleItem = invoice.items.find((item) => item.id === saleItemId);
+              if (!saleItem) continue;
+              const alreadyReturned = returnedQtyInPeriod.get(saleItemId) ?? 0;
+              returnedQtyInPeriod.set(
+                saleItemId,
+                Math.min(
+                  Number(saleItem.quantity),
+                  round2(alreadyReturned + Number(returnedLine.quantity)),
+                ),
+              );
+            }
+          }
+        }
+
         const invoiceIds = new Set(periodInvoices.map((d) => d.sale.id));
 
         // Legacy fallback: include any shift sale that lacks a full InvoiceDetails record
@@ -211,7 +241,7 @@ export const financialReportQuery = (range: DateRange) =>
           let saleCost = 0;
           for (const item of inv.items) {
             const qty = Number(item.quantity ?? 0);
-            const returnedQty = Number(item.returned_quantity ?? 0);
+            const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
             const netQty = Math.max(0, qty - returnedQty);
             if (netQty <= 0) continue;
 
