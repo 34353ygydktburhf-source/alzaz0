@@ -660,20 +660,57 @@ export function addMockReturn(
   if (!inv) {
     throw new Error("تعذر العثور على الفاتورة المطلوبة للمرتجع");
   }
+  if (!Array.isArray(itemsToReturn) || itemsToReturn.length === 0) {
+    throw new Error("اختر صنفاً واحداً على الأقل للمرتجع");
+  }
+
+  // Validate and merge duplicate requests before changing stock or writing records.
+  const requestedByItem = new Map<string, number>();
+  for (const request of itemsToReturn) {
+    if (
+      !request ||
+      typeof request.sale_item_id !== "string" ||
+      !request.sale_item_id.trim() ||
+      !Number.isFinite(request.quantity) ||
+      request.quantity <= 0
+    ) {
+      throw new Error("بيانات المرتجع غير صالحة؛ تحقق من الصنف والكمية.");
+    }
+    const quantity = round3(request.quantity);
+    const merged = round3((requestedByItem.get(request.sale_item_id) ?? 0) + quantity);
+    requestedByItem.set(request.sale_item_id, merged);
+  }
+
+  const itemById = new Map(inv.items.map((item) => [item.id, item]));
+  for (const [saleItemId, quantity] of requestedByItem) {
+    const item = itemById.get(saleItemId);
+    if (!item) {
+      throw new Error("أحد الأصناف المطلوبة لا ينتمي إلى الفاتورة المحددة.");
+    }
+    const remaining = round3(
+      Math.max(0, Number(item.quantity) - Number(item.returned_quantity ?? 0)),
+    );
+    if (quantity > remaining + 0.0001) {
+      throw new Error(`الكمية المرتجعة من "${item.product_name}" أكبر من المتبقي في الفاتورة.`);
+    }
+  }
+
   const currentReturns = getMockReturns();
   const nextReturnNo =
     currentReturns.length > 0 ? Math.max(...currentReturns.map((r) => r.return_no)) + 1 : 101;
-
+  const returnLines: {
+    sale_item_id: string;
+    product_name: string;
+    quantity: number;
+    refund_amount: number;
+  }[] = [];
   let totalRefund = 0;
-  const returnLines: { product_name: string; quantity: number; refund_amount: number }[] = [];
 
-  const updatedItems = inv.items.map((item) => {
-    const req = itemsToReturn.find((x) => x.sale_item_id === item.id);
-    if (!req || req.quantity <= 0) return item;
-
+  for (const [saleItemId, quantity] of requestedByItem) {
+    const item = itemById.get(saleItemId)!;
     const lineRefund = returnLineRefund(
       item.unit_price,
-      req.quantity,
+      quantity,
       inv.sale.subtotal,
       inv.sale.total,
     );
@@ -681,9 +718,27 @@ export function addMockReturn(
     returnLines.push({
       sale_item_id: item.id,
       product_name: item.product_name,
-      quantity: req.quantity,
+      quantity,
       refund_amount: lineRefund,
     });
+  }
+
+  const maximumRefund = round2(Math.max(0, inv.sale.total - Number(inv.refunded ?? 0)));
+  if (totalRefund <= 0 || totalRefund > maximumRefund + 0.01) {
+    throw new Error("قيمة المرتجع تتجاوز الرصيد غير المسترد من الفاتورة.");
+  }
+  if (totalRefund > maximumRefund) {
+    const lastLine = returnLines[returnLines.length - 1];
+    if (lastLine) {
+      lastLine.refund_amount = round2(lastLine.refund_amount - (totalRefund - maximumRefund));
+      totalRefund = maximumRefund;
+    }
+  }
+
+  // Only after every line and refund amount passes validation do we apply stock effects.
+  const updatedItems = inv.items.map((item) => {
+    const quantity = requestedByItem.get(item.id);
+    if (quantity === undefined) return item;
 
     if (
       item.product_id &&
@@ -695,7 +750,7 @@ export function addMockReturn(
         addDamagedGood({
           productId: item.product_id,
           productName: item.product_name,
-          quantity: req.quantity,
+          quantity,
           unitCost: item.unit_cost !== undefined ? Number(item.unit_cost) : (prod?.cost ?? 0),
           unitPrice: item.unit_price,
           source: "return_defect",
@@ -705,16 +760,16 @@ export function addMockReturn(
         addMockMovement({
           product_id: item.product_id,
           movement_type: "out",
-          quantity: req.quantity,
+          quantity,
           reason: `هالك / عيب تصنيع (مرتجع فاتورة #${inv.sale.invoice_no} — لا يُعاد للمخزون)`,
         });
       } else {
-        adjustMockStock(item.product_id, req.quantity);
-        restoreBatchQuantity(item.product_id, req.quantity, item.batch_id);
+        adjustMockStock(item.product_id, quantity);
+        restoreBatchQuantity(item.product_id, quantity, item.batch_id);
         addMockMovement({
           product_id: item.product_id,
           movement_type: "in",
-          quantity: req.quantity,
+          quantity,
           reason: `مرتجع فاتورة #${inv.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
         });
       }
@@ -722,7 +777,7 @@ export function addMockReturn(
 
     return {
       ...item,
-      returned_quantity: round2((item.returned_quantity || 0) + req.quantity),
+      returned_quantity: round3(Number(item.returned_quantity ?? 0) + quantity),
     };
   });
 
@@ -733,7 +788,7 @@ export function addMockReturn(
   const updatedInvoice: InvoiceDetails = {
     ...inv,
     items: updatedItems,
-    refunded: round2(inv.refunded + totalRefund),
+    refunded: round2(Number(inv.refunded ?? 0) + totalRefund),
     returns: [
       {
         id: returnId,
