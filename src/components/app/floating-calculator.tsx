@@ -63,9 +63,8 @@ function evaluateMath(raw: string): number | null {
     // Convert percentages: e.g. 50% -> (50/100)
     const exprWithPct = cleanTokens.replace(/(\d+(\.\d+)?)%/g, "($1/100)");
 
-    // Safe mathematical evaluation using Function without access to globals
-    const fn = new Function(`"use strict"; return (${exprWithPct});`);
-    const val = fn();
+    // Safe recursive-descent math parser (CSP compatible)
+    const val = safeEvalMath(exprWithPct);
     if (typeof val === "number" && Number.isFinite(val)) {
       return Math.round((val + Number.EPSILON) * 10000) / 10000;
     }
@@ -73,6 +72,70 @@ function evaluateMath(raw: string): number | null {
     return null;
   }
   return null;
+}
+
+function safeEvalMath(expr: string): number | null {
+  const tokens: string[] = [];
+  const re = /\d+(?:\.\d+)?|[+\-*/()]/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(expr)) !== null) {
+    tokens.push(match[0]);
+  }
+  if (tokens.length === 0) return null;
+  let pos = 0;
+
+  const peek = () => tokens[pos];
+  const consume = () => tokens[pos++];
+
+  const parsePrimary = (): number => {
+    const tok = peek();
+    if (tok === undefined) throw new Error("Unexpected end");
+    if (tok === "+") {
+      consume();
+      return parsePrimary();
+    }
+    if (tok === "-") {
+      consume();
+      return -parsePrimary();
+    }
+    if (tok === "(") {
+      consume();
+      const val = parseExpression();
+      if (peek() !== ")") throw new Error("Missing )");
+      consume();
+      return val;
+    }
+    consume();
+    const num = Number(tok);
+    if (!Number.isFinite(num)) throw new Error("Invalid number");
+    return num;
+  };
+
+  const parseTerm = (): number => {
+    let left = parsePrimary();
+    while (peek() === "*" || peek() === "/") {
+      const op = consume();
+      const right = parsePrimary();
+      if (op === "*") left *= right;
+      else left /= right;
+    }
+    return left;
+  };
+
+  const parseExpression = (): number => {
+    let left = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = consume();
+      const right = parseTerm();
+      if (op === "+") left += right;
+      else left -= right;
+    }
+    return left;
+  };
+
+  const result = parseExpression();
+  if (pos !== tokens.length || !Number.isFinite(result)) return null;
+  return result;
 }
 
 export function FloatingCalculator() {
