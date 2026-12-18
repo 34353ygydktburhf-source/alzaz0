@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { hasRolePermission } from "@/lib/permissions";
 import {
   addMockCustomerPayment,
   addMockReturn,
@@ -174,6 +175,7 @@ export interface InvoiceDetails {
     paid_amount: number;
     change_amount: number;
     cashier_name: string;
+    cashier_id?: string;
     customer_id: string | null;
     customer_name: string | null;
     customer_phone: string | null;
@@ -214,6 +216,7 @@ function parseDetails(raw: unknown): InvoiceDetails {
       paid_amount: num(s["paid_amount"]),
       change_amount: num(s["change_amount"]),
       cashier_name: String(s["cashier_name"] ?? ""),
+      cashier_id: typeof s["cashier_id"] === "string" ? s["cashier_id"] : undefined,
       customer_id: (s["customer_id"] as string | null) ?? null,
       customer_name: (s["customer_name"] as string | null) ?? null,
       customer_phone: (s["customer_phone"] as string | null) ?? null,
@@ -238,11 +241,39 @@ export const invoiceDetailsQuery = (invoiceNo: number) =>
   queryOptions({
     queryKey: ["invoice", invoiceNo],
     queryFn: async (): Promise<InvoiceDetails> => {
-      if (getStoredMockUser()) {
+      const mockUser = getStoredMockUser();
+      if (mockUser) {
         const found = getMockInvoiceByNo(invoiceNo);
-        if (!found) throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+        const canViewAll = hasRolePermission(
+          mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+          "all_invoices",
+        );
+        if (!found || (!canViewAll && found.sale.cashier_id !== mockUser.id)) {
+          throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+        }
         return found;
       }
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData.user;
+      if (!user) throw new Error("يجب تسجيل الدخول لعرض الفاتورة.");
+
+      const { data: roleRows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id);
+      const roles = (roleRows ?? []).map((row) => row.role);
+      const canViewAll = hasRolePermission(roles, "all_invoices");
+
+      const { data: sale, error: saleError } = await supabase
+        .from("sales")
+        .select("cashier_id")
+        .eq("invoice_no", invoiceNo)
+        .maybeSingle();
+      if (saleError) throw saleError;
+      if (!sale || (!canViewAll && sale.cashier_id !== user.id)) {
+        throw new Error(`لم يتم العثور على فاتورة رقم ${invoiceNo}`);
+      }
+
       const { data, error } = await supabase.rpc("invoice_details", { p_invoice_no: invoiceNo });
       if (error) throw error;
       return parseDetails(data);
