@@ -88,7 +88,7 @@ impl DesktopStorageManager {
         conn.busy_timeout(Duration::from_millis(5000))?;
         let _ = conn.execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              CREATE TABLE IF NOT EXISTS kv_store (
                key TEXT PRIMARY KEY,
                value TEXT NOT NULL,
@@ -106,7 +106,7 @@ impl DesktopStorageManager {
 
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))
-            .unwrap_or(0);
+            .map_err(|error| error.to_string())?;
 
         if count == 0 && self.legacy_store_file.exists() {
             let raw = fs::read_to_string(&self.legacy_store_file)
@@ -550,7 +550,10 @@ mod tests {
             unique
         ));
         fs::create_dir_all(&root).expect("create temporary storage directory");
-        (DesktopStorageManager::new(root.clone()).expect("initialize temporary local storage"), root)
+        (
+            DesktopStorageManager::new(root.clone()).expect("initialize temporary local storage"),
+            root,
+        )
     }
 
     #[test]
@@ -571,7 +574,8 @@ mod tests {
         assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
 
         let empty_root = root.join("empty-store");
-        let empty_manager = DesktopStorageManager::new(empty_root).expect("initialize empty store");
+        let empty_manager =
+            DesktopStorageManager::new(empty_root).expect("initialize empty store");
         assert!(empty_manager.save_store_data(HashMap::new()).ok);
         assert_eq!(empty_manager.load_store_data().unwrap(), None);
 
