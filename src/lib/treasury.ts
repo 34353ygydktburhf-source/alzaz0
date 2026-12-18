@@ -43,6 +43,9 @@ export interface TreasuryEvent {
   amount: number;
   fee: number;
   serviceType?: string;
+  /** Unique receipt number for customer-facing wallet and machine service transactions. */
+  receiptNo?: string;
+  cashierName?: string;
   note: string;
   created_at: string;
 }
@@ -169,22 +172,58 @@ export function calcTierFee(amount: number, tiers: CommissionTier[]): number {
   return 0;
 }
 
+const RECEIPT_EVENT_KINDS = new Set<TreasuryEventKind>([
+  "wallet_withdraw",
+  "wallet_deposit",
+  "machine_tx",
+]);
+
+function createTreasuryReceiptNo(sequence: number): string {
+  return `TX-${String(sequence).padStart(6, "0")}`;
+}
+
+/** Assign stable receipt numbers to legacy and new wallet/machine customer transactions. */
 export function getTreasuryEvents(): TreasuryEvent[] {
   const saved = readJson<TreasuryEvent[]>(EVENTS_KEY, []);
-  return Array.isArray(saved) ? saved : [];
+  if (!Array.isArray(saved)) return [];
+
+  let sequence = saved.reduce((max, event) => {
+    const match = event.receiptNo?.match(/^TX-(\\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  let changed = false;
+  const chronological = [...saved].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const event of chronological) {
+    if (RECEIPT_EVENT_KINDS.has(event.kind) && !event.receiptNo) {
+      sequence += 1;
+      event.receiptNo = createTreasuryReceiptNo(sequence);
+      changed = true;
+    }
+  }
+  if (changed) writeJson(EVENTS_KEY, saved);
+  return saved;
 }
 
 export function addTreasuryEvent(
   input: Omit<TreasuryEvent, "id" | "created_at">,
 ): TreasuryEvent {
+  const existing = getTreasuryEvents();
+  const sequence = existing.reduce((max, event) => {
+    const match = event.receiptNo?.match(/^TX-(\\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  const receiptNo = RECEIPT_EVENT_KINDS.has(input.kind)
+    ? (input.receiptNo ?? createTreasuryReceiptNo(sequence + 1))
+    : input.receiptNo;
   const entry: TreasuryEvent = {
     ...input,
+    ...(receiptNo ? { receiptNo } : {}),
     id: `tre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     amount: round2(Number(input.amount) || 0),
     fee: round2(Math.max(0, Number(input.fee) || 0)),
     created_at: new Date().toISOString(),
   };
-  const next = [entry, ...getTreasuryEvents()];
+  const next = [entry, ...existing];
   writeJson(EVENTS_KEY, next);
   return entry;
 }
