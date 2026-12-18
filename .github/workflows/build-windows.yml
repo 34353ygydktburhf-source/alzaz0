@@ -73,10 +73,62 @@ jobs:
             throw "Silent installation failed with exit code $($installResult.ExitCode)."
           }
 
-          $programsDir = Join-Path $env:LOCALAPPDATA "Programs"
-          $appExe = Get-ChildItem -Path $programsDir -Filter "liv-cashier.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          $uninstallRoots = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+          )
+          $uninstallEntries = foreach ($root in $uninstallRoots) {
+            if (Test-Path $root) {
+              Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object {
+                Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+              }
+            }
+          }
+          $installedEntry = $uninstallEntries | Where-Object {
+            $_.DisplayName -like "*LIV Cashier*"
+          } | Select-Object -First 1
+
+          $searchRoots = @()
+          if ($installedEntry.InstallLocation) {
+            $searchRoots += $installedEntry.InstallLocation.Trim('"')
+          }
+          if ($installedEntry.DisplayIcon) {
+            $iconPath = (($installedEntry.DisplayIcon -split ',')[0]).Trim().Trim('"')
+            if (Test-Path $iconPath) {
+              $searchRoots += Split-Path -Parent $iconPath
+              if ((Get-Item $iconPath).Name -match '\.exe$') {
+                $appExe = Get-Item $iconPath
+              }
+            }
+          }
+          $searchRoots += @(
+            (Join-Path $env:LOCALAPPDATA "Programs"),
+            (Join-Path $env:LOCALAPPDATA "LIV Cashier"),
+            $env:LOCALAPPDATA,
+            $env:ProgramFiles,
+            ${env:ProgramFiles(x86)}
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $searchRoots = $searchRoots | Select-Object -Unique
+
           if (-not $appExe) {
-            throw "Installer completed but liv-cashier.exe was not found under the current user's Programs directory."
+            foreach ($root in $searchRoots) {
+              $candidate = Get-ChildItem -Path $root -Filter "*.exe" -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.BaseName -match "liv[ ._-]*cashier" } |
+                Select-Object -First 1
+              if ($candidate) {
+                $appExe = $candidate
+                break
+              }
+            }
+          }
+          if (-not $appExe) {
+            $registryInfo = if ($installedEntry) {
+              "DisplayName=$($installedEntry.DisplayName); InstallLocation=$($installedEntry.InstallLocation); DisplayIcon=$($installedEntry.DisplayIcon)"
+            } else {
+              "No LIV Cashier uninstall registry entry found."
+            }
+            throw "Installer returned success but the application executable could not be located. $registryInfo Search roots: $($searchRoots -join '; ')"
           }
           Write-Host "Installed application: $($appExe.FullName)"
 
