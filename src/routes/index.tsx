@@ -29,7 +29,7 @@ export const Route = createFileRoute("/")({
   head: () => ({
     meta: pageMeta(
       "تطبيق LIV Cashier — نظام الكاشير وإدارة المتجر الذكي",
-      "تطبيق متكامل لنقاط البيع، فصل المخزن عن المعروض، التقارير المالية، ومساعد LIV AI الذكي — جاهز للتحويل لتطبيق Windows.",
+      "تطبيق متكامل لنقاط البيع، دفعات المخزن، التقارير المالية، وإدارة الورديات والخزنة — جاهز للتحويل لتطبيق Windows.",
     ),
   }),
   component: Index,
@@ -165,7 +165,7 @@ function Index() {
                 </Badge>
                 <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs font-bold">
                   <Sparkles className="size-3.5 text-amber-500" />
-                  <span>مدعوم بـ LIV AI</span>
+                  <span>إدارة متكاملة لنقاط البيع</span>
                 </Badge>
               </div>
 
@@ -193,7 +193,7 @@ function Index() {
                   </Link>
                 </Button>
                 <Button size="xl" variant="outline" asChild>
-                  <a href="#liv-ai-showcase">استكشف LIV AI</a>
+                  <a href="#liv-ai-showcase">اكتشف المميزات</a>
                 </Button>
               </div>
 

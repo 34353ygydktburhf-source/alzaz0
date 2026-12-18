@@ -385,7 +385,7 @@ export function MachineTransactionDialog({
 
           {nextMachine < 0 && amount > 0 && (
             <p className="text-[11px] font-bold text-destructive text-center">
-              تنبيه: رصيد المكنة أقل من قيمة المعاملة — غذّيه من زر «مصروف / إيداع».
+              تنبيه: رصيد المكنة سيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ — غذّيه من زر «عمليات سريعة ← تغذية / مصروف».
             </p>
           )}
 
