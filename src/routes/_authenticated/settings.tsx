@@ -48,6 +48,7 @@ import {
 } from "@/lib/desktop-bridge";
 import { errorMessage } from "@/lib/catalog";
 import {
+  createLocalStaffAccount,
   getLocalAccounts,
   getStoredMockUser,
   updateLocalAccountPassword,
@@ -123,6 +124,13 @@ function SettingsPage() {
     getLocalAccounts(),
   );
   const [newPasswords, setNewPasswords] = useState<Record<string, string>>({});
+  const [newLocalAccount, setNewLocalAccount] = useState({
+    fullName: "",
+    email: "",
+    password: "",
+    role: "cashier" as "manager" | "cashier",
+  });
+  const [creatingLocalAccount, setCreatingLocalAccount] = useState(false);
 
   useEffect(() => {
     if (!isDesktopApp() || !window.livDesktop) return;
@@ -1027,6 +1035,109 @@ function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {isAdmin && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <User className="size-5 text-primary" />
+                  إنشاء حساب موظف محلي
+                </CardTitle>
+                <CardDescription>
+                  ينشئ المالك حساب دخول للمدير أو الكاشير. لا يمكن إنشاء حساب مالك إضافي من هذه الشاشة.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form
+                  className="grid gap-3 sm:grid-cols-2"
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    setCreatingLocalAccount(true);
+                    try {
+                      await createLocalStaffAccount(newLocalAccount);
+                      setLocalAccounts(getLocalAccounts());
+                      setNewLocalAccount({
+                        fullName: "",
+                        email: "",
+                        password: "",
+                        role: "cashier",
+                      });
+                      toast.success("تم إنشاء حساب الموظف بنجاح");
+                    } catch (error) {
+                      toast.error(
+                        error instanceof Error ? error.message : "تعذر إنشاء حساب الموظف",
+                      );
+                    } finally {
+                      setCreatingLocalAccount(false);
+                    }
+                  }}
+                >
+                  <Field label="اسم الموظف">
+                    <Input
+                      value={newLocalAccount.fullName}
+                      onChange={(event) =>
+                        setNewLocalAccount((current) => ({
+                          ...current,
+                          fullName: event.target.value,
+                        }))
+                      }
+                      placeholder="الاسم الكامل"
+                      required
+                    />
+                  </Field>
+                  <Field label="البريد الإلكتروني أو اسم المستخدم">
+                    <Input
+                      dir="ltr"
+                      value={newLocalAccount.email}
+                      onChange={(event) =>
+                        setNewLocalAccount((current) => ({
+                          ...current,
+                          email: event.target.value,
+                        }))
+                      }
+                      placeholder="staff@store.com"
+                      required
+                    />
+                  </Field>
+                  <Field label="كلمة المرور (8 أحرف على الأقل)">
+                    <Input
+                      type="password"
+                      dir="ltr"
+                      value={newLocalAccount.password}
+                      onChange={(event) =>
+                        setNewLocalAccount((current) => ({
+                          ...current,
+                          password: event.target.value,
+                        }))
+                      }
+                      minLength={8}
+                      required
+                    />
+                  </Field>
+                  <Field label="الدور">
+                    <select
+                      className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      value={newLocalAccount.role}
+                      onChange={(event) =>
+                        setNewLocalAccount((current) => ({
+                          ...current,
+                          role: event.target.value as "manager" | "cashier",
+                        }))
+                      }
+                    >
+                      <option value="cashier">كاشير</option>
+                      <option value="manager">مدير</option>
+                    </select>
+                  </Field>
+                  <div className="sm:col-span-2">
+                    <Button type="submit" loading={creatingLocalAccount}>
+                      إنشاء حساب الموظف
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
 
           {isAdmin && (
             <Card>
