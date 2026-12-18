@@ -8,6 +8,7 @@ import {
   loginLocalAccount,
   logoutMock,
   registerLocalAccount,
+  updateLocalAccountPassword,
   PRESET_PROFILES,
 } from "./mock-auth";
 
@@ -120,6 +121,33 @@ describe("mock auth system", () => {
         role: "admin",
       }),
     ).rejects.toThrow("8 أحرف على الأقل");
+  });
+
+  it("restricts local password administration to the owner", async () => {
+    const owner = await registerLocalAccount({
+      fullName: "مالك المتجر",
+      email: "owner@test.local",
+      password: "OwnerPass123",
+      role: "admin",
+    });
+    const account = await createLocalStaffAccount({
+      fullName: "كاشير",
+      email: "cashier@test.local",
+      password: "CashierPass123",
+      role: "cashier",
+    });
+
+    loginAsMockRole("cashier");
+    await expect(updateLocalAccountPassword(account.id, "NewPass123")).rejects.toThrow(
+      "متاح لحساب المالك فقط",
+    );
+
+    loginAsMockRole("admin", owner.fullName, owner.email);
+    await updateLocalAccountPassword(account.id, "NewPass123");
+    await expect(loginLocalAccount("cashier@test.local", "CashierPass123")).rejects.toThrow(
+      "كلمة المرور غير صحيحة",
+    );
+    expect((await loginLocalAccount("cashier@test.local", "NewPass123")).role).toBe("cashier");
   });
 
   it("creates an admin session when desktop login is bypassed", () => {
