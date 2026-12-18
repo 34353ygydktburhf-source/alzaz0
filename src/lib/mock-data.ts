@@ -3,7 +3,7 @@ import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
-import { round2 } from "./pos";
+import { round2, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
 import { returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
@@ -832,7 +832,7 @@ export interface MockCustPayment {
   customer_id: string;
   payment_no: number;
   amount: number;
-  method: "cash" | "card" | "wallet";
+  method: ReceivedPaymentMethod;
   note: string;
   created_at: string;
 }
@@ -849,7 +849,7 @@ export function getMockCustomerPayments(): MockCustPayment[] {
 export function addMockCustomerPayment(
   customerId: string,
   amount: number,
-  method: "cash" | "card" | "wallet",
+  method: ReceivedPaymentMethod,
   note: string,
 ) {
   const all = getMockCustomerPayments();
@@ -932,7 +932,7 @@ export interface MockSupplierPayRecord {
   supplier_id: string;
   payment_no: number;
   created_at: string;
-  method: "cash" | "card" | "wallet";
+  method: ReceivedPaymentMethod;
   amount: number;
   note: string;
 }
@@ -965,7 +965,7 @@ export function createMockPurchase(input: {
   supplierId: string;
   items: { product_id: string; quantity: number; unit_cost: number }[];
   paid: number;
-  method: "cash" | "card" | "wallet";
+  method: PaymentMethod;
   supplierRef: string;
   invoiceDate: string;
   notes: string;
@@ -1026,13 +1026,15 @@ export function createMockPurchase(input: {
   const updatedSuppliers = suppliers.map((s) => {
     if (s.id !== input.supplierId) return s;
     const newPurchasesTotal = round2(s.purchases_total + total);
-    const newPaidTotal = round2(s.paid_total + input.paid);
+    // recordMockSupplierPayment already applied input.paid above.
+    // Keep its updated paid_total instead of adding the same payment again.
+    const paidTotal = round2(s.paid_total);
     return {
       ...s,
       purchases_count: s.purchases_count + 1,
       purchases_total: newPurchasesTotal,
-      paid_total: newPaidTotal,
-      balance: round2(newPurchasesTotal - newPaidTotal),
+      paid_total: paidTotal,
+      balance: round2(newPurchasesTotal - paidTotal),
       last_purchase_at: new Date().toISOString(),
     };
   });
@@ -1044,7 +1046,7 @@ export function createMockPurchase(input: {
 export function recordMockSupplierPayment(
   supplierId: string,
   amount: number,
-  method: "cash" | "card" | "wallet",
+  method: ReceivedPaymentMethod,
   note: string,
 ) {
   const all = getMockSupplierPayments();
