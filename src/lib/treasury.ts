@@ -47,6 +47,51 @@ export interface TreasuryEvent {
   created_at: string;
 }
 
+export interface TreasuryBalances {
+  cash: number;
+  wallet: number;
+  machine: number;
+}
+
+/** Validates a transaction against the balances it will actually debit. */
+export function validateTreasuryEvent(
+  input: Pick<TreasuryEvent, "kind" | "source" | "amount" | "fee">,
+  balances: TreasuryBalances,
+): string | null {
+  const amount = Number(input.amount);
+  const fee = Number(input.fee);
+  if (!Number.isFinite(amount) || amount <= 0) return "أدخل مبلغاً صحيحاً أكبر من صفر.";
+  if (!Number.isFinite(fee) || fee < 0) return "أدخل عمولة صحيحة غير سالبة.";
+
+  let debitAccount: TreasuryAccount | null = null;
+  switch (input.kind) {
+    case "wallet_withdraw":
+      debitAccount = "cash";
+      break;
+    case "wallet_deposit":
+      debitAccount = "wallet";
+      break;
+    case "machine_tx":
+      debitAccount = "machine";
+      break;
+    case "fund_machine":
+      debitAccount = "cash";
+      break;
+    case "expense":
+    case "withdraw":
+      debitAccount = input.source;
+      break;
+    case "deposit":
+      return null;
+  }
+
+  const available = Number(balances[debitAccount]);
+  if (!Number.isFinite(available) || available + 0.0001 < amount) {
+    return `الرصيد المتاح في ${TREASURY_ACCOUNT_LABEL[debitAccount]} غير كافٍ لإتمام العملية.`;
+  }
+  return null;
+}
+
 export const DEFAULT_WALLET_TIERS: CommissionTier[] = [
   { id: "w-1", minAmount: 1, maxAmount: 500, fee: 5 },
   { id: "w-2", minAmount: 501, maxAmount: 1000, fee: 10 },
