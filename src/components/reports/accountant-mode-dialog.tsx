@@ -21,8 +21,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatNumber } from "@/lib/format";
+import { getDamagedGoods } from "@/lib/damaged-goods";
 import {
-  getDamagedGoods,
   getMockExpenses,
   getMockInvoices,
   getMockProducts,
