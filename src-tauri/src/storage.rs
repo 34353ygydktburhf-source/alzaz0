@@ -524,3 +524,81 @@ impl DesktopStorageManager {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_manager() -> (DesktopStorageManager, PathBuf) {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "liv-cashier-storage-test-{}-{}",
+            std::process::id(),
+            unique
+        ));
+        fs::create_dir_all(&root).expect("create temporary storage directory");
+        (DesktopStorageManager::new(root.clone()), root)
+    }
+
+    #[test]
+    fn sqlite_store_round_trips_and_deletes_removed_keys_atomically() {
+        let (manager, root) = test_manager();
+        let mut snapshot = HashMap::new();
+        snapshot.insert("liv:products".to_string(), "[1,2,3]".to_string());
+        snapshot.insert("liv:profile".to_string(), "{\"name\":\"shop\"}".to_string());
+
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot.clone()));
+
+        snapshot.remove("liv:products");
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
+
+        assert!(manager.save_store_data(HashMap::new()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), None);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_restore_recovers_the_previous_local_database_snapshot() {
+        let (manager, root) = test_manager();
+        let original = HashMap::from([
+            ("liv:products".to_string(), "[{\"id\":\"p1\"}]".to_string()),
+            ("liv:invoice".to_string(), "{\"invoiceNo\":17}".to_string()),
+        ]);
+        assert!(manager.save_store_data(original.clone()).ok);
+
+        let backup = manager.save_backup(original.clone(), "manual".to_string());
+        assert!(backup.ok);
+        let backup_path = backup.file_path.expect("backup file path");
+
+        let changed = HashMap::from([("liv:products".to_string(), "[]".to_string())]);
+        assert!(manager.save_store_data(changed).ok);
+
+        let restored = manager
+            .restore_backup(backup_path)
+            .expect("restore a backup from the configured backup directory");
+        assert_eq!(restored, original);
+        assert_eq!(manager.load_store_data().unwrap(), Some(original));
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_restore_and_delete_reject_files_outside_the_backup_directory() {
+        let (manager, root) = test_manager();
+        let outside_file = root.join("not-a-backup.json");
+        fs::write(&outside_file, "{\"snapshot\":{}}").expect("write outside test file");
+        let outside_path = outside_file.to_string_lossy().to_string();
+
+        assert!(manager.restore_backup(outside_path.clone()).is_none());
+        assert!(!manager.delete_backup(outside_path));
+
+        let _ = fs::remove_dir_all(root);
+    }
+}
