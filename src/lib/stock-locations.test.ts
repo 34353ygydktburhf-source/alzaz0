@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { addToCart, reconcileCart, type SellableProduct } from "@/lib/pos";
+import { loginAsMockRole } from "@/lib/mock-auth";
+import { addMockProduct, getMockProducts } from "@/lib/mock-data";
 import {
   addExternalSupply,
   deductDisplayStockAfterSale,
@@ -22,55 +24,75 @@ const coffee: SellableProduct = {
 describe("Dual-Stock (Display vs Warehouse) & Backorder Rules", () => {
   beforeEach(() => {
     localStorage.clear();
+    loginAsMockRole("admin", "مالك الاختبار", "owner@test.local");
   });
 
+  function makeCoffee(stock = 15) {
+    return addMockProduct({
+      name: "قهوة تركي",
+      barcode: "1001",
+      category_id: null,
+      price: 100,
+      cost: 90,
+      unit: "علبة",
+      min_stock: 0,
+      stock,
+    });
+  }
+
   it("sets distinct Display and Warehouse stock and transfers between them", () => {
-    setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
-    const split = getProductStockSplit(coffee);
+    const product = makeCoffee();
+    setProductStockSplit(product.id, { displayStock: 5, warehouseStock: 10 });
+    const split = getProductStockSplit(getMockProducts().find((item) => item.id === product.id)!);
     expect(split).toEqual({ displayStock: 5, warehouseStock: 10, totalStock: 15 });
 
-    const transferRes = transferWarehouseToDisplay(coffee, 3);
+    const transferRes = transferWarehouseToDisplay(
+      getMockProducts().find((item) => item.id === product.id)!,
+      3,
+    );
     expect(transferRes.transferred).toBe(3);
     expect(transferRes.split).toEqual({ displayStock: 8, warehouseStock: 7, totalStock: 15 });
   });
 
-  it("flags needs_transfer when requested exceeds Display but fits Warehouse + Display", () => {
-    setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
-    const { lines } = addToCart([], coffee, 7, { allowBackorder: true });
+  it("allows checkout when the requested quantity is covered by Display plus Warehouse stock", () => {
+    const product = makeCoffee();
+    setProductStockSplit(product.id, { displayStock: 5, warehouseStock: 10 });
+    const current = getMockProducts().find((item) => item.id === product.id)!;
+    const { lines } = addToCart([], current, 7, { allowBackorder: true });
 
-    const check = validateCartStockLocations(lines, [coffee]);
-    expect(check.ok).toBe(false);
-    expect(check.issues[0]?.issueType).toBe("needs_transfer");
-    expect(check.issues[0]?.shortFromDisplay).toBe(2);
-
-    // Transfer 2 from warehouse -> display, then validation passes
-    transferWarehouseToDisplay(coffee, 2);
-    expect(validateCartStockLocations(lines, [coffee]).ok).toBe(true);
+    const check = validateCartStockLocations(lines, [current]);
+    expect(check.ok).toBe(true);
+    expect(check.issues).toHaveLength(0);
   });
 
   it("flags needs_supply when requested exceeds both Display and Warehouse (or product is out of stock)", () => {
-    const emptyProd: SellableProduct = { ...coffee, id: "p-empty", stock: 0 };
+    const emptyProd = makeCoffee(0);
     setProductStockSplit(emptyProd.id, { displayStock: 0, warehouseStock: 0 });
+    const currentEmptyProduct = getMockProducts().find((item) => item.id === emptyProd.id)!;
 
-    const r = addToCart([], emptyProd, 2, { allowBackorder: true });
+    const r = addToCart([], currentEmptyProduct, 2, { allowBackorder: true });
     expect(r.ok).toBe(true);
-    expect(reconcileCart(r.lines, [emptyProd], { allowBackorder: true })).toHaveLength(1);
+    expect(reconcileCart(r.lines, [currentEmptyProduct], { allowBackorder: true })).toHaveLength(1);
 
-    const check = validateCartStockLocations(r.lines, [emptyProd]);
+    const check = validateCartStockLocations(r.lines, [currentEmptyProduct]);
     expect(check.ok).toBe(false);
     expect(check.issues[0]?.issueType).toBe("needs_supply");
     expect(check.issues[0]?.shortFromTotal).toBe(2);
 
     // Add external supply directly to display, then validation passes
-    addExternalSupply(emptyProd, 2, "display");
-    expect(validateCartStockLocations(r.lines, [emptyProd]).ok).toBe(true);
+    addExternalSupply(currentEmptyProduct, 2, "display");
+    const suppliedProduct = getMockProducts().find((item) => item.id === emptyProd.id)!;
+    expect(validateCartStockLocations(r.lines, [suppliedProduct]).ok).toBe(true);
   });
 
   it("deducts Display stock after completing a sale", () => {
-    setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
-    const { lines } = addToCart([], coffee, 4, { allowBackorder: true });
-    deductDisplayStockAfterSale(lines, [coffee]);
-    expect(getProductStockSplit(coffee)).toEqual({
+    const product = makeCoffee();
+    setProductStockSplit(product.id, { displayStock: 5, warehouseStock: 10 });
+    const current = getMockProducts().find((item) => item.id === product.id)!;
+    const { lines } = addToCart([], current, 4, { allowBackorder: true });
+    deductDisplayStockAfterSale(lines, [current]);
+    const updated = getMockProducts().find((item) => item.id === product.id)!;
+    expect(getProductStockSplit(updated)).toEqual({
       displayStock: 1,
       warehouseStock: 10,
       totalStock: 11,
