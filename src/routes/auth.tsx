@@ -65,7 +65,7 @@ export function AuthPage() {
   const savedAccounts = useMemo(() => getLocalAccounts(), []);
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
-  const canBootstrapOwner = !savedAccounts.some((account) => account.role === "admin");
+  const canBootstrapOwner = savedAccounts.length === 0;
   const [activeTab, setActiveTab] = useState<"login" | "register">(() =>
     savedAccounts.length > 0 ? "login" : "register",
   );
