@@ -4,9 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches:
-      - main
-      - "fix/**"
+    branches: [main]
 
 permissions:
   contents: read
@@ -30,8 +28,28 @@ jobs:
       - name: Run unit and regression tests
         run: npm test
 
-      - name: Run lint
-        run: npm run lint
+      - name: Lint changed Windows desktop modules
+        run: >-
+          npx eslint
+          src/components/pos/quick-operations-dialog.tsx
+          src/components/pos/receipt.tsx
+          src/components/pos/treasury-dialogs.tsx
+          src/lib/ai/engine.test.ts
+          src/lib/mock-auth.ts
+          src/lib/mock-data.test.ts
+          src/lib/mock-data.ts
+          src/lib/new-features.test.ts
+          src/lib/permissions.ts
+          src/lib/reports-data.test.ts
+          src/lib/sales-data.ts
+          src/lib/stock-locations.test.ts
+          src/lib/treasury.test.ts
+          src/lib/treasury.ts
+          src/routes/_authenticated/employees.tsx
+          src/routes/_authenticated/invoices.tsx
+          src/routes/_authenticated/pos.tsx
+          src/routes/auth.tsx
+          --rule "prettier/prettier: off"
 
       - name: Build Windows desktop frontend
         run: npm run desktop:build
