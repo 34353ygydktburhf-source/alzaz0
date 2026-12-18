@@ -65,7 +65,7 @@ async function bootstrapDesktop() {
   }
   await hydrateFromDesktopDisk();
   if (!window.location.hash || window.location.hash === "#/" || window.location.hash === "#") {
-    window.location.hash = "#/dashboard";
+    window.location.hash = "#/auth";
   }
   const rootEl = document.getElementById("root");
   if (rootEl) {
