@@ -1,6 +1,8 @@
 name: Build and Verify Windows Installer (Rust / Tauri)
 
 on:
+  pull_request:
+    branches: [main, master]
   push:
     branches: [main, master]
     tags: ["v*"]
@@ -34,6 +36,7 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build Windows installer and create a draft release
+        if: github.event_name != 'pull_request'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -44,6 +47,10 @@ jobs:
           releaseDraft: true
           prerelease: false
           args: --bundles nsis
+
+      - name: Build Windows installer for pull request verification
+        if: github.event_name == 'pull_request'
+        run: npm run tauri:build
 
       - name: Install gsudo for a medium-integrity WebView2 smoke test
         shell: pwsh
@@ -330,6 +337,7 @@ jobs:
           retention-days: 90
 
       - name: Publish the verified Windows release
+        if: github.event_name != 'pull_request'
         uses: actions/github-script@v7
         with:
           script: |
