@@ -84,7 +84,8 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     ),
   );
 
-  const invoices = getMockInvoices().filter(
+  const allInvoices = getMockInvoices();
+  const invoices = allInvoices.filter(
     (inv) => inv.sale.created_at >= fromIso && inv.sale.created_at < toIso,
   );
   const returns = getMockReturns().filter(
@@ -92,7 +93,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   );
 
   const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(
-    invoices,
+    allInvoices,
     fromIso,
     toIso,
   );
@@ -136,7 +137,8 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
             ? (costByProduct.get(item.product_id) ?? 0)
             : 0;
       const unitPrice = Number(item.unit_price ?? 0);
-      const itemCost = round2(unitCost * netQty);
+      // Book full sale cost, then reverse returned cost in the return period.
+      const itemCost = round2(unitCost * qty);
       const itemRev = round2(
         qty > 0 && returnedQty > 0
           ? unitPrice * netQty
@@ -153,7 +155,22 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     }
   }
 
-  totalCostOfSold = round2(totalCostOfSold);
+  let returnCostInPeriod = 0;
+  for (const invoice of allInvoices) {
+    for (const item of invoice.items) {
+      const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
+      if (returnedQty <= 0) continue;
+      const unitCost =
+        item.unit_cost !== undefined
+          ? Number(item.unit_cost)
+          : item.product_id
+            ? (costByProduct.get(item.product_id) ?? 0)
+            : 0;
+      returnCostInPeriod = round2(returnCostInPeriod + unitCost * returnedQty);
+    }
+  }
+
+  totalCostOfSold = round2(totalCostOfSold - returnCostInPeriod);
   const netProfit = round2(netSales - totalCostOfSold - expenses);
 
   const purchases = getMockSupplierPurchases().filter((p) => {
