@@ -190,7 +190,9 @@ pub fn run() {
                 .app_data_dir()
                 .expect("failed to resolve app data directory");
 
-            let storage = Arc::new(DesktopStorageManager::new(app_data_dir));
+            let storage = Arc::new(
+                DesktopStorageManager::new(app_data_dir).map_err(std::io::Error::other)?,
+            );
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
 
             app.manage(AppState {
