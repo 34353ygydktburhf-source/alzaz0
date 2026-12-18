@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { round2 } from "@/lib/pos";
 import {
   addTreasuryEvent,
@@ -294,6 +295,7 @@ export function MachineTransactionDialog({
       fee,
       serviceType: serviceObj.id,
       note: note.trim() || serviceObj.label,
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)})`,
@@ -467,6 +469,7 @@ export function QuickTreasuryEntryDialog({
       amount,
       fee: 0,
       note: label,
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
 
     if (kind === "expense" || kind === "deposit") {
