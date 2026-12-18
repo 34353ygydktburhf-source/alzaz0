@@ -153,12 +153,12 @@ jobs:
           $pidFile = Join-Path $env:TEMP "liv-cashier-smoke.pid"
           $launchScript = Join-Path $env:TEMP "liv-cashier-smoke-launch.ps1"
           Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
-          @'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "$debugArgs"
-          $p = Start-Process -FilePath "$($appExe.FullName)" -PassThru
-          Set-Content -Path "$pidFile" -Value $p.Id
-          Wait-Process -Id $p.Id
-          '@ | Set-Content -Path $launchScript -Encoding UTF8
+          @"
+          `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "$debugArgs"
+          `$p = Start-Process -FilePath "$($appExe.FullName)" -PassThru
+          Set-Content -Path "$pidFile" -Value `$p.Id
+          Wait-Process -Id `$p.Id
+          "@ | Set-Content -Path $launchScript -Encoding UTF8
           $action = New-ScheduledTaskAction -Execute "pwsh.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`""
           $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
           Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
