@@ -111,6 +111,7 @@ function loadStaffDirectory(): StaffMemberRecord[] {
       role: account.role,
       status: account.isActive ? "active" : "inactive",
       joinedDate: existing?.joinedDate ?? account.createdAt.slice(0, 10),
+      hasLoginAccount: true,
     };
     if (index >= 0) staff[index] = synced;
     else staff.push(synced);
@@ -350,12 +351,16 @@ export function EmployeesPage() {
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-2">
                           <Switch
-                            checked={item.status === "active"}
-                            disabled={!isOwner || item.role === "admin"}
+                            checked={item.hasLoginAccount === true && item.status === "active"}
+                            disabled={!isOwner || item.role === "admin" || item.hasLoginAccount !== true}
                             onCheckedChange={() => void handleToggleStatus(item)}
                           />
                           <span className="text-xs font-semibold">
-                            {item.status === "active" ? "نشط" : "موقوف"}
+                            {!item.hasLoginAccount
+                              ? "لا يوجد حساب دخول"
+                              : item.status === "active"
+                                ? "نشط"
+                                : "موقوف"}
                           </span>
                         </div>
                       </TableCell>
@@ -444,7 +449,12 @@ export function EmployeesPage() {
                       password,
                       role: saved.role,
                     });
-                finalRecord = { ...saved, id: account.id, status: account.isActive ? "active" : "inactive" };
+                finalRecord = {
+                  ...saved,
+                  id: account.id,
+                  status: account.isActive ? "active" : "inactive",
+                  hasLoginAccount: true,
+                };
               } else if (localAuthEnabled && previous && previous.role === "admin") {
                 const linkedAccount = getLocalAccountByEmail(previous.email);
                 if (linkedAccount) {
@@ -453,7 +463,12 @@ export function EmployeesPage() {
                     email: saved.email,
                     role: "admin",
                   });
-                  finalRecord = { ...saved, id: account.id };
+                  finalRecord = {
+                    ...saved,
+                    id: account.id,
+                    status: account.isActive ? "active" : "inactive",
+                    hasLoginAccount: true,
+                  };
                 }
               }
 
@@ -476,7 +491,7 @@ export function EmployeesPage() {
           }}
           onClose={() => setEditing(null)}
         />
-      )}}
+      )}
     </div>
   );
 }
@@ -711,6 +726,7 @@ function StaffDialog({
         role: member?.role === "admin" ? "admin" : role,
         status: member?.status ?? "active",
         joinedDate: member?.joinedDate ?? new Date().toISOString().slice(0, 10),
+        hasLoginAccount: member?.hasLoginAccount ?? false,
       },
       extra,
       password,
