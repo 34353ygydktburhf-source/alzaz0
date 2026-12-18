@@ -679,6 +679,7 @@ export function addMockReturn(
     );
     totalRefund = round2(totalRefund + lineRefund);
     returnLines.push({
+      sale_item_id: item.id,
       product_name: item.product_name,
       quantity: req.quantity,
       refund_amount: lineRefund,
