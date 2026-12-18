@@ -168,9 +168,9 @@ export const financialReportQuery = (range: DateRange) =>
         // returned_quantity. Later returns must not rewrite an earlier period's COGS.
         const returnedQtyInPeriod = new Map<string, number>();
         for (const invoice of periodInvoices) {
-          for (const returnRecord of invoice.returns) {
+          for (const returnRecord of invoice.returns ?? []) {
             if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
-            for (const returnedLine of returnRecord.items) {
+            for (const returnedLine of returnRecord.items ?? []) {
               let saleItemId = returnedLine.sale_item_id;
               if (!saleItemId) {
                 const matchingItems = invoice.items.filter(
