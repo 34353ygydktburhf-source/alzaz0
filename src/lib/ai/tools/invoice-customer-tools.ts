@@ -27,7 +27,9 @@ export const searchInvoicesTool = defineAiTool({
       from: input.from ?? fallbackRange.from,
       to: input.to ?? fallbackRange.to,
     };
-    const rows = await ctx.queryClient.ensureQueryData(invoicesQuery(range, ctx.appContext.staff?.id));
+    const rows = await ctx.queryClient.ensureQueryData(
+      invoicesQuery(range, ctx.appContext.staff?.id),
+    );
     const q = input.query?.trim().toLowerCase().replace(/^#/, "") ?? "";
 
     const matched = rows.filter((inv) => {
@@ -65,7 +67,9 @@ export const getInvoiceDetailsTool = defineAiTool({
     if (!invoiceNo) {
       return { ok: false, error: "يرجى تحديد رقم الفاتورة المطلوبة." };
     }
-    const details = await ctx.queryClient.ensureQueryData(invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id));
+    const details = await ctx.queryClient.ensureQueryData(
+      invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id),
+    );
     if (!details) {
       return { ok: false, error: `لم يتم العثور على الفاتورة #${invoiceNo}.` };
     }
@@ -85,7 +89,9 @@ export const getInvoiceItemsTool = defineAiTool({
   execute: async (input, ctx) => {
     const invoiceNo = input.invoiceNo ?? ctx.appContext.activeSlice?.selectedInvoiceNo ?? undefined;
     if (!invoiceNo) return { ok: false, error: "يرجى تحديد رقم الفاتورة." };
-    const details = await ctx.queryClient.ensureQueryData(invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id));
+    const details = await ctx.queryClient.ensureQueryData(
+      invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id),
+    );
     if (!details) return { ok: false, error: `الفاتورة #${invoiceNo} غير موجودة.` };
     return { ok: true, data: { invoiceNo, items: details.items } };
   },
@@ -103,7 +109,9 @@ export const getInvoiceSummaryTool = defineAiTool({
   execute: async (input, ctx) => {
     const invoiceNo = input.invoiceNo ?? ctx.appContext.activeSlice?.selectedInvoiceNo ?? undefined;
     if (!invoiceNo) return { ok: false, error: "يرجى تحديد رقم الفاتورة." };
-    const details = await ctx.queryClient.ensureQueryData(invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id));
+    const details = await ctx.queryClient.ensureQueryData(
+      invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id),
+    );
     if (!details) return { ok: false, error: `الفاتورة #${invoiceNo} غير موجودة.` };
     return {
       ok: true,
@@ -134,7 +142,9 @@ export const getInvoiceHistoryTool = defineAiTool({
   execute: async (input, ctx) => {
     const invoiceNo = input.invoiceNo ?? ctx.appContext.activeSlice?.selectedInvoiceNo ?? undefined;
     if (!invoiceNo) return { ok: false, error: "يرجى تحديد رقم الفاتورة." };
-    const details = await ctx.queryClient.ensureQueryData(invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id));
+    const details = await ctx.queryClient.ensureQueryData(
+      invoiceDetailsQuery(invoiceNo, ctx.appContext.staff?.id),
+    );
     if (!details) return { ok: false, error: `الفاتورة #${invoiceNo} غير موجودة.` };
     return {
       ok: true,
@@ -210,7 +220,7 @@ export const getCustomerHistoryTool = defineAiTool({
   inputSchema: z.object({
     customerId: z.string().optional(),
   }),
-  execute: async (input, ctx): Promise<any> => {
+  execute: async (input, ctx) => {
     const customerId =
       input.customerId ?? ctx.appContext.activeSlice?.selectedCustomerId ?? undefined;
     if (!customerId) return { ok: false, error: "يرجى تحديد العميل." };
@@ -247,7 +257,7 @@ export const getOutstandingBalanceTool = defineAiTool({
   inputSchema: z.object({
     customerId: z.string().optional(),
   }),
-  execute: async (input, ctx): Promise<any> => {
+  execute: async (input, ctx) => {
     const customers = await ctx.queryClient.ensureQueryData(customerSummariesQuery);
     const targetId =
       input.customerId ?? ctx.appContext.activeSlice?.selectedCustomerId ?? undefined;
