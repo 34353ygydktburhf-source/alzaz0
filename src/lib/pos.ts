@@ -172,6 +172,17 @@ export function cartSubtotal(lines: CartLine[]): number {
   return round2(lines.reduce((sum, l) => sum + lineTotal(l), 0));
 }
 
+/** Normalizes a requested money discount against the rounded cart subtotal. */
+export function calculateSaleTotals(
+  lines: CartLine[],
+  requestedDiscount: number,
+): { subtotal: number; discount: number; total: number } {
+  const subtotal = cartSubtotal(lines);
+  const safeDiscount = Number.isFinite(requestedDiscount) ? requestedDiscount : 0;
+  const discount = round2(Math.min(subtotal, Math.max(0, safeDiscount)));
+  return { subtotal, discount, total: round2(subtotal - discount) };
+}
+
 export function cartCount(lines: CartLine[]): number {
   return lines.reduce((sum, l) => sum + l.quantity, 0);
 }
