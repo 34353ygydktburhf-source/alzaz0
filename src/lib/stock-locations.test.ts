@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { addToCart, reconcileCart, type SellableProduct } from "@/lib/pos";
+import { addToCart, reconcileCart } from "@/lib/pos";
 import { loginAsMockRole } from "@/lib/mock-auth";
 import { addMockProduct, getMockProducts } from "@/lib/mock-data";
 import {
