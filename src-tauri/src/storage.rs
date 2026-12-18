@@ -241,28 +241,30 @@ impl DesktopStorageManager {
         Ok(resolved_str)
     }
 
-    pub fn load_store_data(&self) -> Option<HashMap<String, String>> {
-        let _guard = self.io_lock.lock().ok()?;
-        let conn = self.open_db().ok()?;
-        let mut stmt = conn.prepare("SELECT key, value FROM kv_store").ok()?;
+    pub fn load_store_data(&self) -> Result<Option<HashMap<String, String>>, String> {
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "Storage lock is unavailable".to_string())?;
+        let conn = self.open_db().map_err(|error| error.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM kv_store")
+            .map_err(|error| error.to_string())?;
         let rows = stmt
             .query_map([], |row| {
                 let key: String = row.get(0)?;
                 let value: String = row.get(1)?;
                 Ok((key, value))
             })
-            .ok()?;
+            .map_err(|error| error.to_string())?;
 
         let mut map = HashMap::new();
-        for row in rows.flatten() {
-            map.insert(row.0, row.1);
+        for row in rows {
+            let (key, value) = row.map_err(|error| error.to_string())?;
+            map.insert(key, value);
         }
 
-        if map.is_empty() {
-            None
-        } else {
-            Some(map)
-        }
+        Ok(if map.is_empty() { None } else { Some(map) })
     }
 
     /// Writes only changed/added keys and removes deleted keys inside one atomic SQLite transaction.
