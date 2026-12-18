@@ -136,15 +136,20 @@ jobs:
 
           $webViewPolicyKey = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
           $debugPort = 9333
-          $webViewProfile = Join-Path $env:TEMP "liv-cashier-webview2-smoke"
-          New-Item -ItemType Directory -Force -Path $webViewProfile | Out-Null
-          $debugArgs = "--remote-debugging-port=$debugPort --remote-allow-origins=* --user-data-dir=`"$webViewProfile`""
+          $debugArgs = "--remote-debugging-port=$debugPort"
+          $appId = "com.livcashier.app"
           New-Item -Path $webViewPolicyKey -Force | Out-Null
+          # WebView2 policy supports the host executable name and app ID as value names.
           New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value $debugArgs -PropertyType String -Force | Out-Null
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $debugArgs
+          New-ItemProperty -Path $webViewPolicyKey -Name $appId -Value $debugArgs -PropertyType String -Force | Out-Null
+          [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $debugArgs, "Process")
           $env:LIV_CDP_DISCOVERY_URL = "http://127.0.0.1:$debugPort/json/list"
-          Write-Host "Starting installed desktop app with isolated WebView2 profile: $webViewProfile"
-          Write-Host "WebView2 additional browser arguments: $debugArgs"
+          Write-Host "WebView2 debug policy values:"
+          Get-ItemProperty -Path $webViewPolicyKey | Format-List | Out-String | Write-Host
+          # Ensure no WebView2 browser process from a previous attempt can be reused.
+          Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Write-Host "Starting installed desktop app with WebView2 CDP port $debugPort"
           $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
           try {
             $debugTarget = $null
@@ -265,7 +270,7 @@ jobs:
               Stop-Process -Id $appProcess.Id -Force
             }
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
-            Remove-Item -LiteralPath $webViewProfile -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-ItemProperty -Path $webViewPolicyKey -Name $appId -ErrorAction SilentlyContinue
           }
 
       - name: Upload the actual Windows installer as a workflow artifact
