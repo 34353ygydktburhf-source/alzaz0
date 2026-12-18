@@ -23,6 +23,7 @@ import {
   isDesktopApp,
   notifyDesktopPendingExit,
   syncSnapshotToDesktopDiskSync,
+  collectLocalStoreSnapshot,
   triggerDesktopBackup,
 } from "@/lib/desktop-bridge";
 import { heldSalesQuery, openShiftQuery, storeSettingsQuery } from "@/lib/pos-data";
@@ -92,8 +93,19 @@ export function AppShell({ children }: { children: ReactNode }) {
           // ignore
         });
     }
+    const getSnapshotSig = () => {
+      try {
+        return JSON.stringify(collectLocalStoreSnapshot());
+      } catch {
+        return "";
+      }
+    };
+    let lastBackupSig = getSnapshotSig();
     const periodic = window.setInterval(
       () => {
+        const currentSig = getSnapshotSig();
+        if (!currentSig || currentSig === lastBackupSig) return;
+        lastBackupSig = currentSig;
         void triggerDesktopBackup("periodic");
       },
       30 * 60 * 1000,

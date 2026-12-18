@@ -1,3 +1,4 @@
+import { Money } from "@/components/app/money";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -155,7 +156,7 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
           </CardHeader>
           <CardContent>
             <p className="text-xl font-black text-destructive num">
-              {formatMoney(totals.totalCostLoss)}
+              <Money value={totals.totalCostLoss} />
             </p>
           </CardContent>
         </Card>
@@ -167,7 +168,7 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
           </CardHeader>
           <CardContent>
             <p className="text-xl font-black text-foreground num">
-              {formatMoney(totalStockValueCost)}
+              <Money value={totalStockValueCost} />
             </p>
           </CardContent>
         </Card>
@@ -179,7 +180,7 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
           </CardHeader>
           <CardContent>
             <p className="text-xl font-black text-primary num">
-              {formatMoney(totalStockValueSale)}
+              <Money value={totalStockValueSale} />
             </p>
           </CardContent>
         </Card>
@@ -219,12 +220,12 @@ export function DamagedGoodsTab({ products }: { products: Product[] }) {
                     </Badge>
                   </TableCell>
                   <TableCell className="num font-bold">{formatNumber(r.quantity)}</TableCell>
-                  <TableCell className="num">{formatMoney(r.unitCost)}</TableCell>
+                  <TableCell className="num"><Money value={r.unitCost} /></TableCell>
                   <TableCell className="num font-bold text-destructive">
-                    {formatMoney(r.totalCostLoss)}
+                    <Money value={r.totalCostLoss} />
                   </TableCell>
                   <TableCell className="num text-muted-foreground">
-                    {formatMoney(r.totalSaleLoss)}
+                    <Money value={r.totalSaleLoss} />
                   </TableCell>
                   <TableCell className="text-xs">{r.reason}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">

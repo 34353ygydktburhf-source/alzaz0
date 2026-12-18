@@ -1,3 +1,4 @@
+import { getTreasuryEvents, TREASURY_ACCOUNT_LABEL, type TreasuryEventKind } from "@/lib/treasury";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -163,6 +164,18 @@ function InvoicesPage() {
     toast.success("تم تصدير سجل الفواتير بنجاح");
   };
 
+  const [viewTab, setViewTab] = useState<"sales" | "treasury">("sales");
+  const treasuryEvents = getTreasuryEvents();
+  const KIND_LABEL: Record<TreasuryEventKind, string> = {
+    wallet_withdraw: "سحب كاش من المحفظة",
+    wallet_deposit: "تحويل / إيداع لعميل",
+    machine_tx: "معاملة مكنة",
+    fund_machine: "تغذية المكنة من الدرج",
+    expense: "مصروف",
+    deposit: "إيداع",
+    withdraw: "سحب",
+  };
+
   return (
     <div className="page-container space-y-5">
       <PageHeader
@@ -216,6 +229,75 @@ function InvoicesPage() {
           </div>
         }
       />
+
+      <div className="inline-flex rounded-xl border border-border bg-muted/60 p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setViewTab("sales")}
+          className={`h-8 rounded-lg px-3.5 text-xs font-bold transition-all cursor-pointer ${
+            viewTab === "sales"
+              ? "bg-background text-foreground shadow-sm border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          فواتير المبيعات ({invoices.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewTab("treasury")}
+          className={`h-8 rounded-lg px-3.5 text-xs font-bold transition-all cursor-pointer ${
+            viewTab === "treasury"
+              ? "bg-background text-foreground shadow-sm border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          عمليات المحفظة والمكنة ({treasuryEvents.length})
+        </button>
+      </div>
+
+      {viewTab === "treasury" ? (
+        <div className="surface-card overflow-hidden">
+          {treasuryEvents.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              لا توجد عمليات محفظة أو مكنة مسجلة بعد.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>نوع العملية</TableHead>
+                  <TableHead>الحساب</TableHead>
+                  <TableHead>المبلغ</TableHead>
+                  <TableHead>العمولة</TableHead>
+                  <TableHead>ملاحظة</TableHead>
+                  <TableHead>التوقيت</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {treasuryEvents.map((ev) => (
+                  <TableRow key={ev.id}>
+                    <TableCell className="font-bold text-xs">{KIND_LABEL[ev.kind] ?? ev.kind}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
+                    </TableCell>
+                    <TableCell className="num font-bold">
+                      <Money value={ev.amount} />
+                    </TableCell>
+                    <TableCell className="num text-success font-semibold">
+                      <Money value={ev.fee} />
+                    </TableCell>
+                    <TableCell className="text-xs">{ev.note || "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDateTime(ev.created_at)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      ) : (
+        <>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard
@@ -442,6 +524,8 @@ function InvoicesPage() {
         )}
       </Card>
       {open !== null && <InvoiceDetailsDialog invoiceNo={open} onClose={() => setOpen(null)} />}
+        </>
+      )}
       <ConfirmDialog
         open={Boolean(deletingInvoice)}
         onOpenChange={(o) => !o && setDeletingInvoice(null)}

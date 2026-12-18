@@ -967,6 +967,7 @@ function Register({ shift }: { shift: Shift }) {
               <span className="size-1.5 rounded-full bg-success animate-pulse" />
               <span className="text-[11px] text-muted-foreground hidden sm:inline">
                 · {staff?.fullName ?? "الكاشير"}
+                {shift.opened_at ? ` · مفتوحة منذ ${formatDateTime(shift.opened_at)}` : ""}
               </span>
             </div>
             <div className="hidden md:flex items-center gap-1.5 text-xs font-bold ms-2">

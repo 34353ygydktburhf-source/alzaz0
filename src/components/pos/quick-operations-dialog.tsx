@@ -416,6 +416,11 @@ export function QuickOperationsDialog({
                 <p className="text-xs font-bold num truncate">{formatMoney(currentMachine)}</p>
               </div>
             </div>
+            {(nextCashWallet < 0 || nextWallet < 0) && (
+              <p className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] font-semibold text-foreground">
+                تنبيه: الرصيد هيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ أو لم يتم إدخاله عند فتح الوردية.
+              </p>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
