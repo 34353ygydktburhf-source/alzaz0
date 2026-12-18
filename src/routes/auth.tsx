@@ -345,8 +345,6 @@ export function AuthPage() {
               </p>
             </div>
 
-            </div>
-
             <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>
               <UserPlus className="size-4" />
               <span>إنشاء الحساب والدخول</span>
