@@ -25,6 +25,7 @@ import {
   getMockShiftSales,
 } from "@/lib/mock-data";
 import {
+  calculateSaleTotals,
   cartSubtotal,
   DEFAULT_CASHIER_MAX_DISCOUNT_PERCENT,
   expectedDrawerCash,
@@ -330,15 +331,15 @@ export async function completeSale(input: {
   customerId: string | null;
 }): Promise<SaleResult> {
   const mockUser = getStoredMockUser();
+  const totals = calculateSaleTotals(input.lines, input.discount);
   if (mockUser) {
-    const subtotal = input.lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const total = Math.max(0, subtotal - input.discount);
+    const { subtotal, discount, total } = totals;
     const invoiceNo = nextMockInvoiceNo();
     const saleResult: SaleResult = {
       sale_id: "mock-sale-" + Date.now(),
       invoice_no: invoiceNo,
       subtotal,
-      discount: input.discount,
+      discount,
       total,
       paid_amount: input.paid,
       change_amount: Math.max(0, input.paid - total),
@@ -397,7 +398,7 @@ export async function completeSale(input: {
           created_at: nowIso,
           payment_method: input.method,
           subtotal,
-          discount: input.discount,
+          discount,
           total,
           paid_amount: input.paid,
           change_amount: saleResult.change_amount,
@@ -436,7 +437,7 @@ export async function completeSale(input: {
 
   const { data, error } = await supabase.rpc("complete_sale", {
     p_items: input.lines.map((l) => ({ product_id: l.productId, quantity: l.quantity })),
-    p_discount: input.discount,
+    p_discount: totals.discount,
     p_payment_method: rpcPaymentMethod,
     p_paid: input.paid,
     ...(input.customerId ? { p_customer_id: input.customerId } : {}),
