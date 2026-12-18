@@ -276,6 +276,13 @@ impl DesktopStorageManager {
 
         let result = (|| -> rusqlite::Result<()> {
             let mut conn = self.open_db()?;
+            let existing_count: i64 =
+                conn.query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))?;
+            if snapshot.is_empty() && existing_count > 0 {
+                // An empty renderer snapshot must never erase an established local database.
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+
             let now = Utc::now().to_rfc3339();
             let tx = conn.transaction()?;
 
@@ -558,8 +565,13 @@ mod tests {
         assert!(manager.save_store_data(snapshot.clone()).ok);
         assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
 
-        assert!(manager.save_store_data(HashMap::new()).ok);
-        assert_eq!(manager.load_store_data().unwrap(), None);
+        assert!(!manager.save_store_data(HashMap::new()).ok);
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
+
+        let empty_root = root.join("empty-store");
+        let empty_manager = DesktopStorageManager::new(empty_root);
+        assert!(empty_manager.save_store_data(HashMap::new()).ok);
+        assert_eq!(empty_manager.load_store_data().unwrap(), None);
 
         let _ = fs::remove_dir_all(root);
     }
