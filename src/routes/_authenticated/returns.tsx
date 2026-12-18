@@ -364,7 +364,9 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
   // Exchange state
   const [exchangeSearch, setExchangeSearch] = useState("");
   const [replacementLines, setReplacementLines] = useState<CartLine[]>([]);
-  const [exchangeMethod, setExchangeMethod] = useState<PaymentMethod>("cash");
+  // Keep both legs of an exchange on the original payment rail. Otherwise a
+  // cash replacement sale can offset a non-cash refund in the wrong account.
+  const [exchangeMethod] = useState<PaymentMethod>(data.sale.payment_method);
 
   const draftLines = data.items.map((i) => ({
     ...i,
@@ -497,7 +499,7 @@ function ReturnFormLoaded({ data, canReturn }: { data: InvoiceDetails; canReturn
         priceDifference > 0
           ? `تحصيل فرق سعر: ${formatNumber(priceDifference)} ج.م`
           : priceDifference < 0
-            ? `رد باقي للعميل: $<Money value={Math.abs(priceDifference)} />`
+            ? `رد باقي للعميل: ${formatNumber(Math.abs(priceDifference))} ج.م`
             : "استبدال متكافئ بدون فرق سعر";
 
       toast.success(
