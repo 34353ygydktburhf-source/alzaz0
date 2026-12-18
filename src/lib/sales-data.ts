@@ -69,9 +69,9 @@ function dayStartIso(day: string, offsetDays = 0): string {
 }
 
 /** Invoices in a date range (own invoices for cashiers, all for managers and admins). */
-export const invoicesQuery = (range: DateRange) =>
+export const invoicesQuery = (range: DateRange, viewerId?: string) =>
   queryOptions({
-    queryKey: ["invoices", range.from, range.to],
+    queryKey: ["invoices", range.from, range.to, viewerId ?? "anonymous"],
     queryFn: async (): Promise<InvoiceRow[]> => {
       const mockUser = getStoredMockUser();
       if (mockUser) {
@@ -79,12 +79,18 @@ export const invoicesQuery = (range: DateRange) =>
           mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
           "all_invoices",
         );
+        const fromIso = dayStartIso(range.from);
+        const toIso = dayStartIso(range.to, 1);
+        const inRange = (createdAt: string) => createdAt >= fromIso && createdAt < toIso;
         const fullInvoices = getMockInvoices().filter(
-          (invoice) => canViewAll || invoice.sale.cashier_id === mockUser.id,
+          (invoice) =>
+            inRange(invoice.sale.created_at) &&
+            (canViewAll || invoice.sale.cashier_id === mockUser.id),
         );
         const fullById = new Set(fullInvoices.map((invoice) => invoice.sale.id));
         const sales = getAllMockSales().filter(
-          (sale) => canViewAll || sale.cashier_id === mockUser.id,
+          (sale) =>
+            inRange(sale.created_at) && (canViewAll || sale.cashier_id === mockUser.id),
         );
         const rows: InvoiceRow[] = fullInvoices.map((d) => ({
           id: d.sale.id,
@@ -260,9 +266,9 @@ function parseDetails(raw: unknown): InvoiceDetails {
 }
 
 /** Any staff member can open an invoice by number (needed for returns). */
-export const invoiceDetailsQuery = (invoiceNo: number) =>
+export const invoiceDetailsQuery = (invoiceNo: number, viewerId?: string) =>
   queryOptions({
-    queryKey: ["invoice", invoiceNo],
+    queryKey: ["invoice", invoiceNo, viewerId ?? "anonymous"],
     queryFn: async (): Promise<InvoiceDetails> => {
       const mockUser = getStoredMockUser();
       if (mockUser) {
