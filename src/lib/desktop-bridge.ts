@@ -161,7 +161,7 @@ type SyncWaiter = (success: boolean) => void;
 
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let syncInFlight: Promise<boolean> | null = null;
-let pendingSyncWaiters: SyncWaiter[] = [];
+const pendingSyncWaiters: SyncWaiter[] = [];
 let closeSaveInProgress = false;
 
 async function runDiskSyncNow(force = false): Promise<boolean> {
