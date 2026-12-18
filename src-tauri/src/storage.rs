@@ -568,7 +568,7 @@ mod tests {
 
         snapshot.remove("liv:products");
         assert!(manager.save_store_data(snapshot.clone()).ok);
-        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
+        assert_eq!(manager.load_store_data().unwrap(), Some(snapshot.clone()));
 
         assert!(!manager.save_store_data(HashMap::new()).ok);
         assert_eq!(manager.load_store_data().unwrap(), Some(snapshot));
