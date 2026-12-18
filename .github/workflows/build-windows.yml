@@ -134,13 +134,20 @@ jobs:
           }
           Write-Host "Installed application: $($appExe.FullName)"
 
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $webViewPolicyKey = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item -Path $webViewPolicyKey -Force | Out-Null
+          New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value "--remote-debugging-port=9222 --remote-allow-origins=*" -PropertyType String -Force | Out-Null
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222 --remote-allow-origins=*"
+          Write-Host "Starting installed desktop app with WebView2 diagnostics enabled: $($appExe.Name)"
           $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
           try {
             $debugTarget = $null
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
+              if ($appProcess.HasExited) {
+                throw "LIV Cashier exited before WebView2 initialized (exit code $($appProcess.ExitCode))."
+              }
               try {
-                $targets = Invoke-RestMethod -Uri "http://127.0.0.1:9222/json" -TimeoutSec 2
+                $targets = Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/list" -TimeoutSec 2
                 $debugTarget = $targets | Where-Object { $_.type -eq "page" } | Select-Object -First 1
                 if ($debugTarget) { break }
               }
@@ -150,7 +157,9 @@ jobs:
               Start-Sleep -Milliseconds 500
             }
             if (-not $debugTarget) {
-              throw "The installed application did not expose a WebView2 page for the UI smoke test."
+              $webViewProcesses = Get-Process msedgewebview2 -ErrorAction SilentlyContinue |
+                Select-Object -First 5 -ExpandProperty ProcessName
+              throw "The installed app stayed open but WebView2 did not expose its debugging page. ProcessId=$($appProcess.Id); WebView2 processes=$($webViewProcesses -join ', ')."
             }
 
             Start-Sleep -Seconds 3
@@ -247,6 +256,7 @@ jobs:
             if ($appProcess -and -not $appProcess.HasExited) {
               Stop-Process -Id $appProcess.Id -Force
             }
+            Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
           }
 
       - name: Upload the actual Windows installer as a workflow artifact
