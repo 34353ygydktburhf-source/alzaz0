@@ -163,13 +163,15 @@ export const financialReportQuery = (range: DateRange) =>
           products.map((p) => [p.id, Number(p.cost ?? 0)]),
         );
 
-        const periodInvoices = getMockInvoices().filter(
+        const allMockInvoices = getMockInvoices();
+        const periodInvoices = allMockInvoices.filter(
           (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
         );
 
-        // Use return events from this report period, not cumulative invoice quantities.
+        // Include return events for older invoices as well: a later-period return
+        // reverses the original sale-time COGS in the period the return is recorded.
         const returnedQtyInPeriod = collectReturnedQuantitiesByPeriod(
-          periodInvoices,
+          allMockInvoices,
           fromIso,
           toIso,
         );
@@ -233,7 +235,9 @@ export const financialReportQuery = (range: DateRange) =>
                   ? (costByProduct.get(item.product_id) ?? 0)
                   : 0;
             const unitPrice = Number(item.unit_price ?? 0);
-            const itemCost = round2(unitCost * netQty);
+            // Book the full original sale cost, then reverse returned cost
+            // separately in the period when the return event occurred.
+            const itemCost = round2(unitCost * qty);
             const itemRevenue = round2(
               qty > 0 && returnedQty > 0
                 ? unitPrice * netQty
@@ -265,7 +269,22 @@ export const financialReportQuery = (range: DateRange) =>
           costBySale.set(inv.sale.id, round2(saleCost));
         }
 
-        const estimatedCost = round2(totalCost);
+        let returnCostInPeriod = 0;
+        for (const invoice of allMockInvoices) {
+          for (const item of invoice.items) {
+            const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
+            if (returnedQty <= 0) continue;
+            const unitCost =
+              item.unit_cost !== undefined
+                ? Number(item.unit_cost)
+                : item.product_id
+                  ? (costByProduct.get(item.product_id) ?? 0)
+                  : 0;
+            returnCostInPeriod = round2(returnCostInPeriod + unitCost * returnedQty);
+          }
+        }
+
+        const estimatedCost = round2(totalCost - returnCostInPeriod);
         const grossProfit = round2(netSales - estimatedCost);
         const periodDamagedList = getDamagedGoods().filter(
           (d) => d.created_at >= fromIso && d.created_at < toIso,
