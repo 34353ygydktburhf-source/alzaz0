@@ -168,6 +168,7 @@ const QUICK_OPENING_AMOUNTS = [0, 50, 100, 200, 500, 1000];
 
 function OpenShift() {
   const qc = useQueryClient();
+  const isLocalMode = Boolean(getStoredMockUser());
   const [cash, setCash] = useState("");
   const [wallet, setWallet] = useState("");
   const [machine, setMachine] = useState("");
@@ -240,8 +241,9 @@ function OpenShift() {
                 type="number"
                 min="0"
                 step="0.01"
-                placeholder="0.00"
+                placeholder={isLocalMode ? "0.00" : "غير متاح سحابيًا"}
                 value={wallet}
+                disabled={!isLocalMode}
                 onChange={(e) => setWallet(e.target.value)}
               />
             </Field>
@@ -250,12 +252,19 @@ function OpenShift() {
                 type="number"
                 min="0"
                 step="0.01"
-                placeholder="0.00"
+                placeholder={isLocalMode ? "0.00" : "غير متاح سحابيًا"}
                 value={machine}
+                disabled={!isLocalMode}
                 onChange={(e) => setMachine(e.target.value)}
               />
             </Field>
           </div>
+
+          {!isLocalMode && (
+            <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
+              الربط السحابي الحالي يحفظ رصيد الدرج فقط. أرصدة المحفظة والمكنة ستظل معطلة حتى دعمها في دالة فتح الوردية بقاعدة البيانات.
+            </p>
+          )}
 
           {/* Quick amount suggestion chips */}
           <div className="space-y-1.5">
