@@ -232,9 +232,17 @@ pub fn run() {
                     return;
                 }
                 api.prevent_close();
-                if let Err(error) = window.eval(
-                    "window.dispatchEvent(new Event('liv:desktop-close-requested'))",
-                ) {
+                let eval_result = window
+                    .app_handle()
+                    .get_webview_window(window.label())
+                    .ok_or_else(|| "نافذة التطبيق غير متاحة".to_string())
+                    .and_then(|webview| {
+                        webview
+                            .eval("window.dispatchEvent(new Event('liv:desktop-close-requested'))")
+                            .map_err(|error| error.to_string())
+                    });
+
+                if let Err(error) = eval_result {
                     window
                         .app_handle()
                         .dialog()
