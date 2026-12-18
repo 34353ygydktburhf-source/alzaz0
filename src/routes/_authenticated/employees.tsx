@@ -552,11 +552,23 @@ function StaffProfileDialog({
                   <span>{ROLE_LABELS[staff.role]}</span>
                 </Badge>
                 <Badge
-                  variant={staff.status === "active" ? "success" : "neutral"}
+                  variant={
+                    !staff.hasLoginAccount
+                      ? "outline"
+                      : staff.status === "active"
+                        ? "success"
+                        : "neutral"
+                  }
                   className="gap-1"
                 >
                   <BadgeCheck className="size-3" />
-                  <span>{staff.status === "active" ? "حساب نشط" : "موقوف"}</span>
+                  <span>
+                    {!staff.hasLoginAccount
+                      ? "لا يوجد حساب دخول"
+                      : staff.status === "active"
+                        ? "حساب نشط"
+                        : "موقوف"}
+                  </span>
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground num" dir="ltr">
