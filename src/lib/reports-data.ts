@@ -270,17 +270,41 @@ export const financialReportQuery = (range: DateRange) =>
         }
 
         let returnCostInPeriod = 0;
+        const returnCostByPaymentMethod = new Map<PaymentMethod, number>();
+        const returnCostByDay = new Map<string, number>();
         for (const invoice of allMockInvoices) {
-          for (const item of invoice.items) {
-            const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
-            if (returnedQty <= 0) continue;
-            const unitCost =
-              item.unit_cost !== undefined
-                ? Number(item.unit_cost)
-                : item.product_id
-                  ? (costByProduct.get(item.product_id) ?? 0)
-                  : 0;
-            returnCostInPeriod = round2(returnCostInPeriod + unitCost * returnedQty);
+          for (const returnRecord of invoice.returns ?? []) {
+            if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
+            for (const returnedLine of returnRecord.items ?? []) {
+              let saleItemId = returnedLine.sale_item_id;
+              if (!saleItemId) {
+                const matchingItems = invoice.items.filter(
+                  (item) => item.product_name === returnedLine.product_name,
+                );
+                if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
+              }
+              if (!saleItemId) continue;
+              const item = invoice.items.find((candidate) => candidate.id === saleItemId);
+              const qty = Number(returnedLine.quantity);
+              if (!item || !Number.isFinite(qty) || qty <= 0) continue;
+              const unitCost =
+                item.unit_cost !== undefined
+                  ? Number(item.unit_cost)
+                  : item.product_id
+                    ? (costByProduct.get(item.product_id) ?? 0)
+                    : 0;
+              const reversal = round2(unitCost * qty);
+              returnCostInPeriod = round2(returnCostInPeriod + reversal);
+              returnCostByPaymentMethod.set(
+                invoice.sale.payment_method,
+                round2((returnCostByPaymentMethod.get(invoice.sale.payment_method) ?? 0) + reversal),
+              );
+              const returnDay = localDay(new Date(returnRecord.created_at));
+              returnCostByDay.set(
+                returnDay,
+                round2((returnCostByDay.get(returnDay) ?? 0) + reversal),
+              );
+            }
           }
         }
 
@@ -319,7 +343,8 @@ export const financialReportQuery = (range: DateRange) =>
           );
           const netMethodAmount = round2(Math.max(0, collected - refundedAmount));
           const methodCost = round2(
-            matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0),
+            matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0) -
+              (returnCostByPaymentMethod.get(m) ?? 0),
           );
           return {
             method: m,
@@ -364,6 +389,14 @@ export const financialReportQuery = (range: DateRange) =>
           dayAgg.set(day, {
             ...prev,
             refunds: round2(prev.refunds + Number(r.total)),
+          });
+        }
+        // Reverse original sale-time COGS on the day the return is processed.
+        for (const [day, returnCost] of returnCostByDay) {
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            cost: round2(prev.cost - returnCost),
           });
         }
         for (const e of periodExpensesList) {
