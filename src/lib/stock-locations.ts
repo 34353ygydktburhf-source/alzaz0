@@ -167,9 +167,9 @@ export function deductDisplayStockAfterSale(
 }
 
 /**
- * Validates cart quantities grouped by productId against total available stock
- * (Display + Warehouse). Batches stored in the warehouse can be sold directly
- * without blocking the cashier with a manual transfer popup.
+ * Validates cart quantities grouped by productId against display stock.
+ * Warehouse stock must be transferred to display before checkout; external
+ * supply is requested only when display plus warehouse stock is insufficient.
  */
 export function validateCartStockLocations(
   lines: CartLine[],
