@@ -376,6 +376,10 @@ export async function updateLocalAccountPassword(
   accountId: string,
   newPassword: string,
 ): Promise<void> {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("تغيير كلمات مرور الحسابات المحلية متاح لحساب المالك فقط.");
+  }
   if (newPassword.length < 8) {
     throw new Error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.");
   }
