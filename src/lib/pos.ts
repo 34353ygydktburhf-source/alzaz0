@@ -15,6 +15,22 @@ export const PAYMENT_METHODS: PaymentMethod[] = [
   "credit",
 ];
 
+/** Payment methods that represent money actually received (not customer credit). */
+export type ReceivedPaymentMethod = Exclude<PaymentMethod, "credit">;
+
+/** The current Supabase RPC enum has no separate InstaPay or bank-transfer values. */
+export type SupabasePaymentMethod = "cash" | "card" | "wallet" | "credit";
+
+export function asReceivedPaymentMethod(method: PaymentMethod): ReceivedPaymentMethod {
+  if (method === "credit") throw new Error("لا يمكن تسجيل الآجل كدفعة محصلة");
+  return method;
+}
+
+/** Keep electronic transfers out of the cash ledger until the database supports dedicated rails. */
+export function toSupabasePaymentMethod(method: PaymentMethod): SupabasePaymentMethod {
+  return method === "instapay" || method === "transfer" ? "card" : method;
+}
+
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cash: "نقدي (الدرج)",
   card: "بطاقة بنكية",
@@ -391,9 +407,15 @@ export function applyBatchAllocationsToCart(
     const qty = round3(a.quantity);
     if (qty <= 0) continue;
     const price = round2(a.sellPrice);
-    const samePriceIdx = grouped.findIndex((g) => Math.abs(g.price - price) < 0.001);
-    if (samePriceIdx >= 0) {
-      const prev = grouped[samePriceIdx]!;
+    const cost = round2(a.costPrice);
+    const sameAllocationIdx = grouped.findIndex(
+      (g) =>
+        Math.abs(g.price - price) < 0.001 &&
+        Math.abs(round2(g.cost ?? 0) - cost) < 0.001 &&
+        (g.batchId ?? null) === a.batchId,
+    );
+    if (sameAllocationIdx >= 0) {
+      const prev = grouped[sameAllocationIdx]!;
       grouped[samePriceIdx] = {
         ...prev,
         quantity: round3(prev.quantity + qty),
@@ -405,7 +427,7 @@ export function applyBatchAllocationsToCart(
         unit: product.unit,
         price,
         originalPrice: a.batchId ? undefined : product.originalPrice,
-        cost: round2(a.costPrice),
+        cost,
         batchId: a.batchId,
         batchLabel: a.batchLabel,
         quantity: qty,
