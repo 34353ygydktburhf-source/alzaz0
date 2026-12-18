@@ -189,7 +189,12 @@ export interface InvoiceReturn {
   refund_method: PaymentMethod;
   reason: string;
   cashier_name: string;
-  items: { product_name: string; quantity: number; refund_amount: number }[];
+  items: {
+    sale_item_id?: string;
+    product_name: string;
+    quantity: number;
+    refund_amount: number;
+  }[];
 }
 
 export interface InvoiceDetails {
@@ -228,6 +233,7 @@ function parseDetails(raw: unknown): InvoiceDetails {
     reason: String(x["reason"] ?? ""),
     cashier_name: String(x["cashier_name"] ?? ""),
     items: ((x["items"] as J[]) ?? []).map((i) => ({
+      sale_item_id: typeof i["sale_item_id"] === "string" ? i["sale_item_id"] : undefined,
       product_name: String(i["product_name"]),
       quantity: num(i["quantity"]),
       refund_amount: num(i["refund_amount"]),
