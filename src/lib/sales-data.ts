@@ -73,10 +73,19 @@ export const invoicesQuery = (range: DateRange) =>
   queryOptions({
     queryKey: ["invoices", range.from, range.to],
     queryFn: async (): Promise<InvoiceRow[]> => {
-      if (getStoredMockUser()) {
-        const fullInvoices = getMockInvoices();
-        const fullById = new Map(fullInvoices.map((d) => [d.sale.id, d]));
-        const sales = getAllMockSales();
+      const mockUser = getStoredMockUser();
+      if (mockUser) {
+        const canViewAll = hasRolePermission(
+          mockUser.role === "admin" ? ["admin"] : mockUser.role === "manager" ? ["manager"] : ["cashier"],
+          "all_invoices",
+        );
+        const fullInvoices = getMockInvoices().filter(
+          (invoice) => canViewAll || invoice.sale.cashier_id === mockUser.id,
+        );
+        const fullById = new Set(fullInvoices.map((invoice) => invoice.sale.id));
+        const sales = getAllMockSales().filter(
+          (sale) => canViewAll || sale.cashier_id === mockUser.id,
+        );
         const rows: InvoiceRow[] = fullInvoices.map((d) => ({
           id: d.sale.id,
           invoice_no: d.sale.invoice_no,
@@ -86,23 +95,23 @@ export const invoicesQuery = (range: DateRange) =>
           discount: d.sale.discount,
           total: d.sale.total,
           refunded: d.refunded,
-          cashier_id: "mock-cashier",
+          cashier_id: d.sale.cashier_id ?? "",
           cashier_name: d.sale.cashier_name || "الكاشير",
           customer_name: d.sale.customer_name || "عميل نقدي",
           customer_phone: d.sale.customer_phone,
         }));
-        for (const s of sales) {
-          if (!fullById.has(s.id)) {
+        for (const sale of sales) {
+          if (!fullById.has(sale.id)) {
             rows.push({
-              id: s.id,
-              invoice_no: s.invoice_no,
-              created_at: s.created_at,
-              payment_method: s.payment_method,
-              subtotal: s.total,
+              id: sale.id,
+              invoice_no: sale.invoice_no,
+              created_at: sale.created_at,
+              payment_method: sale.payment_method,
+              subtotal: sale.total,
               discount: 0,
-              total: s.total,
+              total: sale.total,
               refunded: 0,
-              cashier_id: "mock-cashier",
+              cashier_id: sale.cashier_id ?? "",
               cashier_name: "الكاشير",
               customer_name: "عميل نقدي",
               customer_phone: null,
@@ -111,7 +120,18 @@ export const invoicesQuery = (range: DateRange) =>
         }
         return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
       }
-      const { data, error } = await supabase
+
+      const { data: userData } = await supabase.auth.getUser();
+      const user = userData.user;
+      if (!user) return [];
+      const { data: roleRows } = await supabase
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", user.id);
+      const roles = (roleRows ?? []).map((row) => row.role);
+      const canViewAll = hasRolePermission(roles, "all_invoices");
+
+      let query = supabase
         .from("sales")
         .select(
           "id,invoice_no,created_at,payment_method,subtotal,discount,total,cashier_id,cashier:profiles!sales_cashier_id_fkey(full_name),customer:customers!sales_customer_id_fkey(name,phone),sale_returns(total)",
@@ -120,20 +140,23 @@ export const invoicesQuery = (range: DateRange) =>
         .lt("created_at", dayStartIso(range.to, 1))
         .order("created_at", { ascending: false })
         .limit(1000);
+      if (!canViewAll) query = query.eq("cashier_id", user.id);
+
+      const { data, error } = await query;
       if (error) throw error;
-      return data.map((s) => ({
-        id: s.id,
-        invoice_no: Number(s.invoice_no),
-        created_at: s.created_at,
-        payment_method: s.payment_method,
-        subtotal: num(s.subtotal),
-        discount: num(s.discount),
-        total: num(s.total),
-        refunded: (s.sale_returns ?? []).reduce((a, r) => a + num(r.total), 0),
-        cashier_id: s.cashier_id,
-        cashier_name: s.cashier?.full_name ?? "",
-        customer_name: s.customer?.name ?? null,
-        customer_phone: s.customer?.phone ?? null,
+      return data.map((sale) => ({
+        id: sale.id,
+        invoice_no: Number(sale.invoice_no),
+        created_at: sale.created_at,
+        payment_method: sale.payment_method,
+        subtotal: num(sale.subtotal),
+        discount: num(sale.discount),
+        total: num(sale.total),
+        refunded: (sale.sale_returns ?? []).reduce((sum, row) => sum + num(row.total), 0),
+        cashier_id: sale.cashier_id,
+        cashier_name: sale.cashier?.full_name ?? "",
+        customer_name: sale.customer?.name ?? null,
+        customer_phone: sale.customer?.phone ?? null,
       }));
     },
     staleTime: 0,
