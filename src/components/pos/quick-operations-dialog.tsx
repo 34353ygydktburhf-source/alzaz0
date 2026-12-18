@@ -163,6 +163,7 @@ export function QuickOperationsDialog({
       note:
         walletNote.trim() ||
         (walletMode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       walletMode === "withdraw"
