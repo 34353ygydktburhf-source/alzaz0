@@ -28,6 +28,7 @@ export interface LivDesktopApi {
     content: string,
   ) => Promise<{ ok: boolean; filePath?: string; backupDir?: string }>;
   setPendingExitState: (pendingCount: number) => void;
+  confirmClose: () => Promise<void>;
   openExternal?: (appUrl: string, webUrl: string) => Promise<{ ok: boolean }>;
 }
 
@@ -84,9 +85,14 @@ export function initTauriDesktopBridge(): void {
     setPendingExitState: (pendingCount) => {
       void invoke<void>("set_pending_exit_state", { pendingCount });
     },
+    confirmClose: () => invoke<void>("confirm_desktop_close"),
     openExternal: (appUrl, webUrl) =>
       invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
   };
+
+  window.addEventListener("liv:desktop-close-requested", () => {
+    void handleDesktopCloseRequest();
+  });
 }
 
 export function isDesktopApp(): boolean {
@@ -129,7 +135,12 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if ((key.startsWith("liv:") || key.startsWith("liv_")) && !(key in snapshot)) {
+    if (
+      (key.startsWith("liv:") ||
+        key.startsWith("liv_") ||
+        key.startsWith("liv-pos-cart:")) &&
+      !(key in snapshot)
+    ) {
       keysToRemove.push(key);
     }
   }
@@ -160,58 +171,100 @@ export async function hydrateFromDesktopDisk(): Promise<boolean> {
   }
 }
 
-let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-let syncInFlight = false;
-let syncPendingAgain = false;
+type SyncWaiter = (success: boolean) => void;
 
-async function runDiskSyncNow(): Promise<boolean> {
+let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let syncInFlight: Promise<boolean> | null = null;
+let pendingSyncWaiters: SyncWaiter[] = [];
+let closeSaveInProgress = false;
+
+async function runDiskSyncNow(force = false): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return false;
+
   if (syncInFlight) {
-    syncPendingAgain = true;
-    return true;
-  }
-  syncInFlight = true;
-  try {
-    const snapshot = collectLocalStoreSnapshot();
-    const res = await window.livDesktop.saveStoreData(snapshot);
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    syncInFlight = false;
-    if (syncPendingAgain) {
-      syncPendingAgain = false;
-      void runDiskSyncNow();
+    const activeSave = syncInFlight;
+    const activeResult = await activeSave;
+    if (syncInFlight === activeSave) syncInFlight = null;
+
+    if (force || pendingSyncWaiters.length > 0) {
+      const nextResult = await runDiskSyncNow(force && pendingSyncWaiters.length === 0);
+      return activeResult && nextResult;
     }
+    return activeResult;
   }
+
+  if (!force && pendingSyncWaiters.length === 0) return true;
+
+  const waiters = pendingSyncWaiters.splice(0);
+  const snapshot = collectLocalStoreSnapshot();
+  const activeSave = (async () => {
+    try {
+      const result = await window.livDesktop!.saveStoreData(snapshot);
+      return result.ok;
+    } catch {
+      return false;
+    }
+  })();
+  syncInFlight = activeSave;
+
+  const success = await activeSave;
+  if (syncInFlight === activeSave) syncInFlight = null;
+  waiters.forEach((resolve) => resolve(success));
+
+  if (pendingSyncWaiters.length > 0) {
+    const nextResult = await runDiskSyncNow();
+    return success && nextResult;
+  }
+  return success;
 }
 
-/** Persists all local data to the Windows disk store (debounced 300ms + single-flight to prevent UI lag). */
+/** Persists local data to disk after a short debounce; all callers receive the result of their write. */
 export function syncSnapshotToDesktopDisk(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return Promise.resolve(false);
-  if (syncDebounceTimer) {
-    clearTimeout(syncDebounceTimer);
-  }
-  return new Promise((resolve) => {
-    syncDebounceTimer = setTimeout(() => {
-      syncDebounceTimer = null;
-      void runDiskSyncNow().then(resolve);
-    }, 300);
+
+  const result = new Promise<boolean>((resolve) => {
+    pendingSyncWaiters.push(resolve);
   });
+
+  if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = setTimeout(() => {
+    syncDebounceTimer = null;
+    void runDiskSyncNow();
+  }, 300);
+
+  return result;
 }
 
-/** Persists all local data asynchronously to prevent UI freezes during window unload. */
-export function syncSnapshotToDesktopDiskSync(): boolean {
+/** Forces the latest localStorage snapshot to SQLite and waits for every queued write. */
+export async function flushSnapshotToDesktopDisk(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return false;
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  return runDiskSyncNow(true);
+}
+
+/** Keeps all queued local writes from being left behind when the user closes Windows Desktop. */
+async function handleDesktopCloseRequest(): Promise<void> {
+  if (closeSaveInProgress || !window.livDesktop) return;
+  closeSaveInProgress = true;
+
   try {
-    const snapshot = collectLocalStoreSnapshot();
-    if (window.livDesktop.saveStoreDataSync) {
-      return window.livDesktop.saveStoreDataSync(snapshot).ok;
-    }
-    void window.livDesktop.saveStoreData(snapshot);
-    return true;
-  } catch {
-    return false;
+    const flushed = await flushSnapshotToDesktopDisk();
+    if (!flushed) throw new Error("تعذّر حفظ قاعدة البيانات المحلية.");
+
+    const backup = await triggerDesktopBackup("manual");
+    if (!backup.ok) throw new Error("تعذّر إنشاء النسخة الاحتياطية الأخيرة.");
+
+    await window.livDesktop.confirmClose();
+  } catch (error) {
+    closeSaveInProgress = false;
+    const message =
+      error instanceof Error ? error.message : "حدث خطأ غير معروف أثناء حفظ بيانات المحل.";
+    window.alert(
+      `لم يتم إغلاق LIV Cashier لأن حفظ البيانات لم يكتمل. ${message} حاول مرة أخرى بعد التأكد من صلاحية مجلد البيانات.`,
+    );
   }
 }
 
