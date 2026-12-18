@@ -86,6 +86,34 @@ describe("Windows desktop local persistence bridge", () => {
     await expect(hydrateFromDesktopDisk()).rejects.toThrow("SQLite read failed");
   });
 
+  it("confirms native shutdown only after the final local backup succeeds", async () => {
+    const commands: string[] = [];
+    const invoke = vi.fn(async (command: string) => {
+      commands.push(command);
+      if (command === "save_store_data") return { ok: true };
+      if (command === "save_backup") return { ok: true, filePath: "backup.json" };
+      return undefined;
+    });
+
+    window.__TAURI_INTERNALS__ = {
+      invoke: invoke as unknown as NonNullable<Window["__TAURI_INTERNALS"]>["invoke"],
+    };
+    initTauriDesktopBridge();
+    localStorage.setItem("liv:invoice", "latest");
+
+    window.dispatchEvent(new Event("liv:desktop-close-requested"));
+    for (let attempt = 0; attempt < 20 && !commands.includes("confirm_desktop_close"); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    expect(commands).toEqual([
+      "save_store_data",
+      "save_store_data",
+      "save_backup",
+      "confirm_desktop_close",
+    ]);
+  });
+
   it("does not create a backup when the SQLite save fails", async () => {
     const invoke = vi.fn(async (command: string) => {
       if (command === "save_store_data") return { ok: false };
