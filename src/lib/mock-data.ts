@@ -3,8 +3,8 @@ import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
-import { round2 } from "./pos";
-import { returnLineRefund } from "./sales";
+import { round2, type PaymentMethod } from "./pos";
+import { paymentError, purchaseDraftError, returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
 export const MOCK_CATEGORIES: Category[] = [
@@ -647,6 +647,8 @@ export function saveMockReturns(list: ReturnRow[]): void {
   safeWriteStorage(STORAGE_MOCK_RETURNS_KEY, JSON.stringify(list));
 }
 
+const roundReturnQuantity = (value: number) => Math.round(value * 1000) / 1000;
+
 export function addMockReturn(
   saleId: string,
   itemsToReturn: { sale_item_id: string; quantity: number }[],
@@ -654,34 +656,85 @@ export function addMockReturn(
   cashierName: string,
 ): ReturnResult {
   const invoices = getMockInvoices();
-  const invIdx = invoices.findIndex((d) => d.sale.id === saleId);
-  const inv = invIdx !== -1 ? invoices[invIdx] : undefined;
-  if (!inv) {
-    throw new Error("تعذر العثور على الفاتورة المطلوبة للمرتجع");
+  const invIdx = invoices.findIndex((entry) => entry.sale.id === saleId);
+  const invoice = invIdx >= 0 ? invoices[invIdx] : undefined;
+  if (!invoice) throw new Error("تعذر العثور على الفاتورة المطلوبة للمرتجع");
+  if (!Array.isArray(itemsToReturn) || itemsToReturn.length === 0) {
+    throw new Error("اختر صنفاً واحداً على الأقل للمرتجع.");
   }
-  const currentReturns = getMockReturns();
-  const nextReturnNo =
-    currentReturns.length > 0 ? Math.max(...currentReturns.map((r) => r.return_no)) + 1 : 101;
 
+  // Validate and consolidate every line before changing stock or writing any records.
+  const requestedByItem = new Map<string, number>();
+  for (const request of itemsToReturn) {
+    if (
+      !request ||
+      typeof request.sale_item_id !== "string" ||
+      !request.sale_item_id.trim() ||
+      !Number.isFinite(request.quantity) ||
+      request.quantity <= 0
+    ) {
+      throw new Error("بيانات المرتجع غير صالحة؛ تحقق من الصنف والكمية.");
+    }
+    const quantity = roundReturnQuantity(request.quantity);
+    if (quantity <= 0) throw new Error("كمية المرتجع أقل من أقل وحدة مدعومة.");
+    const merged = roundReturnQuantity((requestedByItem.get(request.sale_item_id) ?? 0) + quantity);
+    requestedByItem.set(request.sale_item_id, merged);
+  }
+
+  const itemById = new Map(invoice.items.map((item) => [item.id, item]));
+  for (const [saleItemId, quantity] of requestedByItem) {
+    const item = itemById.get(saleItemId);
+    if (!item) throw new Error("أحد الأصناف المطلوبة لا ينتمي إلى الفاتورة المحددة.");
+    const remaining = roundReturnQuantity(
+      Math.max(0, Number(item.quantity) - Number(item.returned_quantity ?? 0)),
+    );
+    if (quantity > remaining + 0.0001) {
+      throw new Error(`الكمية المرتجعة من "${item.product_name}" أكبر من المتبقي في الفاتورة.`);
+    }
+  }
+
+  const currentRefunded = round2(Number(invoice.refunded) || 0);
+  const maximumRefund = round2(Math.max(0, Number(invoice.sale.total) - currentRefunded));
+  const returnLines: {
+    sale_item_id: string;
+    product_name: string;
+    quantity: number;
+    refund_amount: number;
+  }[] = [];
   let totalRefund = 0;
-  const returnLines: { product_name: string; quantity: number; refund_amount: number }[] = [];
 
-  const updatedItems = inv.items.map((item) => {
-    const req = itemsToReturn.find((x) => x.sale_item_id === item.id);
-    if (!req || req.quantity <= 0) return item;
-
+  for (const [saleItemId, quantity] of requestedByItem) {
+    const item = itemById.get(saleItemId)!;
     const lineRefund = returnLineRefund(
-      item.unit_price,
-      req.quantity,
-      inv.sale.subtotal,
-      inv.sale.total,
+      Number(item.unit_price),
+      quantity,
+      Number(invoice.sale.subtotal),
+      Number(invoice.sale.total),
     );
     totalRefund = round2(totalRefund + lineRefund);
     returnLines.push({
+      sale_item_id: item.id,
       product_name: item.product_name,
-      quantity: req.quantity,
+      quantity,
       refund_amount: lineRefund,
     });
+  }
+
+  if (totalRefund <= 0 || totalRefund > maximumRefund + 0.01) {
+    throw new Error("قيمة المرتجع تتجاوز الرصيد غير المسترد من الفاتورة.");
+  }
+  if (totalRefund > maximumRefund) {
+    const lastLine = returnLines[returnLines.length - 1];
+    if (lastLine) {
+      lastLine.refund_amount = round2(lastLine.refund_amount - (totalRefund - maximumRefund));
+      totalRefund = maximumRefund;
+    }
+  }
+
+  // All quantities and refund values are valid. Apply inventory effects only now.
+  const updatedItems = invoice.items.map((item) => {
+    const quantity = requestedByItem.get(item.id);
+    if (quantity === undefined) return item;
 
     if (
       item.product_id &&
@@ -689,53 +742,56 @@ export function addMockReturn(
       !item.product_id.startsWith("service-")
     ) {
       if (isDefectReason(reason)) {
-        const prod = getMockProducts().find((p) => p.id === item.product_id);
+        const product = getMockProducts().find((entry) => entry.id === item.product_id);
         addDamagedGood({
           productId: item.product_id,
           productName: item.product_name,
-          quantity: req.quantity,
-          unitCost: item.unit_cost !== undefined ? Number(item.unit_cost) : (prod?.cost ?? 0),
+          quantity,
+          unitCost:
+            item.unit_cost !== undefined ? Number(item.unit_cost) : (product?.cost ?? 0),
           unitPrice: item.unit_price,
           source: "return_defect",
           reason: reason.trim() || "عيب تصنيع",
-          invoiceNo: inv.sale.invoice_no,
+          invoiceNo: invoice.sale.invoice_no,
         });
         addMockMovement({
           product_id: item.product_id,
           movement_type: "out",
-          quantity: req.quantity,
-          reason: `هالك / عيب تصنيع (مرتجع فاتورة #${inv.sale.invoice_no} — لا يُعاد للمخزون)`,
+          quantity,
+          reason: `هالك / عيب تصنيع (مرتجع فاتورة #${invoice.sale.invoice_no} — لا يُعاد للمخزون)`,
         });
       } else {
-        adjustMockStock(item.product_id, req.quantity);
-        restoreBatchQuantity(item.product_id, req.quantity, item.batch_id);
+        adjustMockStock(item.product_id, quantity);
+        restoreBatchQuantity(item.product_id, quantity, item.batch_id);
         addMockMovement({
           product_id: item.product_id,
           movement_type: "in",
-          quantity: req.quantity,
-          reason: `مرتجع فاتورة #${inv.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
+          quantity,
+          reason: `مرتجع فاتورة #${invoice.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
         });
       }
     }
 
     return {
       ...item,
-      returned_quantity: round2((item.returned_quantity || 0) + req.quantity),
+      returned_quantity: roundReturnQuantity(Number(item.returned_quantity ?? 0) + quantity),
     };
   });
 
   const returnId = "mock-ret-" + Date.now();
   const nowIso = new Date().toISOString();
-  const refundMethod = inv.sale.payment_method;
-
+  const refundMethod = invoice.sale.payment_method;
   const updatedInvoice: InvoiceDetails = {
-    ...inv,
+    ...invoice,
     items: updatedItems,
-    refunded: round2(inv.refunded + totalRefund),
+    refunded: round2(currentRefunded + totalRefund),
     returns: [
       {
         id: returnId,
-        return_no: nextReturnNo,
+        return_no:
+          getMockReturns().length > 0
+            ? Math.max(...getMockReturns().map((entry) => entry.return_no)) + 1
+            : 101,
         created_at: nowIso,
         total: totalRefund,
         refund_method: refundMethod,
@@ -743,29 +799,29 @@ export function addMockReturn(
         cashier_name: cashierName,
         items: returnLines,
       },
-      ...inv.returns,
+      ...(invoice.returns ?? []),
     ],
   };
-
+  const newReturn = updatedInvoice.returns[0]!;
   invoices[invIdx] = updatedInvoice;
   saveMockInvoices(invoices);
 
   const newReturnRow: ReturnRow = {
     id: returnId,
-    return_no: nextReturnNo,
-    invoice_no: inv.sale.invoice_no,
+    return_no: newReturn.return_no,
+    invoice_no: invoice.sale.invoice_no,
     created_at: nowIso,
     total: totalRefund,
     refund_method: refundMethod,
     reason,
     cashier_name: cashierName,
   };
-  saveMockReturns([newReturnRow, ...currentReturns]);
+  saveMockReturns([newReturnRow, ...getMockReturns()]);
 
   return {
     return_id: returnId,
-    return_no: nextReturnNo,
-    invoice_no: inv.sale.invoice_no,
+    return_no: newReturn.return_no,
+    invoice_no: invoice.sale.invoice_no,
     total: totalRefund,
     refund_method: refundMethod,
   };
@@ -807,9 +863,17 @@ export function saveMockExpenses(list: ExpenseRecord[]): void {
 }
 
 export function addMockExpense(input: Omit<ExpenseRecord, "id" | "created_at">): ExpenseRecord {
+  const title = input.title.trim();
+  const amount = Number(input.amount);
+  if (!title) throw new Error("بيان المصروف أو الإيداع مطلوب.");
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("مبلغ المصروف أو الإيداع يجب أن يكون أكبر من صفر.");
+  }
   const current = getMockExpenses();
   const item: ExpenseRecord = {
     ...input,
+    title,
+    amount: round2(amount),
     id: "exp-" + Date.now(),
     created_at: new Date().toISOString(),
   };
@@ -832,7 +896,7 @@ export interface MockCustPayment {
   customer_id: string;
   payment_no: number;
   amount: number;
-  method: "cash" | "card" | "wallet";
+  method: Exclude<PaymentMethod, "credit">;
   note: string;
   created_at: string;
 }
@@ -849,22 +913,43 @@ export function getMockCustomerPayments(): MockCustPayment[] {
 export function addMockCustomerPayment(
   customerId: string,
   amount: number,
-  method: "cash" | "card" | "wallet",
+  method: Exclude<PaymentMethod, "credit">,
   note: string,
 ) {
+  const customer = getMockCustomers().find((entry) => entry.id === customerId);
+  if (!customer) throw new Error("العميل المحدد غير موجود.");
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value <= 0) throw new Error("مبلغ التحصيل يجب أن يكون أكبر من صفر.");
+
   const all = getMockCustomerPayments();
-  const nextNo = all.length > 0 ? Math.max(...all.map((p) => p.payment_no)) + 1 : 501;
+  const customerInvoices = getMockInvoices().filter(
+    (invoice) => invoice.sale.customer_id === customerId && invoice.sale.payment_method === "credit",
+  );
+  const creditTotal = round2(
+    customerInvoices.reduce(
+      (sum, invoice) => sum + Math.max(0, Number(invoice.sale.total) - Number(invoice.refunded ?? 0)),
+      0,
+    ),
+  );
+  const paidTotal = round2(
+    all.filter((payment) => payment.customer_id === customerId).reduce((sum, payment) => sum + Number(payment.amount), 0),
+  );
+  const owed = round2(Math.max(0, creditTotal - paidTotal));
+  const validationError = paymentError(value, owed);
+  if (validationError) throw new Error(validationError);
+
+  const nextNo = all.length > 0 ? Math.max(...all.map((payment) => payment.payment_no)) + 1 : 501;
   const entry: MockCustPayment = {
     id: "cpay-" + Date.now(),
     customer_id: customerId,
     payment_no: nextNo,
-    amount,
+    amount: round2(value),
     method,
-    note,
+    note: note.trim(),
     created_at: new Date().toISOString(),
   };
   safeWriteStorage(STORAGE_CUST_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
-  return { payment_no: nextNo, balance: 0 };
+  return { payment_no: nextNo, balance: round2(owed - value) };
 }
 
 export function upsertMockCustomer(
@@ -932,7 +1017,7 @@ export interface MockSupplierPayRecord {
   supplier_id: string;
   payment_no: number;
   created_at: string;
-  method: "cash" | "card" | "wallet";
+  method: Exclude<PaymentMethod, "credit">;
   amount: number;
   note: string;
 }
@@ -970,106 +1055,147 @@ export function createMockPurchase(input: {
   invoiceDate: string;
   notes: string;
 }) {
-  const products = getMockProducts();
-  const byId = new Map(products.map((p) => [p.id, p]));
-  const allPurchases = getMockSupplierPurchases();
-  const nextNo =
-    allPurchases.length > 0 ? Math.max(...allPurchases.map((p) => p.purchase_no)) + 1 : 201;
+  const supplier = getMockSuppliers().find((entry) => entry.id === input.supplierId);
+  if (!supplier) throw new Error("المورد المحدد غير موجود.");
+  if (!supplier.is_active) throw new Error("لا يمكن تسجيل فاتورة شراء لمورد موقوف.");
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    throw new Error("أضف صنفاً واحداً على الأقل إلى فاتورة الشراء.");
+  }
 
-  let total = 0;
-  const resolvedItems = input.items.map((item) => {
-    const prod = byId.get(item.product_id);
-    const lineTotal = round2(item.quantity * item.unit_cost);
-    total = round2(total + lineTotal);
-    if (prod) {
-      adjustMockStock(prod.id, item.quantity);
-      addMockMovement({
-        product_id: prod.id,
-        movement_type: "in",
-        quantity: item.quantity,
-        reason: `فاتورة شراء #${nextNo}`,
-      });
+  const products = getMockProducts();
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const preparedItems = input.items.map((item) => {
+    const product = byId.get(item.product_id);
+    const quantity = Number(item.quantity);
+    const unitCost = Number(item.unit_cost);
+    if (!product) throw new Error("أحد أصناف فاتورة الشراء غير موجود في قائمة المنتجات.");
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      throw new Error("كمية الشراء يجب أن تكون أكبر من صفر.");
+    }
+    if (!Number.isFinite(unitCost) || unitCost < 0) {
+      throw new Error("سعر شراء الصنف غير صالح.");
     }
     return {
-      product_name: prod?.name ?? "صنف",
-      unit: prod?.unit ?? "قطعة",
+      product,
+      quantity,
+      unitCost,
+      lineTotal: round2(quantity * unitCost),
+    };
+  });
+
+  const total = round2(preparedItems.reduce((sum, item) => sum + item.lineTotal, 0));
+  const paid = Number(input.paid);
+  const draftError = purchaseDraftError(
+    preparedItems.map((item) => ({
+      productId: item.product.id,
       quantity: item.quantity,
-      unit_cost: item.unit_cost,
+      unitCost: item.unitCost,
+    })),
+    paid,
+  );
+  if (draftError) throw new Error(draftError);
+  if (!Number.isFinite(paid) || paid < 0 || paid > total + 0.001) {
+    throw new Error("المبلغ المدفوع يجب أن يكون بين صفر وإجمالي فاتورة الشراء.");
+  }
+
+  const allPurchases = getMockSupplierPurchases();
+  const nextNo =
+    allPurchases.length > 0 ? Math.max(...allPurchases.map((entry) => entry.purchase_no)) + 1 : 201;
+  const resolvedItems = preparedItems.map(({ product, quantity, unitCost, lineTotal }) => {
+    adjustMockStock(product.id, quantity);
+    addMockMovement({
+      product_id: product.id,
+      movement_type: "in",
+      quantity,
+      reason: `فاتورة شراء #${nextNo}`,
+    });
+    return {
+      product_name: product.name,
+      unit: product.unit,
+      quantity,
+      unit_cost: unitCost,
       line_total: lineTotal,
     };
   });
 
-  const rec: MockPurchaseRecord = {
+  const record: MockPurchaseRecord = {
     id: "purch-" + Date.now(),
     supplier_id: input.supplierId,
     purchase_no: nextNo,
-    supplier_ref: input.supplierRef,
+    supplier_ref: input.supplierRef.trim(),
     invoice_date: input.invoiceDate,
     total,
-    paid: input.paid,
-    notes: input.notes,
+    paid: round2(paid),
+    notes: input.notes.trim(),
     items: resolvedItems,
   };
-  safeWriteStorage(STORAGE_SUPP_PURCHASES_KEY, JSON.stringify([rec, ...allPurchases]));
+  safeWriteStorage(STORAGE_SUPP_PURCHASES_KEY, JSON.stringify([record, ...allPurchases]));
 
-  if (input.paid > 0) {
-    recordMockSupplierPayment(
-      input.supplierId,
-      input.paid,
-      input.method,
-      `دفعة فاتورة شراء #${nextNo}`,
-    );
-  }
-
-  // Update supplier summary totals
+  // Increase purchases first, then post the payment once against the new payable balance.
   const suppliers = getMockSuppliers();
-  const updatedSuppliers = suppliers.map((s) => {
-    if (s.id !== input.supplierId) return s;
-    const newPurchasesTotal = round2(s.purchases_total + total);
-    const newPaidTotal = round2(s.paid_total + input.paid);
+  const updatedSuppliers = suppliers.map((entry) => {
+    if (entry.id !== input.supplierId) return entry;
+    const purchasesTotal = round2(entry.purchases_total + total);
     return {
-      ...s,
-      purchases_count: s.purchases_count + 1,
-      purchases_total: newPurchasesTotal,
-      paid_total: newPaidTotal,
-      balance: round2(newPurchasesTotal - newPaidTotal),
+      ...entry,
+      purchases_count: entry.purchases_count + 1,
+      purchases_total: purchasesTotal,
+      balance: round2(purchasesTotal - entry.paid_total),
       last_purchase_at: new Date().toISOString(),
     };
   });
   safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updatedSuppliers));
 
-  return { purchase_no: nextNo, total, remaining: round2(Math.max(0, total - input.paid)) };
+  if (paid > 0) {
+    recordMockSupplierPayment(
+      input.supplierId,
+      round2(paid),
+      input.method,
+      `دفعة فاتورة شراء #${nextNo}`,
+    );
+  }
+
+  return { purchase_no: nextNo, total, remaining: round2(Math.max(0, total - paid)) };
 }
 
 export function recordMockSupplierPayment(
   supplierId: string,
   amount: number,
-  method: "cash" | "card" | "wallet",
+  method: Exclude<PaymentMethod, "credit">,
   note: string,
 ) {
+  const suppliers = getMockSuppliers();
+  const supplier = suppliers.find((entry) => entry.id === supplierId);
+  if (!supplier) throw new Error("المورد المحدد غير موجود.");
+  const value = Number(amount);
+  const owed = round2(Math.max(0, Number(supplier.purchases_total) - Number(supplier.paid_total)));
+  const validationError = paymentError(value, owed);
+  if (validationError) throw new Error(validationError);
+
   const all = getMockSupplierPayments();
-  const nextNo = all.length > 0 ? Math.max(...all.map((p) => p.payment_no)) + 1 : 301;
+  const nextNo = all.length > 0 ? Math.max(...all.map((payment) => payment.payment_no)) + 1 : 301;
   const entry: MockSupplierPayRecord = {
     id: "spay-" + Date.now(),
     supplier_id: supplierId,
     payment_no: nextNo,
     created_at: new Date().toISOString(),
     method,
-    amount,
-    note,
+    amount: round2(value),
+    note: note.trim(),
   };
   safeWriteStorage(STORAGE_SUPP_PAYMENTS_KEY, JSON.stringify([entry, ...all]));
 
-  const suppliers = getMockSuppliers();
-  let newBalance = 0;
-  const updated = suppliers.map((s) => {
-    if (s.id !== supplierId) return s;
-    const paid_total = round2(s.paid_total + amount);
-    newBalance = round2(s.purchases_total - paid_total);
-    return { ...s, paid_total, balance: newBalance };
+  const updated = suppliers.map((current) => {
+    if (current.id !== supplierId) return current;
+    const paidTotal = round2(current.paid_total + value);
+    return {
+      ...current,
+      paid_total: paidTotal,
+      balance: round2(current.purchases_total - paidTotal),
+    };
   });
   safeWriteStorage(STORAGE_SUPPLIERS_KEY, JSON.stringify(updated));
-  return { payment_no: nextNo, balance: newBalance };
+  return { payment_no: nextNo, balance: round2(Math.max(0, owed - value)) };
 }
 
 /** Completely removes an invoice and all related records (shift sale, returns, movements)
