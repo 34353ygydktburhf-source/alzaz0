@@ -78,6 +78,33 @@ export interface CloseShiftResult {
   difference: number;
 }
 
+/**
+ * The current Supabase open_shift RPC accepts opening cash only.
+ * Do not silently discard wallet or machine opening balances in cloud mode.
+ */
+export function validateShiftOpeningBalances(
+  openingCash: number,
+  openingWallet: number,
+  openingMachine: number,
+  isLocalMode: boolean,
+): void {
+  const amounts = [
+    ["النقدية", openingCash],
+    ["المحفظة", openingWallet],
+    ["المكنة", openingMachine],
+  ] as const;
+  for (const [label, amount] of amounts) {
+    if (!Number.isFinite(amount) || amount < 0) {
+      throw new Error(`رصيد ${label} يجب أن يكون رقمًا صحيحًا غير سالب.`);
+    }
+  }
+  if (!isLocalMode && (round2(openingWallet) > 0 || round2(openingMachine) > 0)) {
+    throw new Error(
+      "الربط السحابي الحالي يدعم عهدة الدرج النقدية فقط. أرصدة المحفظة والمكنة لن تُحفظ حتى يتم تحديث دالة قاعدة البيانات.",
+    );
+  }
+}
+
 export const openShiftQuery = queryOptions({
   queryKey: ["pos-shift", "open"],
   queryFn: async (): Promise<Shift | null> => {
@@ -243,6 +270,12 @@ export async function openShift(
   openingMachine = 0,
 ) {
   const mockUser = getStoredMockUser();
+  validateShiftOpeningBalances(
+    openingCash,
+    openingWallet,
+    openingMachine,
+    Boolean(mockUser && typeof window !== "undefined"),
+  );
   if (mockUser && typeof window !== "undefined") {
     const shift: Shift = {
       id: "mock-shift-" + Date.now(),
