@@ -141,13 +141,16 @@ jobs:
           }
           Write-Host "Installed application: $($appExe.FullName)"
 
-          $webViewPolicyKey = "HKCU:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments"
+          $webViewPolicyKey = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
           $debugPort = 9333
           $debugArgs = "--remote-debugging-port=$debugPort"
           $appId = "com.livcashier.app"
           New-Item -Path $webViewPolicyKey -Force | Out-Null
           New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value $debugArgs -PropertyType String -Force | Out-Null
           New-ItemProperty -Path $webViewPolicyKey -Name $appId -Value $debugArgs -PropertyType String -Force | Out-Null
+          $previousUserWebViewArgs = [Environment]::GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "User")
+          [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $debugArgs, "User")
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $debugArgs
           $env:LIV_CDP_DISCOVERY_URL = "http://127.0.0.1:$debugPort/json/list"
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
@@ -299,6 +302,7 @@ jobs:
             }
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appId -ErrorAction SilentlyContinue
+            [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $previousUserWebViewArgs, "User")
           }
 
       - name: Upload the actual Windows installer as a workflow artifact
