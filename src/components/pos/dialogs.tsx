@@ -75,6 +75,7 @@ import {
   type ShiftSale,
 } from "@/lib/pos-data";
 import { shiftCashMovesQuery } from "@/lib/sales-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { cn } from "@/lib/utils";
 
 const METHOD_ICONS: Record<PaymentMethod, typeof Banknote> = {
@@ -206,6 +207,7 @@ export function CheckoutDialog({
   onConfirm: (p: { method: PaymentMethod; paid: number; customer: Customer | null }) => void;
 }) {
   const qc = useQueryClient();
+  const isLocalMode = Boolean(getStoredMockUser());
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [cash, setCash] = useState("");
   const [customerId, setCustomerId] = useState<string>("");
@@ -296,6 +298,12 @@ export function CheckoutDialog({
               );
             })}
           </div>
+
+          {!isLocalMode && (method === "instapay" || method === "transfer") && (
+            <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
+              تنبيه: قاعدة البيانات السحابية الحالية لا تملك نوعًا مستقلًا لهذه الوسيلة؛ ستُسجّل العملية ضمن «بطاقة» في التقارير، ولن تدخل في حساب النقدية.
+            </p>
+          )}
 
           {method === "cash" && (
             <div className="grid gap-3">
