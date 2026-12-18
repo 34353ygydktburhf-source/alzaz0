@@ -3,6 +3,7 @@ mod storage;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -149,9 +150,18 @@ fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
 }
 
 #[tauri::command]
-fn confirm_desktop_close(window: tauri::Window, state: State<'_, AppState>) -> Result<(), String> {
+fn confirm_desktop_close(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.close_allowed.store(true, Ordering::Release);
-    window.close().map_err(|error| error.to_string())
+
+    // Let the IPC response reach the renderer before closing its WebView.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.close();
+        }
+    });
+
+    Ok(())
 }
 
 #[tauri::command]
