@@ -25,3 +25,6 @@ jobs:
 
       - name: Run unit tests
         run: npm run test
+
+      - name: Build desktop frontend
+        run: npm run desktop:build
