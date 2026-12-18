@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { round2, type CartLine } from "@/lib/pos";
 import {
   addTreasuryEvent,
@@ -198,6 +199,7 @@ export function QuickOperationsDialog({
       amount: entryAmount,
       fee: 0,
       note: label,
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
 
     if (entryKind === "expense" || entryKind === "deposit") {
