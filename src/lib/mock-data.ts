@@ -621,6 +621,7 @@ export function getMockInvoiceByNo(invoiceNo: number): InvoiceDetails | null {
       paid_amount: Number(basic.total),
       change_amount: 0,
       cashier_name: "الكاشير",
+      cashier_id: basic.cashier_id,
       customer_id: null,
       customer_name: null,
       customer_phone: null,
