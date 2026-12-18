@@ -13,12 +13,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { round2, type CartLine } from "@/lib/pos";
 import {
   addTreasuryEvent,
   calcTierFee,
   getWalletTiers,
   TREASURY_ACCOUNT_LABEL,
+  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 import { cn } from "@/lib/utils";
@@ -89,7 +91,7 @@ export function QuickOperationsDialog({
 
   const walletAmount = Math.max(0, Number(walletAmountStr) || 0);
   const autoFee = calcTierFee(walletAmount, getWalletTiers());
-  const walletFee = walletFeeTouched ? Math.max(0, Number(walletFeeStr) || 0) : autoFee;
+  const walletFee = walletFeeTouched ? Number(walletFeeStr) : autoFee;
 
   useEffect(() => {
     if (!walletFeeTouched) {
@@ -139,8 +141,17 @@ export function QuickOperationsDialog({
 
   const handleWalletSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (walletAmount <= 0) {
-      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
+    const validationError = validateTreasuryEvent(
+      {
+        kind: walletMode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
+        source: "wallet",
+        amount: walletAmount,
+        fee: walletFee,
+      },
+      { cash: currentCash, wallet: currentWallet, machine: currentMachine },
+    );
+    if (validationError) {
+      toast.error(validationError);
       return;
     }
     addTreasuryEvent({
@@ -152,6 +163,7 @@ export function QuickOperationsDialog({
       note:
         walletNote.trim() ||
         (walletMode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       walletMode === "withdraw"
@@ -164,8 +176,13 @@ export function QuickOperationsDialog({
 
   const handleEntrySubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (entryAmount <= 0) {
-      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
+    const eventSource = entryKind === "fund_machine" ? "cash" : entrySource;
+    const validationError = validateTreasuryEvent(
+      { kind: entryKind, source: eventSource, amount: entryAmount, fee: 0 },
+      { cash: currentCash, wallet: currentWallet, machine: currentMachine },
+    );
+    if (validationError) {
+      toast.error(validationError);
       return;
     }
     const label =
@@ -179,10 +196,11 @@ export function QuickOperationsDialog({
     addTreasuryEvent({
       shiftId,
       kind: entryKind,
-      source: entryKind === "fund_machine" ? "cash" : entrySource,
+      source: eventSource,
       amount: entryAmount,
       fee: 0,
       note: label,
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
 
     if (entryKind === "expense" || entryKind === "deposit") {

@@ -174,6 +174,109 @@ export function PrintableReceipt({ data }: { data: ReceiptData | null }) {
   );
 }
 
+export interface TreasuryReceiptData {
+  receiptNo: string;
+  title: string;
+  createdAt: string;
+  cashierName: string;
+  amount: number;
+  fee: number;
+  customerTotal: number;
+  balanceMovement: string;
+  cashMovement: string;
+}
+
+/** Printable receipt for a wallet or machine service operation (not a merchandise sale). */
+export function TreasuryReceipt({ data }: { data: TreasuryReceiptData }) {
+  const row = "flex justify-between gap-2";
+  const profile = getStoreProfileSettings();
+  const hasBanner = Boolean(profile.storeLogoDataUrl);
+  const showHeaderText = !hasBanner || profile.hideTextWhenBanner === false;
+
+  return (
+    <div className="receipt-paper py-3 px-1 text-[12px] leading-relaxed" dir="rtl">
+      <div className="text-center space-y-1 pb-2">
+        {hasBanner && (
+          <img
+            src={profile.storeLogoDataUrl}
+            alt={profile.storeName || APP_NAME}
+            className="w-full aspect-[3/1] max-h-24 object-cover rounded border border-border-strong/30 mb-1.5"
+          />
+        )}
+        {showHeaderText && (
+          <>
+            <p className="text-base font-black">{profile.storeName || "متجري"}</p>
+            {profile.storeAddress && <p className="text-[11px] opacity-85">{profile.storeAddress}</p>}
+            {profile.storePhone && (
+              <p className="text-[11px] num opacity-85" dir="ltr">{profile.storePhone}</p>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="my-1.5 rounded border border-dashed border-border-strong px-2 py-1.5 text-[11px] space-y-1">
+        <div className={row}>
+          <span className="font-bold">إيصال خدمة</span>
+          <span className="num font-black" dir="ltr">{data.receiptNo}</span>
+        </div>
+        <div className={row}>
+          <span>نوع العملية</span>
+          <span className="font-semibold">{data.title}</span>
+        </div>
+        <div className={row}>
+          <span>التاريخ</span>
+          <span className="num">{formatDateTime(data.createdAt)}</span>
+        </div>
+        <div className={row}>
+          <span>الكاشير</span>
+          <span className="font-semibold">{data.cashierName || "—"}</span>
+        </div>
+      </div>
+
+      <div className="my-2 space-y-1 border-y border-dashed border-border-strong py-2 text-[11px]">
+        <div className={row}>
+          <span>قيمة الخدمة الأساسية</span>
+          <span className="num">{formatMoney(data.amount)}</span>
+        </div>
+        <div className={row}>
+          <span>العمولة / ربح الخدمة</span>
+          <span className="num">{formatMoney(data.fee)}</span>
+        </div>
+        <div className={`${row} border-t border-dashed border-border-strong pt-1.5 text-sm font-black`}>
+          <span>إجمالي التعامل</span>
+          <span className="num">{formatMoney(data.customerTotal)}</span>
+        </div>
+      </div>
+
+      <div className="space-y-1 text-[11px]">
+        <p className="font-bold">تسوية الأرصدة</p>
+        <div className={row}>
+          <span>حركة رصيد الخدمة</span>
+          <span className="font-semibold text-start">{data.balanceMovement}</span>
+        </div>
+        <div className={row}>
+          <span>حركة درج الكاش</span>
+          <span className="font-semibold text-start">{data.cashMovement}</span>
+        </div>
+      </div>
+
+      <div className="mt-3 border-t border-dashed border-border-strong pt-2 text-center space-y-0.5">
+        <p className="text-[11px] font-semibold">{profile.receiptFooter || "شكراً لتعاملكم معنا"}</p>
+        <p className="text-[9px] opacity-60">{APP_NAME}</p>
+      </div>
+    </div>
+  );
+}
+
+export function PrintableTreasuryReceipt({ data }: { data: TreasuryReceiptData | null }) {
+  if (!data) return null;
+  return (
+    <PrintPortal>
+      <TreasuryReceipt data={data} />
+    </PrintPortal>
+  );
+}
+
 export interface ReturnReceiptData {
   returnNo: number;
   invoiceNo: number;

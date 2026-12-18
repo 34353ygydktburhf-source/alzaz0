@@ -896,8 +896,11 @@ function Register({ shift }: { shift: Shift }) {
   const liveMachine = round2((Number(shift.opening_machine) || 0) + treasurySummary.machineDelta);
   const refreshTreasury = () => {
     setTreasuryVersion((v) => v + 1);
+    // Service fees are part of estimated net profit; refresh dashboard and reports immediately.
     void qc.invalidateQueries({ queryKey: ["expenses"] });
     void qc.invalidateQueries({ queryKey: ["pos-shift-sales"] });
+    void qc.invalidateQueries({ queryKey: ["financial-report"] });
+    void qc.invalidateQueries({ queryKey: ["invoices"] });
   };
 
   return (

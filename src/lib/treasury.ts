@@ -43,8 +43,57 @@ export interface TreasuryEvent {
   amount: number;
   fee: number;
   serviceType?: string;
+  /** Unique receipt number for customer-facing wallet and machine service transactions. */
+  receiptNo?: string;
+  cashierName?: string;
   note: string;
   created_at: string;
+}
+
+export interface TreasuryBalances {
+  cash: number;
+  wallet: number;
+  machine: number;
+}
+
+/** Validates a transaction against the balances it will actually debit. */
+export function validateTreasuryEvent(
+  input: Pick<TreasuryEvent, "kind" | "source" | "amount" | "fee">,
+  balances: TreasuryBalances,
+): string | null {
+  const amount = Number(input.amount);
+  const fee = Number(input.fee);
+  if (!Number.isFinite(amount) || amount <= 0) return "أدخل مبلغاً صحيحاً أكبر من صفر.";
+  if (!Number.isFinite(fee) || fee < 0) return "أدخل عمولة صحيحة غير سالبة.";
+
+  let debitAccount: TreasuryAccount | null = null;
+  switch (input.kind) {
+    case "wallet_withdraw":
+      debitAccount = "cash";
+      break;
+    case "wallet_deposit":
+      debitAccount = "wallet";
+      break;
+    case "machine_tx":
+      debitAccount = "machine";
+      break;
+    case "fund_machine":
+      debitAccount = "cash";
+      break;
+    case "expense":
+    case "withdraw":
+      debitAccount = input.source;
+      break;
+    case "deposit":
+      return null;
+  }
+
+  if (!debitAccount) return null;
+  const available = Number(balances[debitAccount]);
+  if (!Number.isFinite(available) || available + 0.0001 < amount) {
+    return `الرصيد المتاح في ${TREASURY_ACCOUNT_LABEL[debitAccount]} غير كافٍ لإتمام العملية.`;
+  }
+  return null;
 }
 
 export const DEFAULT_WALLET_TIERS: CommissionTier[] = [
@@ -123,22 +172,58 @@ export function calcTierFee(amount: number, tiers: CommissionTier[]): number {
   return 0;
 }
 
+const RECEIPT_EVENT_KINDS = new Set<TreasuryEventKind>([
+  "wallet_withdraw",
+  "wallet_deposit",
+  "machine_tx",
+]);
+
+function createTreasuryReceiptNo(sequence: number): string {
+  return `TX-${String(sequence).padStart(6, "0")}`;
+}
+
+/** Assign stable receipt numbers to legacy and new wallet/machine customer transactions. */
 export function getTreasuryEvents(): TreasuryEvent[] {
   const saved = readJson<TreasuryEvent[]>(EVENTS_KEY, []);
-  return Array.isArray(saved) ? saved : [];
+  if (!Array.isArray(saved)) return [];
+
+  let sequence = saved.reduce((max, event) => {
+    const match = event.receiptNo?.match(/^TX-(\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  let changed = false;
+  const chronological = [...saved].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const event of chronological) {
+    if (RECEIPT_EVENT_KINDS.has(event.kind) && !event.receiptNo) {
+      sequence += 1;
+      event.receiptNo = createTreasuryReceiptNo(sequence);
+      changed = true;
+    }
+  }
+  if (changed) writeJson(EVENTS_KEY, saved);
+  return saved;
 }
 
 export function addTreasuryEvent(
   input: Omit<TreasuryEvent, "id" | "created_at">,
 ): TreasuryEvent {
+  const existing = getTreasuryEvents();
+  const sequence = existing.reduce((max, event) => {
+    const match = event.receiptNo?.match(/^TX-(\d+)$/);
+    return match ? Math.max(max, Number(match[1])) : max;
+  }, 0);
+  const receiptNo = RECEIPT_EVENT_KINDS.has(input.kind)
+    ? (input.receiptNo ?? createTreasuryReceiptNo(sequence + 1))
+    : input.receiptNo;
   const entry: TreasuryEvent = {
     ...input,
+    ...(receiptNo ? { receiptNo } : {}),
     id: `tre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     amount: round2(Number(input.amount) || 0),
     fee: round2(Math.max(0, Number(input.fee) || 0)),
     created_at: new Date().toISOString(),
   };
-  const next = [entry, ...getTreasuryEvents()];
+  const next = [entry, ...existing];
   writeJson(EVENTS_KEY, next);
   return entry;
 }

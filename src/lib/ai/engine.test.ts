@@ -14,6 +14,9 @@ import { AiProviderManager, type AiProviderAdapter } from "@/lib/ai/provider";
 import type { AiApplicationContext } from "@/lib/ai/types";
 import type { AppRole } from "@/lib/navigation";
 import { getPeriodRange } from "@/lib/reports-data";
+import { loginAsMockRole } from "@/lib/mock-auth";
+import { saveMockInvoices } from "@/lib/mock-data";
+import type { InvoiceDetails } from "@/lib/sales-data";
 
 function makeContext(
   roles: AppRole[],
@@ -169,7 +172,43 @@ describe("LIV AI Phase 3 Engine & Core Services", () => {
   });
 
   it("retrieves invoice details and handles missing records gracefully", async () => {
+    loginAsMockRole("cashier", "كاشير الاختبار", "cashier@test.local");
+    const invoice: InvoiceDetails = {
+      sale: {
+        id: "sale-1024",
+        invoice_no: 1024,
+        created_at: "2026-11-24T10:00:00.000Z",
+        payment_method: "cash",
+        subtotal: 300,
+        discount: 30,
+        total: 270,
+        paid_amount: 300,
+        change_amount: 30,
+        cashier_name: "كاشير الاختبار",
+        customer_id: null,
+        customer_name: null,
+        customer_phone: null,
+      },
+      items: [
+        {
+          id: "si-1",
+          product_id: "p1",
+          product_name: "قهوة تركي",
+          unit: "كجم",
+          unit_price: 150,
+          unit_cost: 90,
+          quantity: 2,
+          line_total: 300,
+          returned_quantity: 0,
+        },
+      ],
+      returns: [],
+      refunded: 0,
+    };
+    saveMockInvoices([invoice]);
     const qc = seedQueryClient();
+    // The invoice query cache must use the current InvoiceDetails shape (sale + items + returns).
+    qc.setQueryData(["invoice", 1024], invoice);
     const engine = new LivAiEngine({ queryClient: qc });
     const ctx = makeContext(["cashier"]);
 

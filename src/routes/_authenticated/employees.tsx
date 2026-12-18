@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   BadgeCheck,
@@ -62,7 +61,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useCurrentStaff } from "@/hooks/use-current-staff";
 import { formatNumber } from "@/lib/format";
-import { loginAsMockRole } from "@/lib/mock-auth";
+import { isDesktopApp } from "@/lib/desktop-bridge";
+import {
+  createLocalStaffAccount,
+  getLocalAccountByEmail,
+  getLocalAccounts,
+  getStoredMockUser,
+  setLocalAccountActive,
+  updateLocalAccountProfile,
+} from "@/lib/mock-auth";
 import { ROLE_LABELS, type AppRole } from "@/lib/navigation";
 import { getStoredStaffList, saveStoredStaffList, type StaffMemberRecord } from "@/lib/permissions";
 import {
@@ -88,12 +95,37 @@ const ROLE_ICONS: Record<AppRole, React.ComponentType<{ className?: string }>> =
   cashier: ShoppingCart,
 };
 
+function loadStaffDirectory(): StaffMemberRecord[] {
+  const staff = [...getStoredStaffList()];
+  for (const account of getLocalAccounts()) {
+    const index = staff.findIndex(
+      (entry) =>
+        entry.id === account.id || entry.email.trim().toLowerCase() === account.email.toLowerCase(),
+    );
+    const existing = index >= 0 ? staff[index] : undefined;
+    const synced: StaffMemberRecord = {
+      id: existing?.id ?? account.id,
+      name: account.fullName,
+      email: account.email,
+      phone: existing?.phone ?? "",
+      role: account.role,
+      status: account.isActive ? "active" : "inactive",
+      joinedDate: existing?.joinedDate ?? account.createdAt.slice(0, 10),
+      hasLoginAccount: true,
+    };
+    if (index >= 0) staff[index] = synced;
+    else staff.push(synced);
+  }
+  saveStoredStaffList(staff);
+  return staff;
+}
+
 export function EmployeesPage() {
-  const qc = useQueryClient();
   const { data: currentStaff } = useCurrentStaff();
+  const localAuthEnabled = isDesktopApp() || Boolean(getStoredMockUser());
   const isOwner = currentStaff?.roles.includes("admin") ?? false;
 
-  const [staffList, setStaffList] = useState<StaffMemberRecord[]>(() => getStoredStaffList());
+  const [staffList, setStaffList] = useState<StaffMemberRecord[]>(() => loadStaffDirectory());
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | AppRole>("all");
   const [viewing, setViewing] = useState<StaffMemberRecord | null>(null);
@@ -119,26 +151,47 @@ export function EmployeesPage() {
   const cashierCount = staffList.filter((s) => s.role === "cashier").length;
   const managerCount = staffList.filter((s) => s.role === "manager").length;
 
-  const handleToggleStatus = (item: StaffMemberRecord) => {
-    if (item.id === currentStaff?.id || item.role === "admin") {
+  const handleToggleStatus = async (item: StaffMemberRecord) => {
+    if (
+      item.id === currentStaff?.id ||
+      item.email.toLowerCase() === currentStaff?.email.toLowerCase() ||
+      item.role === "admin"
+    ) {
       toast.error("لا يمكن إيقاف حساب المالك أو الحساب النشط حالياً");
       return;
     }
     const nextStatus = item.status === "active" ? "inactive" : "active";
-    persist(staffList.map((s) => (s.id === item.id ? { ...s, status: nextStatus } : s)));
-    toast.success(
-      nextStatus === "active" ? `تم تفعيل حساب ${item.name}` : `تم إيقاف حساب ${item.name}`,
-    );
+    try {
+      const linkedAccount = localAuthEnabled ? getLocalAccountByEmail(item.email) : null;
+      if (linkedAccount) setLocalAccountActive(linkedAccount.id, nextStatus === "active");
+      persist(staffList.map((s) => (s.id === item.id ? { ...s, status: nextStatus } : s)));
+      toast.success(
+        nextStatus === "active" ? `تم تفعيل حساب ${item.name}` : `تم إيقاف حساب ${item.name}`,
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تحديث حالة حساب الموظف.");
+    }
   };
 
-  const handleDelete = (item: StaffMemberRecord) => {
-    if (item.role === "admin") {
-      toast.error("لا يمكن حذف حساب المالك الرئيسي");
+  const handleDelete = async (item: StaffMemberRecord) => {
+    if (item.role === "admin" || item.email.toLowerCase() === currentStaff?.email.toLowerCase()) {
+      toast.error("لا يمكن حذف حساب المالك أو الحساب النشط حالياً");
       return;
     }
-    persist(staffList.filter((s) => s.id !== item.id));
-    if (viewing?.id === item.id) setViewing(null);
-    toast.success(`تم حذف الموظف ${item.name}`);
+    try {
+      const linkedAccount = localAuthEnabled ? getLocalAccountByEmail(item.email) : null;
+      if (linkedAccount) {
+        setLocalAccountActive(linkedAccount.id, false);
+        persist(staffList.map((s) => (s.id === item.id ? { ...s, status: "inactive" } : s)));
+        toast.success(`تم إيقاف حساب ${item.name} مع الاحتفاظ بسجلاته السابقة`);
+      } else {
+        persist(staffList.filter((s) => s.id !== item.id));
+        toast.success(`تم حذف ملف الموظف ${item.name}`);
+      }
+      if (viewing?.id === item.id) setViewing(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إيقاف حساب الموظف.");
+    }
   };
 
   return (
@@ -298,12 +351,16 @@ export function EmployeesPage() {
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center gap-2">
                           <Switch
-                            checked={item.status === "active"}
-                            disabled={!isOwner || item.role === "admin"}
-                            onCheckedChange={() => handleToggleStatus(item)}
+                            checked={item.hasLoginAccount === true && item.status === "active"}
+                            disabled={!isOwner || item.role === "admin" || item.hasLoginAccount !== true}
+                            onCheckedChange={() => void handleToggleStatus(item)}
                           />
                           <span className="text-xs font-semibold">
-                            {item.status === "active" ? "نشط" : "موقوف"}
+                            {!item.hasLoginAccount
+                              ? "لا يوجد حساب دخول"
+                              : item.status === "active"
+                                ? "نشط"
+                                : "موقوف"}
                           </span>
                         </div>
                       </TableCell>
@@ -332,7 +389,7 @@ export function EmployeesPage() {
                             <Button
                               size="icon-sm"
                               variant="ghost"
-                              onClick={() => handleDelete(item)}
+                              onClick={() => void handleDelete(item)}
                               className="text-destructive hover:text-destructive"
                               title="حذف الموظف"
                             >
@@ -372,21 +429,65 @@ export function EmployeesPage() {
       {editing && (
         <StaffDialog
           member={editing === "new" ? null : editing}
-          onSave={(saved, extra) => {
-            saveStaffProfileExtra(saved.id, extra);
-            if (editing === "new") {
-              persist([saved, ...staffList]);
-              toast.success(`تمت إضافة الموظف ${saved.name}`);
-            } else {
-              persist(staffList.map((s) => (s.id === saved.id ? saved : s)));
-              // If editing the active mock account (e.g. Owner), refresh active session
-              if (saved.email === currentStaff?.email || saved.id === currentStaff?.id) {
-                loginAsMockRole(saved.role, saved.name, saved.email);
-                void qc.invalidateQueries();
+          requiresLoginAccount={localAuthEnabled && (editing === "new" || editing.role !== "admin")}
+          hasLoginAccount={editing !== "new" && Boolean(getLocalAccountByEmail(editing.email))}
+          onSave={async (saved, extra, password) => {
+            const previous = editing === "new" ? null : editing;
+            let finalRecord = saved;
+            try {
+              if (localAuthEnabled && saved.role !== "admin") {
+                const linkedAccount = previous ? getLocalAccountByEmail(previous.email) : null;
+                const account = linkedAccount
+                  ? await updateLocalAccountProfile(linkedAccount.id, {
+                      fullName: saved.name,
+                      email: saved.email,
+                      role: saved.role,
+                    })
+                  : await createLocalStaffAccount({
+                      fullName: saved.name,
+                      email: saved.email,
+                      password,
+                      role: saved.role,
+                    });
+                finalRecord = {
+                  ...saved,
+                  id: account.id,
+                  status: account.isActive ? "active" : "inactive",
+                  hasLoginAccount: true,
+                };
+              } else if (localAuthEnabled && previous && previous.role === "admin") {
+                const linkedAccount = getLocalAccountByEmail(previous.email);
+                if (linkedAccount) {
+                  const account = await updateLocalAccountProfile(linkedAccount.id, {
+                    fullName: saved.name,
+                    email: saved.email,
+                    role: "admin",
+                  });
+                  finalRecord = {
+                    ...saved,
+                    id: account.id,
+                    status: account.isActive ? "active" : "inactive",
+                    hasLoginAccount: true,
+                  };
+                }
               }
-              toast.success(`تم تحديث بيانات ${saved.name}`);
+
+              saveStaffProfileExtra(finalRecord.id, extra);
+              if (previous === null) {
+                persist([finalRecord, ...staffList]);
+                toast.success(
+                  localAuthEnabled
+                    ? `تم إنشاء ملف الموظف وحساب دخوله: ${finalRecord.name}`
+                    : `تم حفظ ملف الموظف ${finalRecord.name}. إنشاء حساب دخول متاح من نسخة Windows المحلية.`,
+                );
+              } else {
+                persist(staffList.map((s) => (s.id === previous.id ? finalRecord : s)));
+                toast.success(`تم تحديث بيانات ${finalRecord.name}`);
+              }
+              setEditing(null);
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "تعذر حفظ بيانات الموظف وحساب دخوله.");
             }
-            setEditing(null);
           }}
           onClose={() => setEditing(null)}
         />
@@ -451,11 +552,23 @@ function StaffProfileDialog({
                   <span>{ROLE_LABELS[staff.role]}</span>
                 </Badge>
                 <Badge
-                  variant={staff.status === "active" ? "success" : "neutral"}
+                  variant={
+                    !staff.hasLoginAccount
+                      ? "outline"
+                      : staff.status === "active"
+                        ? "success"
+                        : "neutral"
+                  }
                   className="gap-1"
                 >
                   <BadgeCheck className="size-3" />
-                  <span>{staff.status === "active" ? "حساب نشط" : "موقوف"}</span>
+                  <span>
+                    {!staff.hasLoginAccount
+                      ? "لا يوجد حساب دخول"
+                      : staff.status === "active"
+                        ? "حساب نشط"
+                        : "موقوف"}
+                  </span>
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground num" dir="ltr">
@@ -572,11 +685,15 @@ function StaffProfileDialog({
 
 function StaffDialog({
   member,
+  requiresLoginAccount,
+  hasLoginAccount,
   onSave,
   onClose,
 }: {
   member: StaffMemberRecord | null;
-  onSave: (record: StaffMemberRecord, extra: StaffProfileExtra) => void;
+  requiresLoginAccount: boolean;
+  hasLoginAccount: boolean;
+  onSave: (record: StaffMemberRecord, extra: StaffProfileExtra, password: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const initialExtra = member ? getStaffProfileExtra(member.id) : {};
@@ -584,6 +701,7 @@ function StaffDialog({
   const [email, setEmail] = useState(member?.email ?? "");
   const [phone, setPhone] = useState(member?.phone ?? "");
   const [role, setRole] = useState<AppRole>(member?.role ?? "cashier");
+  const [password, setPassword] = useState("");
   const [extra, setExtra] = useState<StaffProfileExtra>(initialExtra);
 
   const handleAvatarChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -603,17 +721,27 @@ function StaffDialog({
       toast.error("اسم الموظف مطلوب");
       return;
     }
+    if (!email.trim()) {
+      toast.error("البريد الإلكتروني أو اسم المستخدم مطلوب.");
+      return;
+    }
+    if (requiresLoginAccount && !hasLoginAccount && role !== "admin" && password.length < 8) {
+      toast.error("كلمة مرور حساب الموظف يجب ألا تقل عن 8 أحرف.");
+      return;
+    }
     onSave(
       {
         id: member?.id ?? `staff-${Date.now()}`,
         name: name.trim(),
-        email: email.trim() || `user${Date.now()}@livcashier.local`,
+        email: email.trim(),
         phone: phone.trim(),
         role: member?.role === "admin" ? "admin" : role,
         status: member?.status ?? "active",
         joinedDate: member?.joinedDate ?? new Date().toISOString().slice(0, 10),
+        hasLoginAccount: member?.hasLoginAccount ?? false,
       },
       extra,
+      password,
     );
   };
 
@@ -700,15 +828,29 @@ function StaffDialog({
                 placeholder="01012345678"
               />
             </Field>
-            <Field label="البريد الإلكتروني">
+            <Field label="البريد الإلكتروني أو اسم المستخدم">
               <Input
                 dir="ltr"
-                type="email"
+                type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="staff@store.com"
+                required
               />
             </Field>
+            {requiresLoginAccount && !hasLoginAccount && role !== "admin" && (
+              <Field label="كلمة مرور حساب الدخول">
+                <Input
+                  type="password"
+                  dir="ltr"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="8 أحرف على الأقل"
+                  minLength={8}
+                  required
+                />
+              </Field>
+            )}
             <Field label="الرقم القومي / الهوية">
               <Input
                 dir="ltr"

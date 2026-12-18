@@ -1,0 +1,186 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  addTreasuryEvent,
+  computeShiftTreasurySummary,
+  getTreasuryEvents,
+  validateTreasuryEvent,
+} from "./treasury";
+
+const balances = { cash: 100, wallet: 60, machine: 250 };
+
+describe("treasury balance validation", () => {
+  it("requires enough cash before withdrawing from the wallet", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "wallet_withdraw", source: "wallet", amount: 101, fee: 5 },
+        balances,
+      ),
+    ).toContain("الدرج النقدي");
+    expect(
+      validateTreasuryEvent(
+        { kind: "wallet_withdraw", source: "wallet", amount: 100, fee: 5 },
+        balances,
+      ),
+    ).toBeNull();
+  });
+
+  it("requires enough wallet funds before sending a wallet transfer", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "wallet_deposit", source: "wallet", amount: 60.01, fee: 2 },
+        balances,
+      ),
+    ).toContain("المحفظة الإلكترونية");
+    expect(
+      validateTreasuryEvent(
+        { kind: "wallet_deposit", source: "wallet", amount: 60, fee: 2 },
+        balances,
+      ),
+    ).toBeNull();
+  });
+
+  it("blocks machine transactions that exceed the current machine balance", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "machine_tx", source: "machine", amount: 250.01, fee: 2 },
+        balances,
+      ),
+    ).toContain("رصيد المكنة");
+    expect(
+      validateTreasuryEvent(
+        { kind: "machine_tx", source: "machine", amount: 250, fee: 2 },
+        balances,
+      ),
+    ).toBeNull();
+  });
+
+  it("allows external machine funding without deducting the cash drawer", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "deposit", source: "machine", amount: 500, fee: 0 },
+        { cash: 0, wallet: 0, machine: 0 },
+      ),
+    ).toBeNull();
+  });
+
+  it("requires cash in the drawer before transferring it to the machine", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "fund_machine", source: "cash", amount: 100.01, fee: 0 },
+        balances,
+      ),
+    ).toContain("الدرج النقدي");
+    expect(
+      validateTreasuryEvent(
+        { kind: "fund_machine", source: "cash", amount: 100, fee: 0 },
+        balances,
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects invalid amounts and fees", () => {
+    expect(
+      validateTreasuryEvent(
+        { kind: "expense", source: "cash", amount: 0, fee: 0 },
+        balances,
+      ),
+    ).toContain("أكبر من صفر");
+    expect(
+      validateTreasuryEvent(
+        { kind: "expense", source: "cash", amount: 5, fee: -1 },
+        balances,
+      ),
+    ).toContain("عمولة");
+  });
+});
+
+describe("treasury service receipts and profit ledger", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("assigns a stable receipt number to machine and wallet customer transactions", () => {
+    const machine = addTreasuryEvent({
+      shiftId: "shift-1",
+      kind: "machine_tx",
+      source: "machine",
+      amount: 100,
+      fee: 5,
+      serviceType: "airtime",
+      note: "شحن رصيد",
+      cashierName: "الكاشير",
+    });
+    const wallet = addTreasuryEvent({
+      shiftId: "shift-1",
+      kind: "wallet_deposit",
+      source: "wallet",
+      amount: 200,
+      fee: 10,
+      note: "تحويل محفظة",
+    });
+
+    expect(machine.receiptNo).toBe("TX-000001");
+    expect(wallet.receiptNo).toBe("TX-000002");
+    expect(getTreasuryEvents().map((event) => event.receiptNo)).toEqual([
+      "TX-000002",
+      "TX-000001",
+    ]);
+  });
+
+  it("adds machine and wallet fees to shift service profit without counting the service principal as profit", () => {
+    addTreasuryEvent({
+      shiftId: "shift-1",
+      kind: "machine_tx",
+      source: "machine",
+      amount: 100,
+      fee: 5,
+      serviceType: "airtime",
+      note: "شحن رصيد",
+    });
+    addTreasuryEvent({
+      shiftId: "shift-1",
+      kind: "wallet_deposit",
+      source: "wallet",
+      amount: 200,
+      fee: 10,
+      note: "تحويل محفظة",
+    });
+
+    const summary = computeShiftTreasurySummary("shift-1");
+    expect(summary.machineDelta).toBe(-100);
+    expect(summary.walletDelta).toBe(-200);
+    expect(summary.opsCashDelta).toBe(315);
+    expect(summary.machineFeeProfit).toBe(5);
+    expect(summary.walletFeeProfit).toBe(10);
+    expect(summary.totalFeeProfit).toBe(15);
+  });
+
+  it("migrates old service transactions to receipt numbers without changing their existing IDs or amounts", () => {
+    localStorage.setItem(
+      "liv:treasury-events-v1",
+      JSON.stringify([
+        {
+          id: "legacy-machine-event",
+          shiftId: "shift-old",
+          kind: "machine_tx",
+          source: "machine",
+          amount: 75,
+          fee: 3,
+          serviceType: "airtime",
+          note: "قديم",
+          created_at: "2026-12-17T12:00:00.000Z",
+        },
+      ]),
+    );
+
+    const migrated = getTreasuryEvents();
+    expect(migrated[0]).toMatchObject({
+      id: "legacy-machine-event",
+      amount: 75,
+      fee: 3,
+      receiptNo: "TX-000001",
+    });
+    expect(getTreasuryEvents()[0]?.receiptNo).toBe("TX-000001");
+  });
+});

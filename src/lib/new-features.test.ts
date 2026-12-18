@@ -4,10 +4,12 @@ import { LivAiEngine } from "@/lib/ai/engine";
 import { getPermittedAiCapabilities } from "@/lib/ai/permissions";
 import { formatInvoiceShareText } from "@/lib/invoice-share";
 import {
+  createLocalStaffAccount,
   getLocalAccounts,
   loginLocalAccount,
   logoutMock,
   registerLocalAccount,
+  setLocalAccountActive,
   updateLocalAccountPassword,
 } from "@/lib/mock-auth";
 import { getAppInstallDay, getPeriodRange } from "@/lib/reports-data";
@@ -49,6 +51,56 @@ describe("Comprehensive Update Features", () => {
     await expect(loginLocalAccount("owner@store.com", "secret123")).rejects.toThrow();
     const relogged = await loginLocalAccount("owner@store.com", "newpass456");
     expect(relogged.id).toBe(created.id);
+  });
+
+  it("restricts public registration to the initial owner account", async () => {
+    await registerLocalAccount({
+      fullName: "المالك",
+      email: "owner@store.com",
+      password: "secure-pass-1",
+      role: "admin",
+    });
+
+    await expect(
+      registerLocalAccount({
+        fullName: "موظف",
+        email: "staff@store.com",
+        password: "secure-pass-2",
+        role: "cashier",
+      }),
+    ).rejects.toThrow("التسجيل العام مغلق");
+  });
+
+  it("creates employee login accounts from the owner session and blocks disabled users", async () => {
+    await registerLocalAccount({
+      fullName: "المالك",
+      email: "owner@store.com",
+      password: "secure-pass-1",
+      role: "admin",
+    });
+
+    const employee = await createLocalStaffAccount({
+      fullName: "موظف المبيعات",
+      email: "cashier@store.com",
+      password: "secure-pass-2",
+      role: "cashier",
+    });
+    expect(employee.isActive).toBe(true);
+
+    setLocalAccountActive(employee.id, false);
+    expect(getLocalAccounts().find((account) => account.id === employee.id)?.isActive).toBe(false);
+    logoutMock();
+    await expect(loginLocalAccount("cashier@store.com", "secure-pass-2")).rejects.toThrow(
+      "هذا الحساب موقوف",
+    );
+
+    await loginLocalAccount("owner@store.com", "secure-pass-1");
+    setLocalAccountActive(employee.id, true);
+    logoutMock();
+    await expect(loginLocalAccount("cashier@store.com", "secure-pass-2")).resolves.toMatchObject({
+      role: "cashier",
+      email: "cashier@store.com",
+    });
   });
 
   it("prioritizes WhatsApp and Telegram and respects open POS invoice before launching from AI", async () => {
