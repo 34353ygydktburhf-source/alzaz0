@@ -73,8 +73,20 @@ export function WalletTransferDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
+      return;
+    }
+    if (!Number.isFinite(fee) || fee < 0) {
+      toast.error("أدخل عمولة صحيحة غير سالبة");
+      return;
+    }
+    if (mode === "withdraw" && amount > currentCash) {
+      toast.error("رصيد الدرج النقدي لا يكفي لتنفيذ السحب");
+      return;
+    }
+    if (mode === "deposit" && amount > currentWallet) {
+      toast.error("رصيد المحفظة لا يكفي لتنفيذ التحويل");
       return;
     }
     addTreasuryEvent({
@@ -268,8 +280,16 @@ export function MachineTransactionDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       toast.error("أدخل قيمة المعاملة");
+      return;
+    }
+    if (!Number.isFinite(fee) || fee < 0) {
+      toast.error("أدخل عمولة صحيحة غير سالبة");
+      return;
+    }
+    if (amount > currentMachine) {
+      toast.error("رصيد المكنة لا يكفي لتنفيذ المعاملة");
       return;
     }
     addTreasuryEvent({
