@@ -13,6 +13,7 @@ import {
   getMockReturns,
 } from "@/lib/mock-data";
 import { PAYMENT_LABELS, PAYMENT_METHODS, round2, type PaymentMethod } from "@/lib/pos";
+import { calculatePeriodNetSales } from "@/lib/sales";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { localDay, type DateRange } from "@/lib/sales-data";
 import { collectReturnedQuantitiesByPeriod } from "@/lib/period-returns";
@@ -210,7 +211,7 @@ export const financialReportQuery = (range: DateRange) =>
         const refunds = round2(
           periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
         );
-        const netSales = round2(totalCollected - refunds);
+        const netSales = calculatePeriodNetSales(totalCollected, refunds);
         const periodExpenses = round2(
           periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
         );
@@ -341,7 +342,7 @@ export const financialReportQuery = (range: DateRange) =>
           const refundedAmount = round2(
             matchingRefunds.reduce((acc, r) => acc + Number(r.total), 0),
           );
-          const netMethodAmount = round2(collected - refundedAmount);
+          const netMethodAmount = calculatePeriodNetSales(collected, refundedAmount);
           const methodCost = round2(
             matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0) -
               (returnCostByPaymentMethod.get(m) ?? 0),
@@ -426,7 +427,7 @@ export const financialReportQuery = (range: DateRange) =>
 
         const dailySeries: DailyPoint[] = daysList.map((day) => {
           const row = getDay(day);
-          const dayNetSales = round2(row.sales - row.refunds);
+          const dayNetSales = calculatePeriodNetSales(row.sales, row.refunds);
           return {
             date: day,
             label: shortDayLabel(day),
@@ -578,7 +579,7 @@ export const financialReportQuery = (range: DateRange) =>
       const discounts = round2(sales.reduce((acc, s) => acc + Number(s.discount), 0));
       const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total), 0));
       const totalCollected = round2(sales.reduce((acc, s) => acc + Number(s.total), 0));
-      const netSales = round2(Math.max(0, totalCollected - refunds));
+      const netSales = calculatePeriodNetSales(totalCollected, refunds);
 
       // Compute COGS from sale items
       let totalCost = 0;
