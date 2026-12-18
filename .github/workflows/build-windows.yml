@@ -98,15 +98,15 @@ jobs:
             $env:LIV_CASHIER_MEDIUM_INTEGRITY = "1"
             $env:LIV_CASHIER_VERIFY_SCRIPT = $scriptPath
             Write-Host "Re-running the installed-app smoke test at Medium integrity for WebView2 Runtime 150+ compatibility."
-            & $env:LIV_GSUDO_PATH --integrity Medium {
-              & "$PSHOME\pwsh.exe" -NoProfile -File $env:LIV_CASHIER_VERIFY_SCRIPT
-            }
+            & $env:LIV_GSUDO_PATH --integrity Medium "$PSHOME\pwsh.exe" -NoProfile -File $env:LIV_CASHIER_VERIFY_SCRIPT
             if ($LASTEXITCODE -ne 0) {
               throw "The medium-integrity Windows installer smoke test failed."
             }
             exit 0
           }
           $integrityGroups = whoami /groups
+          Write-Host "Current Windows token groups:"
+          Write-Host ($integrityGroups | Out-String)
           if ($integrityGroups -notmatch "S-1-16-8192") {
             throw "The Windows UI smoke test is not running at Medium integrity."
           }
