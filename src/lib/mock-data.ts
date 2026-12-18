@@ -1,9 +1,9 @@
-import { restoreBatchQuantity } from "@/lib/stock-batches";
+import { addStockBatch, restoreBatchQuantity } from "@/lib/stock-batches";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
-import { asReceivedPaymentMethod, round2, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
+import { asReceivedPaymentMethod, round2, round3, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
 import { returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
@@ -984,6 +984,43 @@ export function createMockPurchase(input: {
     total = round2(total + lineTotal);
     if (prod) {
       adjustMockStock(prod.id, item.quantity);
+
+      // Supplier purchases enter the warehouse as a new cost-specific lot.
+      // adjustMockStock adds the quantity to display stock, so move only this
+      // purchased quantity into the warehouse split without changing the total.
+      if (typeof window !== "undefined") {
+        try {
+          const splitKey = "liv:stock-locations-v1";
+          const map = JSON.parse(localStorage.getItem(splitKey) || "{}") as Record<
+            string,
+            { displayStock: number; warehouseStock: number }
+          >;
+          const saved = map[prod.id];
+          map[prod.id] = saved
+            ? {
+                displayStock: Math.max(0, round3(Number(saved.displayStock) - item.quantity)),
+                warehouseStock: round3(Number(saved.warehouseStock) + item.quantity),
+              }
+            : {
+                displayStock: round3(prod.stock),
+                warehouseStock: round3(item.quantity),
+              };
+          localStorage.setItem(splitKey, JSON.stringify(map));
+          void syncSnapshotToDesktopDisk();
+          window.dispatchEvent(new CustomEvent("liv:stock-locations-updated"));
+        } catch {
+          // Keep the stock total even if the optional location snapshot cannot be updated.
+        }
+      }
+
+      addStockBatch({
+        productId: prod.id,
+        quantity: item.quantity,
+        sellPrice: prod.price,
+        costPrice: item.unit_cost,
+        label: `شراء #${nextNo}`,
+      });
+
       addMockMovement({
         product_id: prod.id,
         movement_type: "in",
