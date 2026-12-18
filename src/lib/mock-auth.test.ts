@@ -76,6 +76,32 @@ describe("mock auth system", () => {
     ).rejects.toThrow("تم إعداد حساب المالك بالفعل");
   });
 
+  it("does not allow public owner setup when legacy staff accounts already exist", async () => {
+    localStorage.setItem(
+      "liv:local-accounts-v1",
+      JSON.stringify([
+        {
+          id: "legacy-cashier",
+          fullName: "كاشير قديم",
+          email: "legacy@test.local",
+          role: "cashier",
+          createdAt: "2025-01-01T00:00:00.000Z",
+          salt: "legacy-salt",
+          passwordHash: "legacy-hash",
+        },
+      ]),
+    );
+
+    await expect(
+      registerLocalAccount({
+        fullName: "حساب مستحوذ",
+        email: "attacker-owner@test.local",
+        password: "OwnerPass123",
+        role: "admin",
+      }),
+    ).rejects.toThrow("بعد وجود حساب محفوظ");
+  });
+
   it("allows only the owner to create manager and cashier login accounts", async () => {
     await registerLocalAccount({
       fullName: "مالك المتجر",
