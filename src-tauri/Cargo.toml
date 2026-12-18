@@ -1,6 +1,6 @@
 [package]
 name = "liv-cashier"
-version = "1.0.10"
+version = "1.0.11"
 description = "LIV Cashier Desktop POS & Store Management (Rust / Tauri v2)"
 authors = ["LIV Cashier"]
 edition = "2021"
