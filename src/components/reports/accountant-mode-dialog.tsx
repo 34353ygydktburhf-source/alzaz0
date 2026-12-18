@@ -31,6 +31,7 @@ import {
 import { round2 } from "@/lib/pos";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { getPeriodRange } from "@/lib/reports-data";
+import { getStoredMockUser } from "@/lib/mock-auth";
 
 type SimplePeriod = "today" | "7d" | "month";
 
@@ -188,28 +189,54 @@ export function AccountantModeDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const isLocalMode = Boolean(getStoredMockUser());
   const [period, setPeriod] = useState<SimplePeriod>("month");
   const [analyzing, setAnalyzing] = useState(false);
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isLocalMode) return;
     setAnalyzing(true);
     const t = window.setTimeout(() => {
       setTick((n) => n + 1);
       setAnalyzing(false);
     }, 550);
     return () => window.clearTimeout(t);
-  }, [open, period]);
+  }, [open, period, isLocalMode]);
 
   const summary = useMemo(
-    () => (open ? computeAccountantSummary(period) : null),
+    () => (open && isLocalMode ? computeAccountantSummary(period) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [open, period, tick],
+    [open, period, tick, isLocalMode],
   );
 
   const isProfit = (summary?.netProfit ?? 0) >= 0;
   const periodLabel = PERIOD_LABELS[period];
+
+  if (!isLocalMode) {
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>وضع المحاسب</DialogTitle>
+            <DialogDescription>
+              هذا الملخص يعتمد حالياً على مخزن البيانات المحلي، ولم يتم ربطه بعد بحسابات Supabase السحابية.
+            </DialogDescription>
+          </DialogHeader>
+          <div
+            role="note"
+            className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-sm leading-7 text-muted-foreground"
+          >
+            لن نعرض أرقامًا محلية أو افتراضية على أنها حسابات المتجر السحابي. استخدم التقرير المالي الرئيسي
+            إلى أن يتم ربط هذا الوضع بمصدر Supabase والتحقق من التكلفة التاريخية.
+          </div>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+            إغلاق
+          </Button>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
