@@ -161,14 +161,10 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
 /** Hydrates localStorage from disk storage when running in Windows Desktop mode. */
 export async function hydrateFromDesktopDisk(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return false;
-  try {
-    const diskData = await window.livDesktop.loadStoreData();
-    if (!diskData || Object.keys(diskData).length === 0) return false;
-    applyLocalStoreSnapshot(diskData);
-    return true;
-  } catch {
-    return false;
-  }
+  const diskData = await window.livDesktop.loadStoreData();
+  if (!diskData || Object.keys(diskData).length === 0) return false;
+  applyLocalStoreSnapshot(diskData);
+  return true;
 }
 
 type SyncWaiter = (success: boolean) => void;
