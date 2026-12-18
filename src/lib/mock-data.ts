@@ -3,7 +3,7 @@ import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
-import { round2, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
+import { asReceivedPaymentMethod, round2, type PaymentMethod, type ReceivedPaymentMethod } from "./pos";
 import { returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
@@ -1016,7 +1016,7 @@ export function createMockPurchase(input: {
     recordMockSupplierPayment(
       input.supplierId,
       input.paid,
-      input.method,
+      asReceivedPaymentMethod(input.method),
       `دفعة فاتورة شراء #${nextNo}`,
     );
   }
