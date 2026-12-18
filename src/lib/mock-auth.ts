@@ -24,9 +24,12 @@ export interface LocalAccountPublic {
   email: string;
   role: AppRole;
   createdAt: string;
+  isActive: boolean;
 }
 
-interface StoredLocalAccount extends LocalAccountPublic {
+interface StoredLocalAccount extends Omit<LocalAccountPublic, "isActive"> {
+  /** Missing on legacy accounts; treated as active during migration. */
+  isActive?: boolean;
   salt: string;
   passwordHash: string;
 }
@@ -162,14 +165,26 @@ function writeAccountsRaw(list: StoredLocalAccount[]) {
   }
 }
 
+function toPublicLocalAccount(account: StoredLocalAccount): LocalAccountPublic {
+  return {
+    id: account.id,
+    fullName: account.fullName,
+    email: account.email,
+    role: account.role,
+    createdAt: account.createdAt,
+    isActive: account.isActive !== false,
+  };
+}
+
 export function getLocalAccounts(): LocalAccountPublic[] {
-  return readAccountsRaw().map(({ id, fullName, email, role, createdAt }) => ({
-    id,
-    fullName,
-    email,
-    role,
-    createdAt,
-  }));
+  return readAccountsRaw().map(toPublicLocalAccount);
+}
+
+export function getLocalAccountByEmail(email: string): LocalAccountPublic | null {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const account = readAccountsRaw().find((entry) => entry.email.toLowerCase() === normalized);
+  return account ? toPublicLocalAccount(account) : null;
 }
 
 export const ROLE_ACCOUNT_LIMITS: Record<AppRole, number | null> = {
@@ -206,9 +221,15 @@ export async function registerLocalAccount(input: {
   const email = input.email.trim().toLowerCase();
   if (!fullName) throw new Error("يرجى إدخال الاسم الكامل.");
   if (!email) throw new Error("يرجى إدخال البريد الإلكتروني أو اسم المستخدم.");
-  if (input.password.length < 4) throw new Error("كلمة المرور يجب أن تكون 4 أحرف على الأقل.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
 
   const accounts = readAccountsRaw();
+  if (accounts.length > 0) {
+    throw new Error("التسجيل العام مغلق بعد إنشاء حساب المالك الأول. اطلب من المالك إنشاء حساب الموظف.");
+  }
+  if (input.role !== "admin") {
+    throw new Error("يجب أن يكون حساب المالك هو أول حساب في النظام.");
+  }
   if (accounts.some((a) => a.email.toLowerCase() === email)) {
     throw new Error("هذا البريد الإلكتروني مسجل بالفعل.");
   }
@@ -229,7 +250,8 @@ export async function registerLocalAccount(input: {
     id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     fullName,
     email,
-    role: input.role,
+    role: "admin",
+    isActive: true,
     salt,
     passwordHash,
     createdAt: new Date().toISOString(),
@@ -247,6 +269,110 @@ export async function registerLocalAccount(input: {
   return session;
 }
 
+/** Only the authenticated owner can provision manager and cashier login accounts. */
+export async function createLocalStaffAccount(input: {
+  fullName: string;
+  email: string;
+  password: string;
+  role: "manager" | "cashier";
+}): Promise<LocalAccountPublic> {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("إنشاء حسابات الدخول متاح لحساب المالك فقط.");
+  }
+
+  const fullName = input.fullName.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!fullName) throw new Error("اسم الموظف مطلوب.");
+  if (!email) throw new Error("البريد الإلكتروني أو اسم المستخدم مطلوب.");
+  if (input.password.length < 8) throw new Error("كلمة المرور يجب أن تكون 8 أحرف على الأقل.");
+  if (readAccountsRaw().some((account) => account.email.toLowerCase() === email)) {
+    throw new Error("هذا البريد الإلكتروني مرتبط بحساب دخول بالفعل.");
+  }
+  if (!canRegisterRole(input.role)) {
+    throw new Error("تم الوصول للحد الأقصى لحسابات المدير.");
+  }
+
+  const salt = generateSalt();
+  const record: StoredLocalAccount = {
+    id: `acc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    fullName,
+    email,
+    role: input.role,
+    isActive: true,
+    salt,
+    passwordHash: await hashPassword(input.password, salt),
+    createdAt: new Date().toISOString(),
+  };
+  writeAccountsRaw([...readAccountsRaw(), record]);
+  return toPublicLocalAccount(record);
+}
+
+/** Updates the login identity without changing or replacing the current auth provider. */
+export async function updateLocalAccountProfile(
+  accountId: string,
+  updates: { fullName: string; email: string; role: "admin" | "manager" | "cashier" },
+): Promise<LocalAccountPublic> {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("تعديل حسابات الدخول متاح لحساب المالك فقط.");
+  }
+  const accounts = readAccountsRaw();
+  const index = accounts.findIndex((account) => account.id === accountId);
+  const existing = accounts[index];
+  if (!existing) throw new Error("حساب الدخول المرتبط بهذا الموظف غير موجود.");
+
+  const fullName = updates.fullName.trim();
+  const email = updates.email.trim().toLowerCase();
+  if (!fullName) throw new Error("اسم الموظف مطلوب.");
+  if (!email) throw new Error("البريد الإلكتروني أو اسم المستخدم مطلوب.");
+  if (accounts.some((account) => account.id !== accountId && account.email.toLowerCase() === email)) {
+    throw new Error("هذا البريد الإلكتروني مستخدم في حساب آخر.");
+  }
+  if (existing.role === "admin" && updates.role !== "admin") {
+    throw new Error("لا يمكن تغيير دور حساب المالك الرئيسي.");
+  }
+  if (existing.role !== "admin" && updates.role === "admin") {
+    throw new Error("لا يمكن ترقية موظف إلى مالك من شاشة الموظفين.");
+  }
+  if (existing.role !== updates.role && !canRegisterRole(updates.role)) {
+    throw new Error("تم الوصول للحد الأقصى لحسابات هذا الدور.");
+  }
+
+  const updated: StoredLocalAccount = { ...existing, fullName, email, role: updates.role };
+  accounts[index] = updated;
+  writeAccountsRaw(accounts);
+
+  if (actor.id === accountId) {
+    setStoredMockUser({ id: accountId, fullName, email, role: updates.role });
+  }
+  return toPublicLocalAccount(updated);
+}
+
+/** Soft-disables an account so its login is blocked while historical records remain intact. */
+export function setLocalAccountActive(accountId: string, isActive: boolean): LocalAccountPublic {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") {
+    throw new Error("تغيير حالة حسابات الدخول متاح لحساب المالك فقط.");
+  }
+  if (actor.id === accountId && !isActive) {
+    throw new Error("لا يمكن إيقاف حساب المالك النشط حالياً.");
+  }
+
+  const accounts = readAccountsRaw();
+  const index = accounts.findIndex((account) => account.id === accountId);
+  const existing = accounts[index];
+  if (!existing) throw new Error("حساب الدخول المرتبط بهذا الموظف غير موجود.");
+  if (existing.role === "admin" && !isActive) {
+    throw new Error("لا يمكن إيقاف حساب المالك الرئيسي.");
+  }
+
+  const updated: StoredLocalAccount = { ...existing, isActive };
+  accounts[index] = updated;
+  writeAccountsRaw(accounts);
+  return toPublicLocalAccount(updated);
+}
+
 export async function loginLocalAccount(
   emailOrUsername: string,
   password: string,
@@ -260,6 +386,10 @@ export async function loginLocalAccount(
   const account = idx !== -1 ? accounts[idx] : undefined;
   if (!account) {
     throw new Error("الحساب غير موجود. تأكد من البريد أو أنشئ حساباً جديداً.");
+  }
+
+  if (account.isActive === false) {
+    throw new Error("هذا الحساب موقوف حالياً. تواصل مع مالك النظام لإعادة تفعيله.");
   }
 
   const valid = await verifyPassword(password, account.salt, account.passwordHash);
