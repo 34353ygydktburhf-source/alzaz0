@@ -1,6 +1,6 @@
 {
   "name": "liv-cashier",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "LIV Cashier Desktop POS & Store Management (Rust / Tauri v2)",
   "author": "LIV Cashier",
   "private": true,
