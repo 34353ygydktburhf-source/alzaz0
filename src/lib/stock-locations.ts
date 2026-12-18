@@ -200,10 +200,9 @@ export function validateCartStockLocations(
           totalStock: Math.max(0, line.stock),
         };
 
-    // Only block checkout when TOTAL stock (display + warehouse) is truly insufficient
-    if (totalQty > split.totalStock) {
-      const shortFromDisplay = Math.max(0, round3(totalQty - split.displayStock));
-      const shortFromTotal = Math.max(0, round3(totalQty - split.totalStock));
+    // Sale is fulfilled from the display area. First request a warehouse transfer
+    // when total stock is sufficient; request external supply only when all stock is short.
+    if (totalQty > split.displayStock && totalQty <= split.totalStock) {
       issues.push({
         productId: line.productId,
         name: line.name,
@@ -212,8 +211,21 @@ export function validateCartStockLocations(
         displayStock: split.displayStock,
         warehouseStock: split.warehouseStock,
         totalStock: split.totalStock,
-        shortFromDisplay,
-        shortFromTotal,
+        shortFromDisplay: round3(totalQty - split.displayStock),
+        shortFromTotal: 0,
+        issueType: "needs_transfer",
+      });
+    } else if (totalQty > split.totalStock) {
+      issues.push({
+        productId: line.productId,
+        name: line.name,
+        unit: line.unit,
+        requestedQty: totalQty,
+        displayStock: split.displayStock,
+        warehouseStock: split.warehouseStock,
+        totalStock: split.totalStock,
+        shortFromDisplay: Math.max(0, round3(totalQty - split.displayStock)),
+        shortFromTotal: round3(totalQty - split.totalStock),
         issueType: "needs_supply",
       });
     }
