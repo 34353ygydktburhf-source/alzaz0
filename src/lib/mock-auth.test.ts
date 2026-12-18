@@ -73,7 +73,7 @@ describe("mock auth system", () => {
         password: "OtherPass123",
         role: "cashier",
       }),
-    ).rejects.toThrow("تم إعداد حساب المالك بالفعل");
+    ).rejects.toThrow("بعد وجود حساب محفوظ");
   });
 
   it("does not allow public owner setup when legacy staff accounts already exist", async () => {
