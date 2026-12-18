@@ -97,6 +97,7 @@ export function WalletTransferDialog({
       note:
         note.trim() ||
         (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       mode === "withdraw"
