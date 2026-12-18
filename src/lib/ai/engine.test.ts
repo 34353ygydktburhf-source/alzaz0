@@ -82,7 +82,7 @@ function seedQueryClient(): QueryClient {
   );
 
   // invoiceDetailsQuery returns the normalized InvoiceDetails shape with sale nested.
-  qc.setQueryData(["invoice", 1024], {
+  qc.setQueryData(["invoice", 1024, "staff-cashier"], {
     sale: {
       id: "sale-1024",
       invoice_no: 1024,
