@@ -37,6 +37,9 @@ jobs:
       - name: Run unit tests on Windows
         run: npm run test
 
+      - name: Run local SQLite storage tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
       - name: Build Windows installer
         run: npm run desktop:pack
 
