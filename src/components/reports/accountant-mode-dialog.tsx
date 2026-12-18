@@ -30,6 +30,7 @@ import {
   getMockSupplierPurchases,
 } from "@/lib/mock-data";
 import { round2 } from "@/lib/pos";
+import { calculatePeriodNetSales } from "@/lib/sales";
 import { getProductDiscountLogs } from "@/lib/product-discounts";
 import { getPeriodRange } from "@/lib/reports-data";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -121,7 +122,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
       .filter((item) => item.created_at >= fromIso && item.created_at < toIso)
       .reduce((sum, item) => sum + (Number(item.totalCostLoss) || 0), 0),
   );
-  const netSales = round2(totalCollected - refunds);
+  const netSales = calculatePeriodNetSales(totalCollected, refunds);
 
   let totalCostOfSold = 0;
   let usedCurrentCostFallback = false;
