@@ -142,15 +142,41 @@ jobs:
           # WebView2 policy supports the host executable name and app ID as value names.
           New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value $debugArgs -PropertyType String -Force | Out-Null
           New-ItemProperty -Path $webViewPolicyKey -Name $appId -Value $debugArgs -PropertyType String -Force | Out-Null
-          [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $debugArgs, "Process")
           $env:LIV_CDP_DISCOVERY_URL = "http://127.0.0.1:$debugPort/json/list"
           Write-Host "WebView2 debug policy values:"
           Get-ItemProperty -Path $webViewPolicyKey | Format-List | Out-String | Write-Host
-          # Ensure no WebView2 browser process from a previous attempt can be reused.
+          # WebView2 ignores local debugging overrides for elevated host processes.
+          # Launch the installed app through an interactive, limited-token scheduled task.
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
-          Write-Host "Starting installed desktop app with WebView2 CDP port $debugPort"
-          $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
+          $taskName = "LIVCashierSmokeTest"
+          $pidFile = Join-Path $env:TEMP "liv-cashier-smoke.pid"
+          $launchScript = Join-Path $env:TEMP "liv-cashier-smoke-launch.ps1"
+          Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+          @'
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "$debugArgs"
+          $p = Start-Process -FilePath "$($appExe.FullName)" -PassThru
+          Set-Content -Path "$pidFile" -Value $p.Id
+          Wait-Process -Id $p.Id
+          '@ | Set-Content -Path $launchScript -Encoding UTF8
+          $action = New-ScheduledTaskAction -Execute "pwsh.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`""
+          $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+          Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+          try {
+            Start-ScheduledTask -TaskName $taskName
+            for ($attempt = 0; $attempt -lt 30 -and -not (Test-Path $pidFile); $attempt++) {
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not (Test-Path $pidFile)) {
+              throw "The unelevated Windows smoke-test task did not start the application."
+            }
+            $appProcess = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction Stop
+            Write-Host "Started installed desktop app with a limited token. PID=$($appProcess.Id)"
+          }
+          catch {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+            throw
+          }
           try {
             $debugTarget = $null
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
@@ -266,9 +292,11 @@ jobs:
             Write-Host "Windows app installed and rendered its UI successfully."
           }
           finally {
-            if ($appProcess -and -not $appProcess.HasExited) {
+            if ($appProcess -and (Get-Process -Id $appProcess.Id -ErrorAction SilentlyContinue)) {
               Stop-Process -Id $appProcess.Id -Force
             }
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+            Remove-Item $pidFile,$launchScript -Force -ErrorAction SilentlyContinue
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appId -ErrorAction SilentlyContinue
           }
