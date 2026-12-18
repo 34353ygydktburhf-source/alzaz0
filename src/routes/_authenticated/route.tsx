@@ -66,6 +66,7 @@ function AuthenticatedLayout() {
                 <Link to={fallback}>العودة للشاشة المتاحة</Link>
               </Button>
             </div>
+          </div>
         )}
       </AppShell>
     </LivAiProvider>
