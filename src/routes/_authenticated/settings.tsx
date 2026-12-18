@@ -649,7 +649,7 @@ function SettingsPage() {
                 </form>
 
                 <div className="border-t border-border pt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <Field label="نسبة الضريبة الافتراضية %" className="sm:w-44">
+                  <Field label="نسبة الضريبة الافتراضية % (إعداد غير مطبّق حالياً)" className="sm:w-44">
                     <Input
                       type="number"
                       min="0"
@@ -664,10 +664,14 @@ function SettingsPage() {
                   </Field>
                   {isAdmin && (
                     <Button type="button" variant="secondary" onClick={() => handleSaveProfile()}>
-                      حفظ الضريبة
+                      حفظ الإعداد
                     </Button>
                   )}
                 </div>
+                <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs leading-6 text-muted-foreground">
+                  تنبيه: النسبة تُحفظ في بيانات المتجر فقط حالياً، ولا تُضاف إلى إجمالي البيع أو الإيصال أو التقارير.
+                  لا تعتمد عليها لحساب الضريبة المستحقة قبل تفعيل وربط الحساب الضريبي في قاعدة البيانات.
+                </p>
               </CardContent>
             </Card>
 
