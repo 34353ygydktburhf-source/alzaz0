@@ -12,9 +12,9 @@ describe("Windows local-only runtime mode", () => {
   });
 
   afterEach(() => {
-    logoutMock();
     delete window.livDesktop;
     delete window.__TAURI_INTERNALS__;
+    logoutMock();
   });
 
   it("never enables Supabase when the Tauri desktop bridge is available", () => {
