@@ -127,6 +127,7 @@ export function AuthPage() {
         email: regEmail,
         password: regPassword,
         role: "admin",
+        remember: rememberMe,
       });
       saveRememberedLogin(user.email, rememberMe);
       toast.success(`تم إنشاء الحساب وتسجيل الدخول بنجاح: ${user.fullName}`);
