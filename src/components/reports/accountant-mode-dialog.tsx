@@ -57,6 +57,7 @@ interface AccountantSummary {
   inventoryValue: number;
   topProductName: string | null;
   topProductProfit: number;
+  usedCurrentCostFallback: boolean;
 }
 
 function dayStartIso(day: string, offsetDays = 0): string {
@@ -88,6 +89,35 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   const returns = getMockReturns().filter(
     (r) => r.created_at >= fromIso && r.created_at < toIso,
   );
+
+  // Attribute returns to the period in which the return occurred, not the
+  // invoice's current cumulative returned_quantity.
+  const returnedQtyInPeriod = new Map<string, number>();
+  for (const invoice of invoices) {
+    for (const returnRecord of invoice.returns ?? []) {
+      if (returnRecord.created_at < fromIso || returnRecord.created_at >= toIso) continue;
+      for (const returnedLine of returnRecord.items ?? []) {
+        let saleItemId = returnedLine.sale_item_id;
+        if (!saleItemId) {
+          const matchingItems = invoice.items.filter(
+            (item) => item.product_name === returnedLine.product_name,
+          );
+          if (matchingItems.length === 1) saleItemId = matchingItems[0]?.id;
+        }
+        if (!saleItemId) continue;
+        const saleItem = invoice.items.find((item) => item.id === saleItemId);
+        if (!saleItem) continue;
+        const alreadyReturned = returnedQtyInPeriod.get(saleItemId) ?? 0;
+        returnedQtyInPeriod.set(
+          saleItemId,
+          Math.min(
+            Number(saleItem.quantity),
+            round2(alreadyReturned + Number(returnedLine.quantity)),
+          ),
+        );
+      }
+    }
+  }
   const expensesList = getMockExpenses().filter(
     (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
   );
@@ -108,16 +138,25 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
   const netSales = round2(Math.max(0, totalCollected - refunds));
 
   let totalCostOfSold = 0;
+  let usedCurrentCostFallback = false;
   const profitByProduct = new Map<string, { name: string; profit: number }>();
 
   for (const inv of invoices) {
     for (const item of inv.items) {
       const qty = Number(item.quantity ?? 0);
-      const returnedQty = Number(item.returned_quantity ?? 0);
+      const returnedQty = returnedQtyInPeriod.get(item.id) ?? 0;
       const netQty = Math.max(0, qty - returnedQty);
       if (netQty <= 0) continue;
 
-      const unitCost = item.product_id ? (costByProduct.get(item.product_id) ?? 0) : 0;
+      if (item.unit_cost === undefined && item.product_id) {
+        usedCurrentCostFallback = true;
+      }
+      const unitCost =
+        item.unit_cost !== undefined
+          ? Number(item.unit_cost)
+          : item.product_id
+            ? (costByProduct.get(item.product_id) ?? 0)
+            : 0;
       const unitPrice = Number(item.unit_price ?? 0);
       const itemCost = round2(unitCost * netQty);
       const itemRev = round2(
@@ -179,6 +218,7 @@ function computeAccountantSummary(period: SimplePeriod): AccountantSummary {
     inventoryValue,
     topProductName,
     topProductProfit,
+    usedCurrentCostFallback,
   };
 }
 
@@ -248,12 +288,11 @@ export function AccountantModeDialog({
             </span>
             وضع المحاسب
             <Badge variant="secondary" className="text-[10px]">
-              أرقام حقيقية 100%
+              ملخص محلي
             </Badge>
           </DialogTitle>
           <DialogDescription>
-            ملخص مبسط لحسابات المحل بالكلام العادي — محسوب مباشرة من فواتيرك ومرتجعاتك
-            ومصروفاتك ومشترياتك المسجلة فعلياً.
+            ملخص مبسط من البيانات المحفوظة محلياً على هذا الجهاز. تكلفة البضاعة القديمة قد تعتمد على تكلفة المنتج الحالية.
           </DialogDescription>
         </DialogHeader>
 
@@ -288,6 +327,15 @@ export function AccountantModeDialog({
           </div>
         ) : (
           <div className="space-y-4">
+            {summary.usedCurrentCostFallback && (
+              <div
+                role="note"
+                className="rounded-xl border border-warning/30 bg-warning/5 px-4 py-3 text-xs leading-6 text-muted-foreground"
+              >
+                تنبيه محاسبي: بعض الفواتير القديمة لا تحتوي على تكلفة الصنف وقت البيع؛ لذلك استُخدمت تكلفة المنتج الحالية
+                لهذه البنود، وقد يختلف الربح التاريخي إذا تغيّرت التكلفة لاحقاً.
+              </div>
+            )}
             {/* 4 Plain-Arabic Answer Cards */}
             <div className="grid gap-3 sm:grid-cols-2">
               <div
