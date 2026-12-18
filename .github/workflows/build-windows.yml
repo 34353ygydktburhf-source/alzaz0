@@ -52,65 +52,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: npm run tauri:build
 
-      - name: Install gsudo for a medium-integrity WebView2 smoke test
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          winget install --id gerardog.gsudo --exact --silent --accept-source-agreements --accept-package-agreements
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not install gsudo for the medium-integrity Windows smoke test."
-          }
-          $programFilesX86 = [Environment]::GetEnvironmentVariable("ProgramFiles(x86)")
-          $searchRoots = @(
-            $env:ProgramFiles,
-            $programFilesX86,
-            (Join-Path $env:LOCALAPPDATA "Programs"),
-            (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Packages")
-          ) | Where-Object { $_ -and (Test-Path $_) }
-          $gsudoPath = $null
-          foreach ($root in $searchRoots) {
-            $candidate = Get-ChildItem -Path $root -Filter "gsudo.exe" -File -Recurse -ErrorAction SilentlyContinue |
-              Select-Object -First 1
-            if ($candidate) {
-              $gsudoPath = $candidate.FullName
-              break
-            }
-          }
-          if (-not $gsudoPath) {
-            throw "gsudo was installed but its executable could not be located in the standard Windows install roots."
-          }
-          Add-Content -Path $env:GITHUB_ENV -Value "LIV_GSUDO_PATH=$gsudoPath"
-          Write-Host "Using gsudo: $gsudoPath"
-
       - name: Verify installer, install app, and check rendered window
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          if (-not $env:LIV_CASHIER_MEDIUM_INTEGRITY) {
-            $scriptPath = $PSCommandPath
-            if (-not $scriptPath -or -not (Test-Path $scriptPath)) {
-              throw "Could not locate the generated Windows verification script."
-            }
-            icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" | Out-Null
-            if ($LASTEXITCODE -ne 0) {
-              throw "Could not grant the medium-integrity smoke test access to the workspace."
-            }
-            $env:LIV_CASHIER_MEDIUM_INTEGRITY = "1"
-            $env:LIV_CASHIER_VERIFY_SCRIPT = $scriptPath
-            Write-Host "Re-running the installed-app smoke test at Medium integrity for WebView2 Runtime 150+ compatibility."
-            & $env:LIV_GSUDO_PATH --integrity Medium {
-              & "$PSHOME\pwsh.exe" -NoProfile -File $env:LIV_CASHIER_VERIFY_SCRIPT
-            }
-            if ($LASTEXITCODE -ne 0) {
-              throw "The medium-integrity Windows installer smoke test failed."
-            }
-            exit 0
-          }
-          $integrityGroups = whoami /groups
-          if ($integrityGroups -notmatch "S-1-16-8192") {
-            throw "The Windows UI smoke test is not running at Medium integrity."
-          }
-          Write-Host "Verified smoke-test token: Medium integrity."
           $nsisDir = "src-tauri\target\release\bundle\nsis"
           $installer = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
           if (-not $installer) {
@@ -201,19 +146,40 @@ jobs:
           $debugArgs = "--remote-debugging-port=$debugPort"
           $appId = "com.livcashier.app"
           New-Item -Path $webViewPolicyKey -Force | Out-Null
-          # WebView2 policy supports the host executable name and app ID as value names.
           New-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -Value $debugArgs -PropertyType String -Force | Out-Null
           New-ItemProperty -Path $webViewPolicyKey -Name $appId -Value $debugArgs -PropertyType String -Force | Out-Null
-          [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $debugArgs, "Process")
+          $previousUserWebViewArgs = [Environment]::GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "User")
+          [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $debugArgs, "User")
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $debugArgs
           $env:LIV_CDP_DISCOVERY_URL = "http://127.0.0.1:$debugPort/json/list"
-          Write-Host "WebView2 debug policy values:"
-          Get-ItemProperty -Path $webViewPolicyKey | Format-List | Out-String | Write-Host
-          # Ensure no WebView2 browser process from a previous attempt can be reused.
           Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep -Seconds 2
-          Write-Host "Starting installed desktop app with WebView2 CDP port $debugPort"
-          $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
+
+          $taskName = "LIVCashierSmokeTest"
+          $pidFile = Join-Path $env:TEMP "liv-cashier-smoke.pid"
+          $launchScript = Join-Path $env:TEMP "liv-cashier-smoke-launch.ps1"
+          Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+          @"
+          `$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "$debugArgs"
+          `$p = Start-Process -FilePath "$($appExe.FullName)" -PassThru
+          Set-Content -Path "$pidFile" -Value `$p.Id
+          Wait-Process -Id `$p.Id
+          "@ | Set-Content -Path $launchScript -Encoding UTF8
+
+          $action = New-ScheduledTaskAction -Execute "pwsh.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$launchScript`""
+          $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
           try {
+            Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+            Start-ScheduledTask -TaskName $taskName
+            for ($attempt = 0; $attempt -lt 30 -and -not (Test-Path $pidFile); $attempt++) {
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not (Test-Path $pidFile)) {
+              throw "The unelevated Windows smoke-test task did not start the application."
+            }
+            $appProcess = Get-Process -Id ([int](Get-Content $pidFile)) -ErrorAction Stop
+            Write-Host "Started installed desktop app with a limited token. PID=$($appProcess.Id)"
+
             $debugTarget = $null
             for ($attempt = 0; $attempt -lt 40; $attempt++) {
               if ($appProcess.HasExited) {
@@ -329,11 +295,14 @@ jobs:
             Write-Host "Windows app installed and rendered its UI successfully."
           }
           finally {
+            Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+            Remove-Item $launchScript, $pidFile -Force -ErrorAction SilentlyContinue
             if ($appProcess -and -not $appProcess.HasExited) {
               Stop-Process -Id $appProcess.Id -Force
             }
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appExe.Name -ErrorAction SilentlyContinue
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appId -ErrorAction SilentlyContinue
+            [Environment]::SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $previousUserWebViewArgs, "User")
           }
 
       - name: Upload the actual Windows installer as a workflow artifact
