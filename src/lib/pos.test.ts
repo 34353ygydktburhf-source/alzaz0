@@ -6,6 +6,7 @@ import {
   asReceivedPaymentMethod,
   toSupabasePaymentMethod,
   cartSubtotal,
+  calculateSaleTotals,
   discountAmount,
   expectedDrawerCash,
   isDiscountAllowed,
@@ -90,6 +91,33 @@ describe("payment method persistence", () => {
   it("does not allow customer credit to be recorded as a received payment", () => {
     expect(asReceivedPaymentMethod("instapay")).toBe("instapay");
     expect(() => asReceivedPaymentMethod("credit")).toThrow();
+  });
+});
+
+describe("sale totals", () => {
+  it("rounds subtotal and clamps discounts to the available subtotal", () => {
+    const lines = [
+      { ...tea, price: 1.005, quantity: 1 },
+      { ...tea, productId: "tea-2", price: 2.005, quantity: 1 },
+    ];
+    expect(calculateSaleTotals(lines, 5)).toEqual({
+      subtotal: 3.02,
+      discount: 3.02,
+      total: 0,
+    });
+  });
+
+  it("treats negative and non-finite discounts as zero", () => {
+    expect(calculateSaleTotals([{ ...tea, price: 10.25, quantity: 2 }], -5)).toEqual({
+      subtotal: 20.5,
+      discount: 0,
+      total: 20.5,
+    });
+    expect(calculateSaleTotals([{ ...tea, price: 10.25, quantity: 2 }], Number.NaN)).toEqual({
+      subtotal: 20.5,
+      discount: 0,
+      total: 20.5,
+    });
   });
 });
 
