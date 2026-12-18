@@ -109,6 +109,7 @@ function SettingsPage() {
   const { data: settings } = useSuspenseQuery(storeSettingsQuery);
   const { data: staff } = useSuspenseQuery(currentStaffQuery);
   const isAdmin = staff?.roles.includes("admin") ?? false;
+  const isLocalAdmin = getStoredMockUser()?.role === "admin";
 
   const [pct, setPct] = useState(String(settings.cashierMaxDiscountPercent));
   const [profile, setProfile] = useState(() => getStoreProfileSettings());
@@ -1036,7 +1037,7 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
-          {isAdmin && (
+          {isAdmin && isLocalAdmin && (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
