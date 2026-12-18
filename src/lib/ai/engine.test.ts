@@ -207,6 +207,8 @@ describe("LIV AI Phase 3 Engine & Core Services", () => {
     };
     saveMockInvoices([invoice]);
     const qc = seedQueryClient();
+    // The invoice query cache must use the current InvoiceDetails shape (sale + items + returns).
+    qc.setQueryData(["invoice", 1024], invoice);
     const engine = new LivAiEngine({ queryClient: qc });
     const ctx = makeContext(["cashier"]);
 
