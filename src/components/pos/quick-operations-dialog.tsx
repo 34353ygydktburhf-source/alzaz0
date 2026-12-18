@@ -35,6 +35,7 @@ interface QuickOperationsDialogProps {
   currentMachine: number;
   onAddQuickItem: (line: CartLine) => void;
   onSaved: () => void;
+  canManageExpenses?: boolean;
 }
 
 export function QuickOperationsDialog({
@@ -47,6 +48,7 @@ export function QuickOperationsDialog({
   currentMachine,
   onAddQuickItem,
   onSaved,
+  canManageExpenses = true,
 }: QuickOperationsDialogProps) {
   const [tab, setTab] = useState<QuickOperationTab>(initialTab);
 
@@ -206,7 +208,9 @@ export function QuickOperationsDialog({
   const tabs: { id: QuickOperationTab; label: string; icon: typeof PackagePlus }[] = [
     { id: "quick-item", label: "منتج مؤقت", icon: PackagePlus },
     { id: "wallet", label: "تحويل محفظة", icon: Wallet },
-    { id: "entry", label: "تغذية / مصروف", icon: Landmark },
+    ...(canManageExpenses
+      ? [{ id: "entry" as const, label: "تغذية / مصروف", icon: Landmark }]
+      : []),
   ];
 
   return (
@@ -220,7 +224,7 @@ export function QuickOperationsDialog({
         </DialogHeader>
 
         {/* Smooth Unified Navigation Bar */}
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted/70 p-1 border border-border/60">
+        <div className={cn("grid gap-1 rounded-xl bg-muted/70 p-1 border border-border/60", tabs.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
           {tabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;

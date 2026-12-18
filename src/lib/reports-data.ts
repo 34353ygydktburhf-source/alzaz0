@@ -114,8 +114,7 @@ function parseIsoDay(isoDay: string): [number, number, number] {
 }
 
 function enumerateDays(from: string, to: string): string[] {
-  const installDay = getAppInstallDay();
-  const effectiveFrom = from < installDay ? installDay : from;
+  const effectiveFrom = from;
   if (effectiveFrom > to) return [to];
   const days: string[] = [];
   const [fy, fm, fd] = parseIsoDay(effectiveFrom);

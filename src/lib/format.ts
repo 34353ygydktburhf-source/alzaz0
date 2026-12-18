@@ -30,6 +30,12 @@ export function formatCompactNumber(value: number): { text: string; isCompacted:
 
   const trimDecimals = (num: number) => Number(num.toFixed(2)).toString();
 
+  if (abs >= 1_000_000_000_000) {
+    return { text: `${sign}${trimDecimals(abs / 1_000_000_000_000)}T`, isCompacted: true };
+  }
+  if (abs >= 1_000_000_000) {
+    return { text: `${sign}${trimDecimals(abs / 1_000_000_000)}B`, isCompacted: true };
+  }
   if (abs >= 1_000_000) {
     return { text: `${sign}${trimDecimals(abs / 1_000_000)}M`, isCompacted: true };
   }

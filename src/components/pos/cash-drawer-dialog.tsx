@@ -231,6 +231,24 @@ export function CashDrawerDialog({
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
             {/* ── Tab 1: Summary ── */}
             <TabsContent value="summary" className="m-0 space-y-4">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-border bg-muted/40 p-2.5 text-center">
+                <div className="min-w-0">
+                  <p className="text-[10px] text-muted-foreground font-semibold">نقدي بالدرج</p>
+                  <p className="text-xs font-extrabold num text-foreground truncate">{formatMoney(expectedCash)}</p>
+                </div>
+                <div className="min-w-0 border-x border-border/60 px-1">
+                  <p className="text-[10px] text-muted-foreground font-semibold">رصيد المحفظة</p>
+                  <p className="text-xs font-extrabold num text-primary truncate">
+                    {formatMoney(round2((Number(shift.opening_wallet) || 0) + sales.filter((s) => s.payment_method === "wallet").reduce((a, s) => a + s.total, 0) + treasuryOps.walletDelta))}
+                  </p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] text-muted-foreground font-semibold">رصيد المكنة</p>
+                  <p className="text-xs font-extrabold num text-foreground truncate">
+                    {formatMoney(round2((Number(shift.opening_machine) || 0) + treasuryOps.machineDelta))}
+                  </p>
+                </div>
+              </div>
               {/* Highlight Expected Cash Card */}
               <div className="rounded-2xl border border-primary/25 bg-primary-soft/30 p-5 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">

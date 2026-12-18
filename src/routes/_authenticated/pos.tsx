@@ -1,3 +1,4 @@
+import { hasRolePermission } from "@/lib/permissions";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { QuickOperationsDialog, type QuickOperationTab } from "@/components/pos/quick-operations-dialog";
 import { allocateFromBatchesLIFO, getProductBatchesLIFO } from "@/lib/stock-batches";
@@ -973,11 +974,11 @@ function Register({ shift }: { shift: Shift }) {
                 type="button"
                 onClick={() => setDrawerDetailsOpen(true)}
                 className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
-                title="تفاصيل درج الكاشير"
+                title={`الدرج: ${formatMoney(liveCash)} · المحفظة: ${formatMoney(liveWallet)} (انقر للتفصيل)`}
               >
                 <Banknote className="size-4 text-emerald-600 dark:text-emerald-400" />
                 <span className="text-muted-foreground font-semibold">الدرج</span>
-                <span className="text-foreground">{formatMoney(liveCash)}</span>
+                <span className="text-foreground">{formatMoney(round2(liveCash + liveWallet))}</span>
               </button>
               <button
                 type="button"
@@ -999,12 +1000,7 @@ function Register({ shift }: { shift: Shift }) {
                 <span className="text-muted-foreground font-semibold">المكنة</span>
                 <span className="text-foreground">{formatMoney(liveMachine)}</span>
               </button>
-              {treasurySummary.totalFeeProfit > 0 && (
-                <span className="inline-flex items-center gap-1 h-8 rounded-lg border border-border bg-surface px-2.5 text-foreground num">
-                  <span className="text-muted-foreground font-semibold">عمولات</span>
-                  <span>+{formatMoney(treasurySummary.totalFeeProfit)}</span>
-                </span>
-              )}
+
             </div>
           </div>
 
@@ -1765,6 +1761,7 @@ function Register({ shift }: { shift: Shift }) {
         currentMachine={liveMachine}
         onAddQuickItem={handleAddQuickItem}
         onSaved={refreshTreasury}
+        canManageExpenses={hasRolePermission(staff?.roles ?? [], "manage_expenses")}
       />
       <CashDrawerDialog
         open={drawerDetailsOpen}
