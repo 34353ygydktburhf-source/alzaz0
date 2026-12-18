@@ -240,15 +240,14 @@ function InvoicesPage() {
   const treasuryEvents = getTreasuryEvents();
   const receiptEvents = treasuryEvents.filter((event) => Boolean(event.receiptNo));
 
-
   return (
     <div className="page-container space-y-5">
       <PageHeader
         title="الفواتير"
         description={
           isManager
-            ? "كل فواتير المبيعات في الفترة المختارة."
-            : "فواتيرك في الفترة المختارة. ابحث برقم أي فاتورة لفتحها."
+            ? "فواتير المبيعات وإيصالات معاملات المحفظة والمكنة."
+            : "فواتيرك وإيصالات خدماتك في الفترة المختارة."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
