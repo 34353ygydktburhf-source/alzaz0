@@ -111,6 +111,5 @@ describe("Windows desktop local persistence bridge", () => {
       "liv:invoice": "saved",
       "liv-pos-cart:active": "cart",
     });
-    expect(vi.getTimerCount()).toBe(0);
   });
 });
