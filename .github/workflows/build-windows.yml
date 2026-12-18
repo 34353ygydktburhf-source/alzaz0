@@ -1,4 +1,4 @@
-name: Build Windows Installer (Rust / Tauri)
+name: Build and Verify Windows Installer (Rust / Tauri)
 
 on:
   push:
@@ -33,37 +33,147 @@ jobs:
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Build Tauri Windows Installer (.exe)
+      - name: Build Windows installer and create a draft release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: "LIV Cashier v__VERSION__"
-          releaseBody: "نسخة ويندوز جاهزة للتثبيت والاستخدام (مبنية بـ Rust / Tauri بدون تجميد)."
-          releaseDraft: false
+          releaseBody: "نسخة Windows مبنية بـ Rust / Tauri. يتم التحقق من ملف التثبيت وتثبيت التطبيق وتشغيل واجهته على Windows قبل نشر الإصدار."
+          releaseDraft: true
           prerelease: false
           args: --bundles nsis
 
-      - name: Package installer into ready-to-share ZIP
+      - name: Verify installer, install app, and check rendered window
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $nsisDir = "src-tauri\target\release\bundle\nsis"
-          $exe = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
-          if (-not $exe) {
-            $exe = Get-ChildItem -Path $nsisDir -Filter "*.exe" | Select-Object -First 1
+          $installer = Get-ChildItem -Path $nsisDir -Filter "*-setup.exe" | Select-Object -First 1
+          if (-not $installer) {
+            throw "No Windows NSIS installer was generated."
           }
-          if (-not $exe) {
-            throw "No NSIS setup executable found in $nsisDir"
-          }
-          New-Item -ItemType Directory -Force -Path "release-zip" | Out-Null
-          $zipPath = "release-zip\LIV-Cashier-Windows-Setup.zip"
-          Compress-Archive -LiteralPath $exe.FullName -DestinationPath $zipPath -CompressionLevel Optimal -Force
-          Write-Host "Created portable installer ZIP: $zipPath (contains $($exe.Name))"
 
-      - name: Upload downloadable Windows ZIP artifact
+          $stream = [System.IO.File]::OpenRead($installer.FullName)
+          try {
+            $first = $stream.ReadByte()
+            $second = $stream.ReadByte()
+          }
+          finally {
+            $stream.Dispose()
+          }
+          if ($first -ne 0x4D -or $second -ne 0x5A) {
+            throw "The release file is not a Windows PE executable (missing MZ header)."
+          }
+          Write-Host "Verified Windows executable: $($installer.Name)"
+
+          $installResult = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($installResult.ExitCode -ne 0) {
+            throw "Silent installation failed with exit code $($installResult.ExitCode)."
+          }
+
+          $programsDir = Join-Path $env:LOCALAPPDATA "Programs"
+          $appExe = Get-ChildItem -Path $programsDir -Filter "liv-cashier.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $appExe) {
+            throw "Installer completed but liv-cashier.exe was not found under the current user's Programs directory."
+          }
+          Write-Host "Installed application: $($appExe.FullName)"
+
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $appProcess = Start-Process -FilePath $appExe.FullName -PassThru
+          try {
+            $debugTarget = $null
+            for ($attempt = 0; $attempt -lt 40; $attempt++) {
+              try {
+                $targets = Invoke-RestMethod -Uri "http://127.0.0.1:9222/json" -TimeoutSec 2
+                $debugTarget = $targets | Where-Object { $_.type -eq "page" } | Select-Object -First 1
+                if ($debugTarget) { break }
+              }
+              catch {
+                # WebView2 may need a few seconds to initialize.
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            if (-not $debugTarget) {
+              throw "The installed application did not expose a WebView2 page for the UI smoke test."
+            }
+
+            Start-Sleep -Seconds 3
+            $env:LIV_CDP_URL = $debugTarget.webSocketDebuggerUrl
+            $pageText = node --input-type=module -e @'
+          if (typeof WebSocket === "undefined") {
+            throw new Error("Node.js WebSocket support is unavailable.");
+          }
+          const ws = new WebSocket(process.env.LIV_CDP_URL);
+          const bodyText = await new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error("Timed out reading the app window.")), 10000);
+            ws.addEventListener("open", () => {
+              ws.send(JSON.stringify({
+                id: 1,
+                method: "Runtime.evaluate",
+                params: { expression: "document.body.innerText", returnByValue: true }
+              }));
+            });
+            ws.addEventListener("message", (event) => {
+              const message = JSON.parse(event.data);
+              if (message.id !== 1) return;
+              clearTimeout(timeout);
+              if (message.error) reject(new Error(message.error.message));
+              else resolve(message.result?.result?.value ?? "");
+              ws.close();
+            });
+            ws.addEventListener("error", () => {
+              clearTimeout(timeout);
+              reject(new Error("Could not connect to the LIV Cashier WebView2 page."));
+            });
+          });
+          process.stdout.write(String(bodyText));
+          '@
+            if ($LASTEXITCODE -ne 0) {
+              throw "The UI smoke-test script failed."
+            }
+            if ([string]::IsNullOrWhiteSpace($pageText)) {
+              throw "The installed application opened an empty page."
+            }
+            if ($pageText.Contains("تعذر تحميل هذه الصفحة") -or $pageText.Contains("useLivAi must be used inside LivAiProvider")) {
+              throw "The installed application displayed a React route error: $pageText"
+            }
+            Write-Host "Windows app installed and rendered its UI successfully."
+          }
+          finally {
+            if ($appProcess -and -not $appProcess.HasExited) {
+              Stop-Process -Id $appProcess.Id -Force
+            }
+          }
+
+      - name: Publish the verified Windows release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const version = JSON.parse(require("fs").readFileSync("package.json", "utf8")).version;
+            const tag = `v${version}`;
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag
+            });
+            if (!release.draft) {
+              core.info(`Release ${tag} is already published.`);
+              return;
+            }
+            await github.rest.repos.updateRelease({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: release.id,
+              draft: false
+            });
+            core.info(`Published verified Windows release ${tag}.`);
+
+      - name: Upload the actual Windows installer as a workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LIV-Cashier-Windows-Setup
-          path: release-zip/LIV-Cashier-Windows-Setup.zip
+          name: LIV-Cashier-Windows-Installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
           retention-days: 90
