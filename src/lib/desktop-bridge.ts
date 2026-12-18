@@ -152,16 +152,44 @@ export async function hydrateFromDesktopDisk(): Promise<boolean> {
   }
 }
 
-/** Persists all local data to the Windows disk store. */
-export async function syncSnapshotToDesktopDisk(): Promise<boolean> {
+let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let syncInFlight = false;
+let syncPendingAgain = false;
+
+async function runDiskSyncNow(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return false;
+  if (syncInFlight) {
+    syncPendingAgain = true;
+    return true;
+  }
+  syncInFlight = true;
   try {
     const snapshot = collectLocalStoreSnapshot();
     const res = await window.livDesktop.saveStoreData(snapshot);
     return res.ok;
   } catch {
     return false;
+  } finally {
+    syncInFlight = false;
+    if (syncPendingAgain) {
+      syncPendingAgain = false;
+      void runDiskSyncNow();
+    }
   }
+}
+
+/** Persists all local data to the Windows disk store (debounced 300ms + single-flight to prevent UI lag). */
+export function syncSnapshotToDesktopDisk(): Promise<boolean> {
+  if (!isDesktopApp() || !window.livDesktop) return Promise.resolve(false);
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+  }
+  return new Promise((resolve) => {
+    syncDebounceTimer = setTimeout(() => {
+      syncDebounceTimer = null;
+      void runDiskSyncNow().then(resolve);
+    }, 300);
+  });
 }
 
 /** Persists all local data asynchronously to prevent UI freezes during window unload. */

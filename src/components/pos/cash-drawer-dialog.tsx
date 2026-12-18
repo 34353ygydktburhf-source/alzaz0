@@ -722,7 +722,7 @@ export function CashDrawerIndicator({
       onClick={onOpenDrawerDetails}
       title="انقر لعرض تفاصيل الصادرات والواردات ومطابقة درج الكاشير"
       className={cn(
-        "inline-flex items-center gap-2 h-8 rounded-lg border border-border bg-secondary px-3 text-xs font-bold text-secondary-foreground shadow-xs transition-colors hover:bg-secondary/80 active:scale-[0.99] cursor-pointer select-none",
+        "inline-flex items-center gap-2 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-accent hover:border-foreground/30 active:scale-[0.99] cursor-pointer select-none",
         className,
       )}
     >

@@ -972,7 +972,7 @@ function Register({ shift }: { shift: Shift }) {
               <button
                 type="button"
                 onClick={() => setDrawerDetailsOpen(true)}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
                 title="تفاصيل درج الكاشير"
               >
                 <Banknote className="size-4 text-emerald-600 dark:text-emerald-400" />
@@ -982,7 +982,7 @@ function Register({ shift }: { shift: Shift }) {
               <button
                 type="button"
                 onClick={() => setQuickOpsTab("wallet")}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
                 title="تحويل محفظة"
               >
                 <Wallet className="size-4 text-primary" />
@@ -992,7 +992,7 @@ function Register({ shift }: { shift: Shift }) {
               <button
                 type="button"
                 onClick={() => setTreasuryDialog("machine")}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-secondary-foreground hover:bg-secondary/80 transition-colors num"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/20 bg-card px-3 text-foreground shadow-sm hover:bg-accent hover:border-foreground/30 transition-colors num cursor-pointer"
                 title="معاملات المكنة"
               >
                 <Smartphone className="size-4 text-foreground/80" />
@@ -1389,10 +1389,9 @@ function Register({ shift }: { shift: Shift }) {
             <div className="flex items-center gap-1.5 shrink-0">
               <Button
                 type="button"
-                variant="secondary"
                 size="sm"
                 onClick={() => setTreasuryDialog("machine")}
-                className="h-8 px-3.5 text-xs font-bold gap-1.5 border border-border"
+                className="h-8 px-3.5 text-xs font-bold gap-1.5 bg-primary text-primary-foreground shadow-sm hover:bg-primary/90"
                 title="معاملات المكنة (شحن / كروت / فواتير)"
               >
                 <Smartphone className="size-4" />
@@ -1401,13 +1400,13 @@ function Register({ shift }: { shift: Shift }) {
 
               <Button
                 type="button"
-                variant="secondary"
+                variant="outline"
                 size="sm"
                 onClick={() => setQuickOpsTab("quick-item")}
-                className="h-8 px-3 text-xs font-bold gap-1.5 border border-border"
+                className="h-8 px-3 text-xs font-bold gap-1.5 bg-card border-foreground/25 text-foreground shadow-sm hover:bg-accent"
                 title="منتج مؤقت / تحويل محفظة / تغذية ومصروف (F8)"
               >
-                <Layers className="size-4" />
+                <Layers className="size-4 text-primary" />
                 <span>عمليات سريعة</span>
               </Button>
 
@@ -1415,7 +1414,7 @@ function Register({ shift }: { shift: Shift }) {
                 type="button"
                 disabled={!lines.length}
                 onClick={() => setDialog("hold")}
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-border bg-secondary px-2.5 text-xs font-bold text-secondary-foreground hover:bg-secondary/80 transition-colors disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-foreground/25 bg-card px-2.5 text-xs font-bold text-foreground shadow-sm hover:bg-accent transition-colors disabled:opacity-40 cursor-pointer"
                 title="تأجيل الفاتورة (F7)"
               >
                 <PauseCircle className="size-3" />
