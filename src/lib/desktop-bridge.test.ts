@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyLocalStoreSnapshot,
   flushSnapshotToDesktopDisk,
+  hydrateFromDesktopDisk,
   initTauriDesktopBridge,
   syncSnapshotToDesktopDisk,
 } from "./desktop-bridge";
@@ -68,6 +69,22 @@ describe("Windows desktop local persistence bridge", () => {
     expect(savedSnapshots[0]).toMatchObject({ "liv:setting": "latest" });
   });
 
+  it("does not silently continue when the local database cannot be read", async () => {
+    const invoke = vi.fn(async (command: string) => {
+      if (command === "load_store_data") {
+        throw new Error("SQLite read failed");
+      }
+      return undefined;
+    });
+
+    window.__TAURI_INTERNALS__ = {
+      invoke: invoke as unknown as NonNullable<Window["__TAURI_INTERNALS"]>["invoke"],
+    };
+    initTauriDesktopBridge();
+
+    await expect(hydrateFromDesktopDisk()).rejects.toThrow("SQLite read failed");
+  });
+
   it("forces pending and current data to disk before allowing shutdown", async () => {
     vi.useFakeTimers();
     const savedSnapshots: Record<string, string>[] = [];
@@ -85,11 +102,15 @@ describe("Windows desktop local persistence bridge", () => {
     initTauriDesktopBridge();
 
     localStorage.setItem("liv:invoice", "saved");
+    localStorage.setItem("liv-pos-cart:active", "cart");
     const queuedWrite = syncSnapshotToDesktopDisk();
 
     await expect(flushSnapshotToDesktopDisk()).resolves.toBe(true);
     await expect(queuedWrite).resolves.toBe(true);
-    expect(savedSnapshots.at(-1)).toMatchObject({ "liv:invoice": "saved" });
+    expect(savedSnapshots.at(-1)).toMatchObject({
+      "liv:invoice": "saved",
+      "liv-pos-cart:active": "cart",
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 });
