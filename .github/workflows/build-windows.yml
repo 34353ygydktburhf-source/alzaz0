@@ -73,10 +73,64 @@ jobs:
             throw "Silent installation failed with exit code $($installResult.ExitCode)."
           }
 
-          $programsDir = Join-Path $env:LOCALAPPDATA "Programs"
-          $appExe = Get-ChildItem -Path $programsDir -Filter "liv-cashier.exe" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+          $uninstallRoots = @(
+            "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+            "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+          )
+          $uninstallEntries = foreach ($root in $uninstallRoots) {
+            if (Test-Path $root) {
+              Get-ChildItem $root -ErrorAction SilentlyContinue | ForEach-Object {
+                Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
+              }
+            }
+          }
+          $installedEntry = $uninstallEntries | Where-Object {
+            $_.DisplayName -like "*LIV Cashier*"
+          } | Select-Object -First 1
+
+          $appExe = $null
+          $searchRoots = @()
+          if ($installedEntry.InstallLocation) {
+            $searchRoots += $installedEntry.InstallLocation.Trim('"')
+          }
+          if ($installedEntry.DisplayIcon) {
+            $iconPath = (($installedEntry.DisplayIcon -split ',')[0]).Trim().Trim('"')
+            if (Test-Path $iconPath) {
+              $searchRoots += Split-Path -Parent $iconPath
+              if ((Get-Item $iconPath).Name -match '\.exe$') {
+                $appExe = Get-Item $iconPath
+              }
+            }
+          }
+          $fallbackRoots = @(
+            (Join-Path $env:LOCALAPPDATA "Programs"),
+            (Join-Path $env:LOCALAPPDATA "LIV Cashier"),
+            $env:LOCALAPPDATA,
+            $env:ProgramFiles,
+            ${env:ProgramFiles(x86)}
+          ) | Where-Object { $_ -and (Test-Path $_) }
+          $searchRoots += $fallbackRoots
+          $searchRoots = $searchRoots | Select-Object -Unique
+
           if (-not $appExe) {
-            throw "Installer completed but liv-cashier.exe was not found under the current user's Programs directory."
+            foreach ($root in $searchRoots) {
+              $candidate = Get-ChildItem -Path $root -Filter "*.exe" -Recurse -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.BaseName -match "liv[ ._-]*cashier" } |
+                Select-Object -First 1
+              if ($candidate) {
+                $appExe = $candidate
+                break
+              }
+            }
+          }
+          if (-not $appExe) {
+            $registryInfo = if ($installedEntry) {
+              "DisplayName=$($installedEntry.DisplayName); InstallLocation=$($installedEntry.InstallLocation); DisplayIcon=$($installedEntry.DisplayIcon)"
+            } else {
+              "No LIV Cashier uninstall registry entry found."
+            }
+            throw "Installer returned success but the application executable could not be located. $registryInfo Search roots: $($searchRoots -join '; ')"
           }
           Write-Host "Installed application: $($appExe.FullName)"
 
@@ -105,32 +159,80 @@ jobs:
           if (typeof WebSocket === "undefined") {
             throw new Error("Node.js WebSocket support is unavailable.");
           }
-          const ws = new WebSocket(process.env.LIV_CDP_URL);
-          const bodyText = await new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => reject(new Error("Timed out reading the app window.")), 10000);
-            ws.addEventListener("open", () => {
-              ws.send(JSON.stringify({
-                id: 1,
-                method: "Runtime.evaluate",
-                params: { expression: "document.body.innerText", returnByValue: true }
-              }));
+
+          async function evaluate(url, expression) {
+            const ws = new WebSocket(url);
+            return await new Promise((resolve, reject) => {
+              const timeout = setTimeout(() => {
+                ws.close();
+                reject(new Error("Timed out evaluating the LIV Cashier window."));
+              }, 10000);
+              ws.addEventListener("open", () => {
+                ws.send(JSON.stringify({
+                  id: 1,
+                  method: "Runtime.evaluate",
+                  params: { expression, returnByValue: true }
+                }));
+              });
+              ws.addEventListener("message", (event) => {
+                const message = JSON.parse(event.data);
+                if (message.id !== 1) return;
+                clearTimeout(timeout);
+                ws.close();
+                if (message.error) reject(new Error(message.error.message));
+                else resolve(message.result?.result?.value ?? "");
+              });
+              ws.addEventListener("error", () => {
+                clearTimeout(timeout);
+                reject(new Error("Could not connect to the LIV Cashier WebView2 page."));
+              });
             });
-            ws.addEventListener("message", (event) => {
-              const message = JSON.parse(event.data);
-              if (message.id !== 1) return;
-              clearTimeout(timeout);
-              if (message.error) reject(new Error(message.error.message));
-              else resolve(message.result?.result?.value ?? "");
-              ws.close();
-            });
-            ws.addEventListener("error", () => {
-              clearTimeout(timeout);
-              reject(new Error("Could not connect to the LIV Cashier WebView2 page."));
-            });
+          }
+
+          const initialUrl = process.env.LIV_CDP_URL;
+          const testOwner = JSON.stringify({
+            id: "ci-owner",
+            email: "ci.owner@liv.test",
+            fullName: "Windows Smoke Test",
+            role: "admin"
           });
-          process.stdout.write(String(bodyText));
-          '@
-            if ($LASTEXITCODE -ne 0) {
+          await evaluate(
+            initialUrl,
+            `localStorage.setItem("liv:mock-auth-user", ${JSON.stringify(testOwner)}); location.hash = "#/dashboard"; location.reload(); "auth seeded"`
+          );
+
+          let target = null;
+          for (let attempt = 0; attempt < 40; attempt++) {
+            try {
+              const targets = await (await fetch("http://127.0.0.1:9222/json")).json();
+              target = targets.find((item) => item.type === "page") ?? null;
+              if (target) {
+                const state = await evaluate(
+                  target.webSocketDebuggerUrl,
+                  'JSON.stringify({ hash: location.hash, title: document.title, text: document.body.innerText })'
+                );
+                const parsed = JSON.parse(state);
+                if (
+                  parsed.hash.includes("/dashboard") &&
+                  parsed.text.includes("مبيعات اليوم")
+                ) {
+                  process.stdout.write(parsed.text);
+                  process.exit(0);
+                }
+                if (
+                  parsed.text.includes("تعذر تحميل هذه الصفحة") ||
+                  parsed.text.includes("useLivAi must be used inside LivAiProvider")
+                ) {
+                  throw new Error("React dashboard route failed: " + parsed.text);
+                }
+              }
+            } catch (error) {
+              if (String(error).includes("React dashboard route failed")) throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 500));
+          }
+          throw new Error("The installed application did not render the authenticated dashboard. Last WebView target: " + JSON.stringify(target));
+          '@            if ($LASTEXITCODE -ne 0) {
               throw "The UI smoke-test script failed."
             }
             if ([string]::IsNullOrWhiteSpace($pageText)) {
@@ -146,6 +248,14 @@ jobs:
               Stop-Process -Id $appProcess.Id -Force
             }
           }
+
+      - name: Upload the actual Windows installer as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LIV-Cashier-Windows-Installer
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Publish the verified Windows release
         uses: actions/github-script@v7
@@ -169,11 +279,3 @@ jobs:
               draft: false
             });
             core.info(`Published verified Windows release ${tag}.`);
-
-      - name: Upload the actual Windows installer as a workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LIV-Cashier-Windows-Installer
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
-          if-no-files-found: error
-          retention-days: 90
