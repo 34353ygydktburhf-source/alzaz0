@@ -168,6 +168,26 @@ function InvoicesPage() {
   const [treasuryVersion, setTreasuryVersion] = useState(0);
   const [deletingTreasury, setDeletingTreasury] = useState<TreasuryEvent | null>(null);
   const treasuryEvents = useMemo(() => getTreasuryEvents(), [treasuryVersion]);
+  const combinedRows = useMemo(() => {
+    const qNorm = q.trim().toLowerCase();
+    const matchingTreasury =
+      method === "all"
+        ? treasuryEvents.filter((ev) => {
+            if (!qNorm) return true;
+            const hay = `${KIND_LABEL[ev.kind] ?? ev.kind} ${TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source} ${ev.note ?? ""} ${ev.amount}`.toLowerCase();
+            return hay.includes(qNorm);
+          })
+        : [];
+    const items: Array<
+      | { type: "invoice"; created_at: string; data: (typeof filtered)[number] }
+      | { type: "treasury"; created_at: string; data: TreasuryEvent }
+    > = [
+      ...filtered.map((data) => ({ type: "invoice" as const, created_at: data.created_at, data })),
+      ...matchingTreasury.map((data) => ({ type: "treasury" as const, created_at: data.created_at, data })),
+    ];
+    items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    return items;
+  }, [filtered, treasuryEvents, q, method]);
   const KIND_LABEL: Record<TreasuryEventKind, string> = {
     wallet_withdraw: "سحب كاش من المحفظة",
     wallet_deposit: "تحويل / إيداع لعميل",
@@ -407,7 +427,7 @@ function InvoicesPage() {
           )}
         </div>
 
-        {filtered.length === 0 ? (
+        {combinedRows.length === 0 ? (
           <EmptyState
             icon={ReceiptIcon}
             title={invoices.length ? "لا توجد نتائج" : "لا توجد فواتير في هذه الفترة"}
@@ -441,7 +461,61 @@ function InvoicesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((i) => (
+                {combinedRows.map((row) => {
+                  if (row.type === "treasury") {
+                    const ev = row.data;
+                    return (
+                      <TableRow key={`tre-${ev.id}`} className="bg-muted/20 hover:bg-muted/35">
+                        <TableCell className="whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-bold text-foreground">
+                            {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
+                          </span>
+                        </TableCell>
+                        <TableCell className="num whitespace-nowrap">
+                          {formatDateTime(ev.created_at)}
+                        </TableCell>
+                        <TableCell className="text-xs font-medium">
+                          {ev.note || (KIND_LABEL[ev.kind] ?? ev.kind)}
+                        </TableCell>
+                        {isManager && <TableCell className="text-muted-foreground">—</TableCell>}
+                        <TableCell className="text-xs font-semibold">
+                          {KIND_LABEL[ev.kind] ?? ev.kind}
+                        </TableCell>
+                        <TableCell className="font-black text-primary whitespace-nowrap">
+                          <div className="flex flex-col leading-tight">
+                            <Money value={ev.amount} />
+                            {ev.fee > 0 && (
+                              <span className="text-[10px] font-semibold text-success">
+                                + عمولة <Money value={ev.fee} />
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">—</TableCell>
+                        <TableCell>
+                          <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground whitespace-nowrap">
+                            حذف فقط (بدون مرتجع)
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              title="التراجع عن العملية وحذفها"
+                              aria-label="التراجع عن العملية وحذفها"
+                              className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => setDeletingTreasury(ev)}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  }
+                  const i = row.data;
+                  return (
                   <TableRow
                     key={i.id}
                     className="cursor-pointer hover:bg-surface-subtle/60"
@@ -532,7 +606,8 @@ function InvoicesPage() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
