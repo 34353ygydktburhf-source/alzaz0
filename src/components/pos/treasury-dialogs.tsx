@@ -14,7 +14,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
-import { getStoredMockUser } from "@/lib/mock-auth";
 import { round2 } from "@/lib/pos";
 import {
   addTreasuryEvent,
@@ -23,7 +22,6 @@ import {
   getWalletTiers,
   MACHINE_SERVICES,
   TREASURY_ACCOUNT_LABEL,
-  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 
@@ -62,7 +60,7 @@ export function WalletTransferDialog({
 
   const amount = Math.max(0, Number(amountStr) || 0);
   const autoFee = calcTierFee(amount, getWalletTiers());
-  const fee = feeTouched ? Number(feeStr) : autoFee;
+  const fee = feeTouched ? Math.max(0, Number(feeStr) || 0) : autoFee;
 
   useEffect(() => {
     if (!feeTouched) {
@@ -72,20 +70,26 @@ export function WalletTransferDialog({
 
   const nextCash = mode === "withdraw" ? round2(currentCash - amount) : round2(currentCash + amount + fee);
   const nextWallet = mode === "withdraw" ? round2(currentWallet + amount + fee) : round2(currentWallet - amount);
+  const insufficientCash = mode === "withdraw" && amount > 0 && nextCash < 0;
+  const insufficientWallet = mode === "deposit" && amount > 0 && nextWallet < 0;
+  const walletBlocked = insufficientCash || insufficientWallet;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const validationError = validateTreasuryEvent(
-      {
-        kind: mode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-        source: "wallet",
-        amount,
-        fee,
-      },
-      { cash: currentCash, wallet: currentWallet, machine: 0 },
-    );
-    if (validationError) {
-      toast.error(validationError);
+    if (amount <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
+      return;
+    }
+    if (insufficientCash) {
+      toast.error(
+        `لا يمكن تنفيذ السحب: الكاش المتاح في الدرج (${formatCurrency(currentCash)}) أقل من المطلوب (${formatCurrency(amount)})`,
+      );
+      return;
+    }
+    if (insufficientWallet) {
+      toast.error(
+        `لا يمكن تنفيذ التحويل: رصيد المحفظة الحالي (${formatCurrency(currentWallet)}) أقل من المطلوب (${formatCurrency(amount)})`,
+      );
       return;
     }
     addTreasuryEvent({
@@ -97,7 +101,6 @@ export function WalletTransferDialog({
       note:
         note.trim() ||
         (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
-      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       mode === "withdraw"
@@ -261,7 +264,7 @@ export function MachineTransactionDialog({
 
   const amount = Math.max(0, Number(amountStr) || 0);
   const autoFee = calcTierFee(amount, getMachineTiers());
-  const fee = feeTouched ? Number(feeStr) : autoFee;
+  const fee = feeTouched ? Math.max(0, Number(feeStr) || 0) : autoFee;
 
   useEffect(() => {
     if (!feeTouched) {
@@ -277,15 +280,18 @@ export function MachineTransactionDialog({
   const nextMachine = round2(currentMachine - amount);
   const nextCash = round2(currentCash + amount + fee);
   const totalFromCustomer = round2(amount + fee);
+  const insufficientMachine = amount > 0 && nextMachine < 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const validationError = validateTreasuryEvent(
-      { kind: "machine_tx", source: "machine", amount, fee },
-      { cash: currentCash, wallet: 0, machine: currentMachine },
-    );
-    if (validationError) {
-      toast.error(validationError);
+    if (amount <= 0) {
+      toast.error("أدخل قيمة المعاملة");
+      return;
+    }
+    if (insufficientMachine) {
+      toast.error(
+        `لا يمكن تنفيذ العملية: رصيد المكنة المتاح (${formatCurrency(currentMachine)}) أقل من المطلوب (${formatCurrency(amount)})`,
+      );
       return;
     }
     addTreasuryEvent({
@@ -296,7 +302,6 @@ export function MachineTransactionDialog({
       fee,
       serviceType: serviceObj.id,
       note: note.trim() || serviceObj.label,
-      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)})`,
@@ -400,9 +405,9 @@ export function MachineTransactionDialog({
             </div>
           </div>
 
-          {nextMachine < 0 && amount > 0 && (
-            <p className="text-[11px] font-bold text-destructive text-center">
-              تنبيه: رصيد المكنة سيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ — غذّيه من زر «عمليات سريعة ← تغذية / مصروف».
+          {insufficientMachine && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] font-bold text-destructive text-center">
+              العملية مرفوضة: رصيد المكنة المتاح ({formatCurrency(currentMachine)}) لا يكفي لتنفيذ {formatCurrency(amount)} — غذّيه من «عمليات سريعة ← تغذية / مصروف».
             </p>
           )}
 
@@ -410,7 +415,7 @@ export function MachineTransactionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0 || amount > currentMachine || !Number.isFinite(fee) || fee < 0}>
+            <Button type="submit" disabled={amount <= 0 || insufficientMachine}>
               تنفيذ وتحصيل {amount > 0 ? formatCurrency(totalFromCustomer) : ""}
             </Button>
           </DialogFooter>
@@ -424,9 +429,6 @@ export function QuickTreasuryEntryDialog({
   open,
   onOpenChange,
   shiftId,
-  currentCash,
-  currentWallet,
-  currentMachine,
   onSaved,
 }: CommonProps) {
   const [kind, setKind] = useState<"expense" | "deposit" | "fund_machine">("expense");
@@ -445,13 +447,8 @@ export function QuickTreasuryEntryDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const eventSource = kind === "fund_machine" ? "cash" : source;
-    const validationError = validateTreasuryEvent(
-      { kind, source: eventSource, amount, fee: 0 },
-      { cash: currentCash, wallet: currentWallet, machine: currentMachine },
-    );
-    if (validationError) {
-      toast.error(validationError);
+    if (amount <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
       return;
     }
 
@@ -470,7 +467,6 @@ export function QuickTreasuryEntryDialog({
       amount,
       fee: 0,
       note: label,
-      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
 
     if (kind === "expense" || kind === "deposit") {

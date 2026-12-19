@@ -13,14 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
-import { getStoredMockUser } from "@/lib/mock-auth";
 import { round2, type CartLine } from "@/lib/pos";
 import {
   addTreasuryEvent,
   calcTierFee,
   getWalletTiers,
   TREASURY_ACCOUNT_LABEL,
-  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 import { cn } from "@/lib/utils";
@@ -91,7 +89,7 @@ export function QuickOperationsDialog({
 
   const walletAmount = Math.max(0, Number(walletAmountStr) || 0);
   const autoFee = calcTierFee(walletAmount, getWalletTiers());
-  const walletFee = walletFeeTouched ? Number(walletFeeStr) : autoFee;
+  const walletFee = walletFeeTouched ? Math.max(0, Number(walletFeeStr) || 0) : autoFee;
 
   useEffect(() => {
     if (!walletFeeTouched) {
@@ -107,6 +105,10 @@ export function QuickOperationsDialog({
     walletMode === "withdraw"
       ? round2(currentWallet + walletAmount + walletFee)
       : round2(currentWallet - walletAmount);
+
+  const insufficientCashForWithdraw = walletMode === "withdraw" && walletAmount > 0 && nextCashWallet < 0;
+  const insufficientWalletForDeposit = walletMode === "deposit" && walletAmount > 0 && nextWallet < 0;
+  const walletBlocked = insufficientCashForWithdraw || insufficientWalletForDeposit;
 
   const entryAmount = Math.max(0, Number(entryAmountStr) || 0);
 
@@ -141,17 +143,20 @@ export function QuickOperationsDialog({
 
   const handleWalletSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const validationError = validateTreasuryEvent(
-      {
-        kind: walletMode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-        source: "wallet",
-        amount: walletAmount,
-        fee: walletFee,
-      },
-      { cash: currentCash, wallet: currentWallet, machine: currentMachine },
-    );
-    if (validationError) {
-      toast.error(validationError);
+    if (walletAmount <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
+      return;
+    }
+    if (insufficientCashForWithdraw) {
+      toast.error(
+        `لا يمكن تنفيذ السحب: الكاش المتاح في الدرج (${formatMoney(currentCash)}) أقل من المطلوب (${formatMoney(walletAmount)})`,
+      );
+      return;
+    }
+    if (insufficientWalletForDeposit) {
+      toast.error(
+        `لا يمكن تنفيذ التحويل: رصيد المحفظة الحالي (${formatMoney(currentWallet)}) أقل من المطلوب (${formatMoney(walletAmount)})`,
+      );
       return;
     }
     addTreasuryEvent({
@@ -163,7 +168,6 @@ export function QuickOperationsDialog({
       note:
         walletNote.trim() ||
         (walletMode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
-      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
     toast.success(
       walletMode === "withdraw"
@@ -176,13 +180,8 @@ export function QuickOperationsDialog({
 
   const handleEntrySubmit = (e: FormEvent) => {
     e.preventDefault();
-    const eventSource = entryKind === "fund_machine" ? "cash" : entrySource;
-    const validationError = validateTreasuryEvent(
-      { kind: entryKind, source: eventSource, amount: entryAmount, fee: 0 },
-      { cash: currentCash, wallet: currentWallet, machine: currentMachine },
-    );
-    if (validationError) {
-      toast.error(validationError);
+    if (entryAmount <= 0) {
+      toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
       return;
     }
     const label =
@@ -196,11 +195,10 @@ export function QuickOperationsDialog({
     addTreasuryEvent({
       shiftId,
       kind: entryKind,
-      source: eventSource,
+      source: entryKind === "fund_machine" ? "cash" : entrySource,
       amount: entryAmount,
       fee: 0,
       note: label,
-      cashierName: getStoredMockUser()?.fullName ?? "—",
     });
 
     if (entryKind === "expense" || entryKind === "deposit") {
@@ -434,9 +432,11 @@ export function QuickOperationsDialog({
                 <p className="text-xs font-bold num truncate">{formatMoney(currentMachine)}</p>
               </div>
             </div>
-            {(nextCashWallet < 0 || nextWallet < 0) && (
-              <p className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] font-semibold text-foreground">
-                تنبيه: الرصيد هيصبح بالسالب لأن الرصيد الافتتاحي غير كافٍ أو لم يتم إدخاله عند فتح الوردية.
+            {walletBlocked && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] font-bold text-destructive">
+                {insufficientWalletForDeposit
+                  ? `العملية مرفوضة: رصيد المحفظة المتاح (${formatMoney(currentWallet)}) لا يكفي لتحويل ${formatMoney(walletAmount)}.`
+                  : `العملية مرفوضة: الكاش المتاح في الدرج (${formatMoney(currentCash)}) لا يكفي لصرف ${formatMoney(walletAmount)}.`}
               </p>
             )}
 
@@ -444,7 +444,7 @@ export function QuickOperationsDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" className="font-bold">
+              <Button type="submit" className="font-bold" disabled={walletAmount <= 0 || walletBlocked}>
                 تسجيل التحويل
               </Button>
             </div>
