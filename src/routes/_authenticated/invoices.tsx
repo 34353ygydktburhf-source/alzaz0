@@ -1,8 +1,4 @@
-import {
-  getTreasuryEvents,
-  MACHINE_SERVICES,
-  type TreasuryEvent,
-} from "@/lib/treasury";
+import { deleteTreasuryEvent, getTreasuryEvents, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -35,20 +31,7 @@ import { SearchField } from "@/components/app/search-field";
 import { StatCard } from "@/components/app/stat-card";
 import { InvoiceStatusBadge, PaymentBadge } from "@/components/sales/invoice-badges";
 import { InvoiceDetailsDialog } from "@/components/sales/invoice-details";
-import {
-  PrintableTreasuryReceipt,
-  TreasuryReceipt,
-  type TreasuryReceiptData,
-} from "@/components/pos/receipt";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -99,58 +82,6 @@ function ErrorBox({ error }: { error: unknown }) {
 
 const STATUSES = Object.keys(INVOICE_STATUS_LABELS) as InvoiceStatus[];
 
-function toTreasuryReceiptData(event: TreasuryEvent): TreasuryReceiptData | null {
-  if (!event.receiptNo) return null;
-  const amount = Number(event.amount) || 0;
-  const fee = Number(event.fee) || 0;
-  const customerTotal = round2(amount + fee);
-
-  if (event.kind === "machine_tx") {
-    const service = MACHINE_SERVICES.find((item) => item.id === event.serviceType);
-    return {
-      receiptNo: event.receiptNo,
-      title: service?.label ?? event.note ?? "معاملة مكنة",
-      createdAt: event.created_at,
-      cashierName: event.cashierName ?? "—",
-      amount,
-      fee,
-      customerTotal,
-      balanceMovement: `خصم ${formatMoney(amount)} من رصيد المكنة`,
-      cashMovement: `تحصيل ${formatMoney(customerTotal)} في درج الكاش`,
-    };
-  }
-
-  if (event.kind === "wallet_withdraw") {
-    return {
-      receiptNo: event.receiptNo,
-      title: "سحب نقدي من فودافون كاش",
-      createdAt: event.created_at,
-      cashierName: event.cashierName ?? "—",
-      amount,
-      fee,
-      customerTotal,
-      balanceMovement: `إضافة ${formatMoney(customerTotal)} إلى رصيد المحفظة`,
-      cashMovement: `صرف ${formatMoney(amount)} من درج الكاش`,
-    };
-  }
-
-  if (event.kind === "wallet_deposit") {
-    return {
-      receiptNo: event.receiptNo,
-      title: "تحويل / إيداع إلى فودافون كاش",
-      createdAt: event.created_at,
-      cashierName: event.cashierName ?? "—",
-      amount,
-      fee,
-      customerTotal,
-      balanceMovement: `خصم ${formatMoney(amount)} من رصيد المحفظة`,
-      cashMovement: `تحصيل ${formatMoney(customerTotal)} في درج الكاش`,
-    };
-  }
-
-  return null;
-}
-
 function InvoicesPage() {
   const { data: staff } = useSuspenseQuery(currentStaffQuery);
   const isManager = canManageCatalog(staff?.roles ?? []);
@@ -168,9 +99,6 @@ function InvoicesPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
   const [resetAllOpen, setResetAllOpen] = useState(false);
-  const [selectedTreasuryReceipt, setSelectedTreasuryReceipt] =
-    useState<TreasuryReceiptData | null>(null);
-  const [printingTreasuryReceipt, setPrintingTreasuryReceipt] = useState(false);
 
   useRegisterAiContext({
     module: "invoices",
@@ -237,8 +165,18 @@ function InvoicesPage() {
   };
 
   const [viewTab, setViewTab] = useState<"sales" | "treasury">("sales");
-  const treasuryEvents = getTreasuryEvents();
-  const receiptEvents = treasuryEvents.filter((event) => Boolean(event.receiptNo));
+  const [treasuryVersion, setTreasuryVersion] = useState(0);
+  const [deletingTreasury, setDeletingTreasury] = useState<TreasuryEvent | null>(null);
+  const treasuryEvents = useMemo(() => getTreasuryEvents(), [treasuryVersion]);
+  const KIND_LABEL: Record<TreasuryEventKind, string> = {
+    wallet_withdraw: "سحب كاش من المحفظة",
+    wallet_deposit: "تحويل / إيداع لعميل",
+    machine_tx: "معاملة مكنة",
+    fund_machine: "تغذية المكنة من الدرج",
+    expense: "مصروف",
+    deposit: "إيداع",
+    withdraw: "سحب",
+  };
 
   return (
     <div className="page-container space-y-5">
@@ -246,8 +184,8 @@ function InvoicesPage() {
         title="الفواتير"
         description={
           isManager
-            ? "فواتير المبيعات وإيصالات معاملات المحفظة والمكنة."
-            : "فواتيرك وإيصالات خدماتك في الفترة المختارة."
+            ? "كل فواتير المبيعات في الفترة المختارة."
+            : "فواتيرك في الفترة المختارة. ابحث برقم أي فاتورة لفتحها."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -315,83 +253,60 @@ function InvoicesPage() {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          إيصالات المحفظة والمكنة ({receiptEvents.length})
+          عمليات المحفظة والمكنة ({treasuryEvents.length})
         </button>
       </div>
 
       {viewTab === "treasury" ? (
         <div className="surface-card overflow-hidden">
-          {receiptEvents.length === 0 ? (
+          {treasuryEvents.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
-              لا توجد إيصالات عمليات مسجلة بعد. ستظهر هنا إيصالات معاملات المكنة وفودافون كاش تلقائياً.
+              لا توجد عمليات محفظة أو مكنة مسجلة بعد.
             </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>رقم الإيصال</TableHead>
                   <TableHead>نوع العملية</TableHead>
-                  <TableHead>قيمة الخدمة</TableHead>
+                  <TableHead>الحساب</TableHead>
+                  <TableHead>المبلغ</TableHead>
                   <TableHead>العمولة</TableHead>
-                  <TableHead>إجمالي التعامل</TableHead>
-                  <TableHead>الكاشير</TableHead>
+                  <TableHead>ملاحظة</TableHead>
                   <TableHead>التوقيت</TableHead>
-                  <TableHead />
+                  <TableHead className="text-center">تراجع</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {receiptEvents.map((event) => {
-                  const receipt = toTreasuryReceiptData(event);
-                  const total = round2(event.amount + event.fee);
-                  const kindLabel =
-                    event.kind === "machine_tx"
-                      ? "معاملة مكنة"
-                      : event.kind === "wallet_withdraw"
-                        ? "سحب فودافون كاش"
-                        : "تحويل فودافون كاش";
-                  return (
-                    <TableRow
-                      key={event.id}
-                      className="cursor-pointer hover:bg-surface-subtle/60"
-                      onClick={() => receipt && setSelectedTreasuryReceipt(receipt)}
-                    >
-                      <TableCell className="num font-bold" dir="ltr">
-                        {event.receiptNo}
-                      </TableCell>
-                      <TableCell className="font-bold text-xs">
-                        {event.kind === "machine_tx"
-                          ? MACHINE_SERVICES.find((service) => service.id === event.serviceType)?.label ?? kindLabel
-                          : kindLabel}
-                      </TableCell>
-                      <TableCell className="num font-semibold">
-                        <Money value={event.amount} />
-                      </TableCell>
-                      <TableCell className="num font-semibold text-success">
-                        <Money value={event.fee} />
-                      </TableCell>
-                      <TableCell className="num font-black text-primary">
-                        <Money value={total} />
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {event.cashierName || "—"}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                        {formatDateTime(event.created_at)}
-                      </TableCell>
-                      <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={!receipt}
-                          onClick={() => receipt && setSelectedTreasuryReceipt(receipt)}
-                        >
-                          <Eye className="size-3.5" />
-                          عرض الإيصال
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {treasuryEvents.map((ev) => (
+                  <TableRow key={ev.id}>
+                    <TableCell className="font-bold text-xs">{KIND_LABEL[ev.kind] ?? ev.kind}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
+                    </TableCell>
+                    <TableCell className="num font-bold">
+                      <Money value={ev.amount} />
+                    </TableCell>
+                    <TableCell className="num text-success font-semibold">
+                      <Money value={ev.fee} />
+                    </TableCell>
+                    <TableCell className="text-xs">{ev.note || "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDateTime(ev.created_at)}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Button
+                        size="icon-sm"
+                        variant="ghost"
+                        title="التراجع عن العملية وحذفها"
+                        aria-label="التراجع عن العملية وحذفها"
+                        className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                        onClick={() => setDeletingTreasury(ev)}
+                      >
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           )}
@@ -627,6 +542,31 @@ function InvoicesPage() {
         </>
       )}
       <ConfirmDialog
+        open={Boolean(deletingTreasury)}
+        onOpenChange={(open) => !open && setDeletingTreasury(null)}
+        title="التراجع عن عملية المحفظة / المكنة؟"
+        description={
+          deletingTreasury
+            ? `سيتم حذف عملية "${KIND_LABEL[deletingTreasury.kind] ?? deletingTreasury.kind}" بمبلغ ${formatNumber(deletingTreasury.amount)} ج.م وعكس تأثيرها على رصيد الدرج والمحفظة والمكنة والتقارير فوراً.`
+            : ""
+        }
+        confirmLabel="نعم، تراجع واحذف"
+        tone="danger"
+        onConfirm={() => {
+          if (!deletingTreasury) return;
+          const ok = deleteTreasuryEvent(deletingTreasury.id);
+          if (ok) {
+            setTreasuryVersion((v) => v + 1);
+            void qc.invalidateQueries();
+            toast.success("تم التراجع عن العملية وحذفها وتحديث الأرصدة");
+          } else {
+            toast.error("تعذر العثور على العملية");
+          }
+          setDeletingTreasury(null);
+        }}
+      />
+
+      <ConfirmDialog
         open={Boolean(deletingInvoice)}
         onOpenChange={(o) => !o && setDeletingInvoice(null)}
         title={`حذف الفاتورة #${deletingInvoice?.invoice_no ?? ""} بالكامل؟`}
@@ -654,54 +594,6 @@ function InvoicesPage() {
           setDeletingInvoice(null);
         }}
       />
-      {selectedTreasuryReceipt && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) {
-              setSelectedTreasuryReceipt(null);
-              setPrintingTreasuryReceipt(false);
-            }
-          }}
-        >
-          <DialogContent className="sm:max-w-md">
-            <DialogHeader>
-              <DialogTitle>
-                إيصال عملية <span className="num" dir="ltr">{selectedTreasuryReceipt.receiptNo}</span>
-              </DialogTitle>
-              <DialogDescription>
-                {selectedTreasuryReceipt.title} · {formatDateTime(selectedTreasuryReceipt.createdAt)}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="max-h-[60vh] overflow-y-auto rounded-lg border border-border p-3">
-              <TreasuryReceipt data={selectedTreasuryReceipt} />
-            </div>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setSelectedTreasuryReceipt(null);
-                  setPrintingTreasuryReceipt(false);
-                }}
-              >
-                إغلاق
-              </Button>
-              <Button
-                onClick={() => {
-                  setPrintingTreasuryReceipt(true);
-                  window.setTimeout(() => window.print(), 50);
-                }}
-              >
-                <ReceiptIcon className="size-4" />
-                طباعة الإيصال
-              </Button>
-            </DialogFooter>
-            {printingTreasuryReceipt && (
-              <PrintableTreasuryReceipt data={selectedTreasuryReceipt} />
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
       <ConfirmDialog
         open={resetAllOpen}
         onOpenChange={setResetAllOpen}

@@ -167,12 +167,12 @@ export function QuickOperationsDialog({
       fee: walletFee,
       note:
         walletNote.trim() ||
-        (walletMode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+        (walletMode === "withdraw" ? "استلام على المحفظة ودفع كاش للعميل" : "إرسال من المحفظة وتحصيل كاش من العميل"),
     });
     toast.success(
       walletMode === "withdraw"
-        ? `تم تسجيل سحب ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`
-        : `تم تسجيل تحويل ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`,
+        ? `تم تسجيل استلام على المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`
+        : `تم تسجيل إرسال من المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`,
     );
     onSaved();
     onOpenChange(false);
@@ -356,27 +356,33 @@ export function QuickOperationsDialog({
                 type="button"
                 onClick={() => setWalletMode("withdraw")}
                 className={cn(
-                  "flex items-center justify-center gap-1.5 h-8 rounded-lg text-xs font-bold transition-all duration-150",
+                  "flex flex-col items-center justify-center gap-0.5 py-2 px-2 rounded-lg text-xs font-bold transition-all duration-150",
                   walletMode === "withdraw"
                     ? "bg-background text-foreground shadow-sm border border-border/60"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <ArrowDownLeft className="size-3.5" />
-                سحب كاش من المحفظة
+                <span className="flex items-center gap-1">
+                  <ArrowDownLeft className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                  استلام على المحفظة (تدفع كاش)
+                </span>
+                <span className="text-[10px] font-normal text-muted-foreground">المحفظة + • الدرج −</span>
               </button>
               <button
                 type="button"
                 onClick={() => setWalletMode("deposit")}
                 className={cn(
-                  "flex items-center justify-center gap-1.5 h-8 rounded-lg text-xs font-bold transition-all duration-150",
+                  "flex flex-col items-center justify-center gap-0.5 py-2 px-2 rounded-lg text-xs font-bold transition-all duration-150",
                   walletMode === "deposit"
                     ? "bg-background text-foreground shadow-sm border border-border/60"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <ArrowUpRight className="size-3.5" />
-                تحويل / إيداع لعميل
+                <span className="flex items-center gap-1">
+                  <ArrowUpRight className="size-3.5 text-amber-600 dark:text-amber-400" />
+                  إرسال من المحفظة (تاخد كاش)
+                </span>
+                <span className="text-[10px] font-normal text-muted-foreground">المحفظة − • الدرج +</span>
               </button>
             </div>
 
