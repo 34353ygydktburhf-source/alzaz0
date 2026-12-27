@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MetricInfo, type MetricInfoProps } from "@/components/app/metric-info";
 import { formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +25,7 @@ interface StatCardProps {
   change?: number | undefined;
   hint?: string | undefined;
   loading?: boolean | undefined;
+  info?: Omit<MetricInfoProps, "title">;
 }
 
 export function StatCard({
@@ -34,12 +36,16 @@ export function StatCard({
   change,
   hint,
   loading,
+  info,
 }: StatCardProps) {
   return (
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-caption font-medium text-muted-foreground">{label}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-caption font-medium text-muted-foreground">{label}</p>
+            {info && <MetricInfo title={label} {...info} />}
+          </div>
           <div className="mt-2 text-title md:text-[1.625rem]">
             {loading ? <Skeleton className="h-8 w-28" /> : value}
           </div>
