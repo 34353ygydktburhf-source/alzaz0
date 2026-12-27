@@ -1,6 +1,6 @@
 import { deductBatchesAfterSale, restoreBatchQuantity } from "@/lib/stock-batches";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
-import { addDamagedGood, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, isDefectReason } from "@/lib/damaged-goods";
+import { addDamagedGood, clearDefectReturnDamage, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
 import { round2, type PaymentMethod } from "./pos";
@@ -898,7 +898,23 @@ export function deleteMockReturn(returnId: string): {
 
   // Remove this return's defective-goods entry. Legacy entries without returnId
   // are deliberately preserved here because they cannot be safely attributed.
-  deleteDamagedGoodsForReturn(returnId);
+  deleteDamagedGoodsForReturn(returnId, {
+    invoiceNo: invoice.sale.invoice_no,
+    reason: targetReturn.reason.trim() || "عيب تصنيع",
+    items: (targetReturn.items ?? []).flatMap((line) => {
+      const item =
+        invoice.items.find((entry) => entry.id === line.sale_item_id) ??
+        invoice.items.find((entry) => entry.product_name === line.product_name);
+      if (
+        !item?.product_id ||
+        item.product_id.startsWith("custom-") ||
+        item.product_id.startsWith("service-")
+      ) {
+        return [];
+      }
+      return [{ productId: item.product_id, quantity: line.quantity }];
+    }),
+  });
 
   // Keep an auditable compensating movement for normal returns whose stock
   // was physically restored, rather than silently erasing inventory history.
@@ -1437,9 +1453,6 @@ export function resetAllMockInvoices(): { clearedInvoices: number } {
   if (nextMoves.length !== moves.length) {
     saveMockMovements(nextMoves);
   }
-  // Remove only defect-return records associated with invoices that were reset.
-  for (const invoice of invoices) {
-    deleteDamagedGoodsForInvoice(invoice.sale.invoice_no);
-  }
+  clearDefectReturnDamage();
   return { clearedInvoices: count };
 }
