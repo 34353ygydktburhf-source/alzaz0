@@ -54,6 +54,7 @@ export function WalletTransferDialog({
   const [feeStr, setFeeStr] = useState("");
   const [feeTouched, setFeeTouched] = useState(false);
   const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -113,6 +114,8 @@ export function WalletTransferDialog({
       toast.error(validationError);
       return;
     }
+    if (saving) return;
+    setSaving(true);
     try {
       const event = await addTreasuryEventDurable({
         shiftId,
@@ -129,6 +132,8 @@ export function WalletTransferDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -250,7 +255,7 @@ export function WalletTransferDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0}>
+            <Button type="submit" disabled={amount <= 0 || saving} loading={saving}>
               تنفيذ العملية
             </Button>
           </DialogFooter>
@@ -270,6 +275,7 @@ export function MachineTransactionDialog({
   onSaved,
 }: CommonProps) {
   const [serviceId, setServiceId] = useState(MACHINE_SERVICES[0]?.id ?? "airtime");
+  const [saving, setSaving] = useState(false);
   const [amountStr, setAmountStr] = useState("");
   const [feeStr, setFeeStr] = useState("");
   const [feeTouched, setFeeTouched] = useState(false);
@@ -331,6 +337,8 @@ export function MachineTransactionDialog({
       toast.error(validationError);
       return;
     }
+    if (saving) return;
+    setSaving(true);
     try {
       const event = await addTreasuryEventDurable({
         shiftId,
@@ -346,6 +354,8 @@ export function MachineTransactionDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الماكينة.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -454,7 +464,7 @@ export function MachineTransactionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0 || insufficientMachine}>
+            <Button type="submit" disabled={amount <= 0 || insufficientMachine || saving} loading={saving}>
               تنفيذ وتحصيل {amount > 0 ? formatCurrency(totalFromCustomer) : ""}
             </Button>
           </DialogFooter>
@@ -477,6 +487,7 @@ export function QuickTreasuryEntryDialog({
   const [source, setSource] = useState<TreasuryAccount>("cash");
   const [amountStr, setAmountStr] = useState("");
   const [title, setTitle] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -531,6 +542,8 @@ export function QuickTreasuryEntryDialog({
           }
         : undefined;
 
+    if (saving) return;
+    setSaving(true);
     try {
       const event = await addTreasuryEventDurable(
         {
@@ -546,6 +559,8 @@ export function QuickTreasuryEntryDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -652,7 +667,7 @@ export function QuickTreasuryEntryDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0}>
+            <Button type="submit" disabled={amount <= 0 || saving} loading={saving}>
               حفظ الحركة
             </Button>
           </DialogFooter>
