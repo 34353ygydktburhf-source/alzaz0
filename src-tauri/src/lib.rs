@@ -167,14 +167,22 @@ fn complete_app_close(
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    if state.storage_load_failed.load(Ordering::SeqCst) || !state.desktop_ready.load(Ordering::SeqCst) {
-        state.close_backup_in_progress.store(false, Ordering::SeqCst);
-        return Err("لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string());
+    if state.storage_load_failed.load(Ordering::SeqCst)
+        || !state.desktop_ready.load(Ordering::SeqCst)
+    {
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
+        return Err(
+            "لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string(),
+        );
     }
 
     let pending = state.pending_exit_count.load(Ordering::SeqCst);
     if pending > 0 {
-        state.close_backup_in_progress.store(false, Ordering::SeqCst);
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
         return Err(format!(
             "تم إيقاف الإغلاق لوجود {} فاتورة معلقة. أغلق الفواتير المعلقة ثم حاول مرة أخرى.",
             pending
