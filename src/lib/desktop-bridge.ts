@@ -173,14 +173,14 @@ export function collectLocalStoreSnapshot(): Record<string, string> {
 /** Restores a snapshot into localStorage and clears stale app keys not present in the snapshot. */
 export function applyLocalStoreSnapshot(
   snapshot: Record<string, string>,
-  options: { includeDeviceAccounts?: boolean } = {},
+  options: { includeDeviceAccounts?: boolean; replaceDeviceAccounts?: boolean } = {},
 ) {
   if (typeof window === "undefined") return;
   const keysToRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if (key === "liv:local-accounts-v1") continue;
+    if (key === "liv:local-accounts-v1" && options.replaceDeviceAccounts !== true) continue;
     if (isPersistableStoreKey(key) && !(key in snapshot)) {
       keysToRemove.push(key);
     }
@@ -271,7 +271,7 @@ async function performLocalStoreTransaction<T>(operation: () => T): Promise<T> {
     result = operation();
   } catch (error) {
     localStoreTransactionDepth = 0;
-    applyLocalStoreSnapshot(before, { includeDeviceAccounts: true });
+    applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
     resolveLocalStoreTransactionWaiters(false);
     if (isDesktopApp() && window.livDesktop) {
       const rollbackSaved = await runDiskSyncNow(before);
@@ -293,7 +293,7 @@ async function performLocalStoreTransaction<T>(operation: () => T): Promise<T> {
   resolveLocalStoreTransactionWaiters(persisted);
   if (persisted) return result;
 
-  applyLocalStoreSnapshot(before, { includeDeviceAccounts: true });
+  applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
   const rollbackSaved = await runDiskSyncNow(before);
   if (!rollbackSaved) {
     throw new Error("فشل حفظ العملية وتعذر تأكيد استعادة البيانات السابقة. أوقف استخدام النظام وراجع قاعدة البيانات.");

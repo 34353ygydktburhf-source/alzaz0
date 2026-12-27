@@ -185,6 +185,7 @@ describe("desktop disk snapshot persistence", () => {
 
   it("rolls back the complete local snapshot when a grouped write fails", async () => {
     localStorage.setItem("liv:atomic-value", "before");
+    localStorage.setItem("liv:local-accounts-v1", '[{"id":"before-owner"}]');
     const saved: Record<string, string>[] = [];
     let attempt = 0;
     window.livDesktop = {
@@ -199,11 +200,13 @@ describe("desktop disk snapshot persistence", () => {
     await expect(runLocalStoreTransaction(() => {
       localStorage.setItem("liv:atomic-value", "after");
       localStorage.setItem("liv:atomic-extra", "added");
+      localStorage.setItem("liv:local-accounts-v1", '[{"id":"after-owner"}]');
       return true;
     })).rejects.toThrow("لم يتم اعتماد العملية");
 
     expect(localStorage.getItem("liv:atomic-value")).toBe("before");
     expect(localStorage.getItem("liv:atomic-extra")).toBeNull();
+    expect(localStorage.getItem("liv:local-accounts-v1")).toBe('[{"id":"before-owner"}]');
     expect(saved).toHaveLength(2);
     expect(saved[0]?.["liv:atomic-value"]).toBe("after");
     expect(saved[1]?.["liv:atomic-value"]).toBe("before");
