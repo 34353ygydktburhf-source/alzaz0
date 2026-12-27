@@ -563,12 +563,7 @@ impl DesktopStorageManager {
         }
 
         // Break ties deterministically using the timestamped backup file name.
-        files.sort_by(|left, right| {
-            right
-                .1
-                .cmp(&left.1)
-                .then_with(|| right.2.cmp(&left.2))
-        });
+        files.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| right.2.cmp(&left.2)));
         for (old_path, _, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
             fs::remove_file(old_path)?;
         }
