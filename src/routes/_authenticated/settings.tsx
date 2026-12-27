@@ -44,8 +44,7 @@ import {
   saveExportedFile,
   syncSnapshotToDesktopDisk,
   triggerDesktopBackup,
-  type DesktopBackupInfo,
-} from "@/lib/desktop-bridge";
+  type DesktopBackupInfo, assetUrl } from "@/lib/desktop-bridge";
 import { errorMessage } from "@/lib/catalog";
 import {
   getLocalAccounts,
@@ -54,6 +53,16 @@ import {
   type LocalAccountPublic,
 } from "@/lib/mock-auth";
 import { storeSettingsQuery } from "@/lib/pos-data";
+import {
+  getLensSettings,
+  LENS_ENTITY_LABELS,
+  resetLensSettings,
+  saveLensSettings,
+  type LensHighlightColor,
+  type LensInspectionDepth,
+  type LivLensSettings,
+} from "@/lib/ai/lens-settings";
+import type { AiSemanticType } from "@/lib/ai/types";
 import { APP_NAME, pageMeta } from "@/lib/seo";
 import {
   DEFAULT_STORE_PROFILE,
@@ -101,6 +110,7 @@ function SettingsPage() {
 
   const [pct, setPct] = useState(String(settings.cashierMaxDiscountPercent));
   const [profile, setProfile] = useState(() => getStoreProfileSettings());
+  const [lensCfg, setLensCfg] = useState<LivLensSettings>(() => getLensSettings());
   const [desktopBackupDir, setDesktopBackupDir] = useState<string>("");
   const [desktopBackups, setDesktopBackups] = useState<DesktopBackupInfo[]>([]);
   const [restoreTarget, setRestoreTarget] = useState<DesktopBackupInfo | null>(null);
@@ -118,6 +128,12 @@ function SettingsPage() {
     void window.livDesktop.getBackupDir().then(setDesktopBackupDir);
     void window.livDesktop.listBackups().then(setDesktopBackups);
   }, []);
+
+  const updateLensCfg = (next: LivLensSettings, msg?: string) => {
+    const saved = saveLensSettings(next);
+    setLensCfg(saved);
+    if (msg) toast.success(msg);
+  };
 
   const saveDiscount = useMutation({
     mutationFn: async () => {
@@ -1089,7 +1105,7 @@ function SettingsPage() {
                 نسخة أصلية
               </span>
               <span dir="ltr" className="text-xs font-semibold text-white/70">
-                {APP_NAME} v1.0.4
+                {APP_NAME} v1.0.11
               </span>
             </div>
 
@@ -1097,7 +1113,7 @@ function SettingsPage() {
             <div className="px-6 pt-8 pb-6 text-center">
               <div className="mx-auto mb-4 size-24 overflow-hidden rounded-full border-2 border-border bg-muted shadow-md">
                 <img
-                  src="./developer-avatar.jpg"
+                  src={assetUrl("developer-avatar.jpg")}
                   alt="Abdullah Mustafa"
                   className="h-full w-full object-cover object-center"
                 />
@@ -1116,6 +1132,12 @@ function SettingsPage() {
                   href="https://wa.me/201063006506"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (window.livDesktop?.openExternal) {
+                      e.preventDefault();
+                      void window.livDesktop.openExternal("https://wa.me/201063006506", "https://wa.me/201063006506");
+                    }
+                  }}
                   className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-emerald-500/40 hover:bg-emerald-500/10"
                 >
                   <span className="flex items-center gap-2.5">
@@ -1129,6 +1151,12 @@ function SettingsPage() {
                   href="https://www.facebook.com/share/p/1U38UkuyTM/"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (window.livDesktop?.openExternal) {
+                      e.preventDefault();
+                      void window.livDesktop.openExternal("https://www.facebook.com/share/p/1U38UkuyTM/", "https://www.facebook.com/share/p/1U38UkuyTM/");
+                    }
+                  }}
                   className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-blue-500/40 hover:bg-blue-500/10"
                 >
                   <span className="flex items-center gap-2.5">
@@ -1142,6 +1170,12 @@ function SettingsPage() {
                   href="https://www.instagram.com/alord_store0?knvt=bnAzc2NyNXpleGN0"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (window.livDesktop?.openExternal) {
+                      e.preventDefault();
+                      void window.livDesktop.openExternal("https://www.instagram.com/alord_store0?knvt=bnAzc2NyNXpleGN0", "https://www.instagram.com/alord_store0?knvt=bnAzc2NyNXpleGN0");
+                    }
+                  }}
                   className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"
                 >
                   <span className="flex items-center gap-2.5">
@@ -1155,6 +1189,12 @@ function SettingsPage() {
                   href="https://ipn.eg/S/abdullahmustafasaab/instapay/3rCqDi"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (window.livDesktop?.openExternal) {
+                      e.preventDefault();
+                      void window.livDesktop.openExternal("https://ipn.eg/S/abdullahmustafasaab/instapay/3rCqDi", "https://ipn.eg/S/abdullahmustafasaab/instapay/3rCqDi");
+                    }
+                  }}
                   className="group flex items-center justify-between rounded-xl border border-border bg-surface-subtle/50 px-4 py-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"
                 >
                   <span className="flex items-center gap-2.5">

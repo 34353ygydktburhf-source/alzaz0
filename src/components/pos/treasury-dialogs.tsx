@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
 import { addMockExpense } from "@/lib/mock-data";
-import { round2 } from "@/lib/pos";
+import { round2, type CartLine } from "@/lib/pos";
 import {
   addTreasuryEvent,
   calcTierFee,
@@ -33,6 +33,7 @@ interface CommonProps {
   currentWallet: number;
   currentMachine: number;
   onSaved: () => void;
+  onAddToCart?: (line: CartLine) => void;
 }
 
 export function WalletTransferDialog({
@@ -246,6 +247,7 @@ export function MachineTransactionDialog({
   currentCash,
   currentMachine,
   onSaved,
+  onAddToCart,
 }: CommonProps) {
   const [serviceId, setServiceId] = useState(MACHINE_SERVICES[0]?.id ?? "airtime");
   const [amountStr, setAmountStr] = useState("");
@@ -411,10 +413,41 @@ export function MachineTransactionDialog({
             </p>
           )}
 
-          <DialogFooter className="gap-2">
+          <DialogFooter className="flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
+            {onAddToCart && (
+              <Button
+                type="button"
+                variant="secondary"
+                className="font-bold"
+                disabled={amount <= 0 || insufficientMachine}
+                onClick={() => {
+                  const label = `${serviceObj.label} (${formatCurrency(amount)})`;
+                  onAddToCart({
+                    productId: `machine-${Date.now()}`,
+                    name: label,
+                    price: round2(fee),
+                    quantity: 1,
+                    unit: "خدمة",
+                    stock: 99999,
+                    treasuryOp: {
+                      kind: "machine_tx",
+                      source: "machine",
+                      amount,
+                      fee: round2(fee),
+                      serviceType: serviceObj.id,
+                      note: note.trim() || serviceObj.label,
+                    },
+                  });
+                  toast.success(`تمت إضافة "${label}" للسلة — هتتنفذ عند إتمام البيع`);
+                  onOpenChange(false);
+                }}
+              >
+                إضافة للسلة
+              </Button>
+            )}
             <Button type="submit" disabled={amount <= 0 || insufficientMachine}>
               تنفيذ وتحصيل {amount > 0 ? formatCurrency(totalFromCustomer) : ""}
             </Button>

@@ -9,7 +9,7 @@ import { getMockExpenses } from "@/lib/mock-data";
 import { getMockCustomerPayments, getMockSupplierPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
 import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
-import { computeShiftTreasurySummary } from "@/lib/treasury";
+import { computeShiftTreasurySummary, addTreasuryEvent } from "@/lib/treasury";
 import { getStoredCategoryIcon } from "@/lib/product-icons";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
@@ -816,6 +816,22 @@ function Register({ shift }: { shift: Shift }) {
           }
 
           setDialog(null);
+          let ranTreasuryOp = false;
+          for (const line of snapshot) {
+            if (line.treasuryOp) {
+              addTreasuryEvent({
+                shiftId: shift.id,
+                kind: line.treasuryOp.kind,
+                source: line.treasuryOp.source,
+                amount: line.treasuryOp.amount,
+                fee: line.treasuryOp.fee,
+                ...(line.treasuryOp.serviceType ? { serviceType: line.treasuryOp.serviceType } : {}),
+                note: line.treasuryOp.note || line.name,
+              });
+              ranTreasuryOp = true;
+            }
+          }
+          if (ranTreasuryOp) refreshTreasury();
           if (!getStoredMockUser()) deductDisplayStockAfterSale(snapshot, products);
           setLines([]);
           setDiscount(null);
@@ -1679,6 +1695,7 @@ function Register({ shift }: { shift: Shift }) {
       <MachineTransactionDialog
         open={treasuryDialog === "machine"}
         onOpenChange={(o) => !o && setTreasuryDialog(null)}
+        onAddToCart={handleAddQuickItem}
         shiftId={shift.id}
         currentCash={liveCash}
         currentWallet={liveWallet}

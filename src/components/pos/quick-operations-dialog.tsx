@@ -446,12 +446,49 @@ export function QuickOperationsDialog({
               </p>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                className="font-bold"
+                disabled={walletAmount <= 0 || walletBlocked}
+                onClick={() => {
+                  const opKind = walletMode === "withdraw" ? "wallet_withdraw" : "wallet_deposit";
+                  const label =
+                    walletMode === "withdraw"
+                      ? `سحب محفظة (${formatMoney(walletAmount)})`
+                      : `تحويل محفظة (${formatMoney(walletAmount)})`;
+                  const opNote =
+                    walletNote.trim() ||
+                    (walletMode === "withdraw"
+                      ? "استلام على المحفظة ودفع كاش للعميل"
+                      : "إرسال من المحفظة وتحصيل كاش من العميل");
+                  onAddQuickItem({
+                    productId: `wallet-${Date.now()}`,
+                    name: label,
+                    price: round2(walletFee),
+                    quantity: 1,
+                    unit: "خدمة",
+                    stock: 99999,
+                    treasuryOp: {
+                      kind: opKind,
+                      source: "wallet",
+                      amount: walletAmount,
+                      fee: round2(walletFee),
+                      note: opNote,
+                    },
+                  });
+                  toast.success(`تمت إضافة "${label}" للسلة — هتتنفذ عند إتمام البيع`);
+                  onOpenChange(false);
+                }}
+              >
+                إضافة للسلة
+              </Button>
               <Button type="submit" className="font-bold" disabled={walletAmount <= 0 || walletBlocked}>
-                تسجيل التحويل
+                تسجيل فوري
               </Button>
             </div>
           </form>

@@ -84,6 +84,16 @@ function ErrorBox({ error }: { error: unknown }) {
 
 const STATUSES = Object.keys(INVOICE_STATUS_LABELS) as InvoiceStatus[];
 
+const KIND_LABEL: Record<TreasuryEventKind, string> = {
+  wallet_withdraw: "سحب كاش من المحفظة",
+  wallet_deposit: "تحويل / إيداع لعميل",
+  machine_tx: "معاملة مكنة",
+  fund_machine: "تغذية المكنة من الدرج",
+  expense: "مصروف",
+  deposit: "إيداع",
+  withdraw: "سحب",
+};
+
 function InvoicesPage() {
   const { data: staff } = useSuspenseQuery(currentStaffQuery);
   const isManager = canManageCatalog(staff?.roles ?? []);
@@ -172,8 +182,14 @@ function InvoicesPage() {
   const [shiftReportsVersion, setShiftReportsVersion] = useState(0);
   const [openShiftReport, setOpenShiftReport] = useState<ShiftReport | null>(null);
   const [deletingShiftReport, setDeletingShiftReport] = useState<ShiftReport | null>(null);
-  const shiftReports = useMemo(() => getShiftReports(), [shiftReportsVersion]);
-  const treasuryEvents = useMemo(() => getTreasuryEvents(), [treasuryVersion]);
+  const shiftReports = useMemo(() => {
+    void shiftReportsVersion;
+    return getShiftReports();
+  }, [shiftReportsVersion]);
+  const treasuryEvents = useMemo(() => {
+    void treasuryVersion;
+    return getTreasuryEvents();
+  }, [treasuryVersion]);
   const combinedRows = useMemo(() => {
     const qNorm = q.trim().toLowerCase();
     const matchingTreasury =
@@ -204,15 +220,7 @@ function InvoicesPage() {
     items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
     return items;
   }, [filtered, treasuryEvents, shiftReports, q, method]);
-  const KIND_LABEL: Record<TreasuryEventKind, string> = {
-    wallet_withdraw: "سحب كاش من المحفظة",
-    wallet_deposit: "تحويل / إيداع لعميل",
-    machine_tx: "معاملة مكنة",
-    fund_machine: "تغذية المكنة من الدرج",
-    expense: "مصروف",
-    deposit: "إيداع",
-    withdraw: "سحب",
-  };
+
 
   return (
     <div className="page-container space-y-5">

@@ -98,6 +98,15 @@ export const PAYMENT_STYLES: Record<PaymentMethod, PaymentStyleMeta> = {
 /** Used when the store has not saved its own limit yet. */
 export const DEFAULT_CASHIER_MAX_DISCOUNT_PERCENT = 10;
 
+export interface CartTreasuryOp {
+  kind: "wallet_withdraw" | "wallet_deposit" | "machine_tx";
+  source: "wallet" | "machine";
+  amount: number;
+  fee: number;
+  serviceType?: string;
+  note?: string;
+}
+
 export interface CartLine {
   productId: string;
   name: string;
@@ -109,6 +118,8 @@ export interface CartLine {
   batchLabel?: string;
   quantity: number;
   stock: number;
+  /** Optional deferred wallet/machine operation executed only when the sale completes. */
+  treasuryOp?: CartTreasuryOp;
 }
 
 export interface SellableProduct {
