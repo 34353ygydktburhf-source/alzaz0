@@ -1,8 +1,10 @@
 mod storage;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -11,6 +13,7 @@ use tauri_plugin_opener::OpenerExt;
 struct AppState {
     storage: Arc<DesktopStorageManager>,
     pending_exit_count: Arc<AtomicUsize>,
+    allow_close_after_backup: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -175,10 +178,12 @@ pub fn run() {
 
             let storage = Arc::new(DesktopStorageManager::new(app_data_dir));
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
+            let allow_close_after_backup = Arc::new(AtomicBool::new(false));
 
             app.manage(AppState {
                 storage,
                 pending_exit_count,
+                allow_close_after_backup,
             });
 
 
@@ -187,8 +192,14 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
-                let pending = state.pending_exit_count.load(Ordering::Relaxed);
 
+                // The second close request is allowed only after the final backup
+                // has been written and verified successfully.
+                if state.allow_close_after_backup.swap(false, Ordering::SeqCst) {
+                    return;
+                }
+
+                let pending = state.pending_exit_count.load(Ordering::Relaxed);
                 if pending > 0 {
                     api.prevent_close();
                     let msg = format!(
@@ -206,11 +217,40 @@ pub fn run() {
                     return;
                 }
 
-                // Save a final backup without blocking the UI thread.
+                // Keep the window open until the current SQLite snapshot has been
+                // backed up and read-back verification has succeeded.
+                api.prevent_close();
                 let storage = Arc::clone(&state.storage);
+                let allow_close = Arc::clone(&state.allow_close_after_backup);
+                let closing_window = window.clone();
                 std::thread::spawn(move || {
-                    if let Some(latest) = storage.load_store_data() {
-                        let _ = storage.save_backup(latest, "manual".to_string());
+                    // Allow any debounced frontend-to-disk write already in flight to finish.
+                    thread::sleep(Duration::from_millis(750));
+                    let latest = storage.load_store_data().unwrap_or_default();
+                    let backup = storage.save_backup(latest, "manual".to_string());
+
+                    if backup.ok {
+                        allow_close.store(true, Ordering::SeqCst);
+                        if closing_window.close().is_err() {
+                            allow_close.store(false, Ordering::SeqCst);
+                            closing_window
+                                .app_handle()
+                                .dialog()
+                                .message("تم حفظ النسخة الاحتياطية، لكن تعذر إغلاق نافذة التطبيق. يمكنك المحاولة مرة أخرى.")
+                                .title("تعذر إغلاق التطبيق")
+                                .kind(MessageDialogKind::Warning)
+                                .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                                .show(|_| {});
+                        }
+                    } else {
+                        closing_window
+                            .app_handle()
+                            .dialog()
+                            .message("تعذر إنشاء نسخة احتياطية مؤكدة. ظل التطبيق مفتوحاً حتى لا تفقد بياناتك. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.")
+                            .title("فشل النسخ الاحتياطي عند الإغلاق")
+                            .kind(MessageDialogKind::Error)
+                            .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                            .show(|_| {});
                     }
                 });
             }

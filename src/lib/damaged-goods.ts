@@ -17,6 +17,7 @@ export interface DamagedItemRecord {
   source: DamagedSource;
   reason: string;
   invoiceNo?: number;
+  returnId?: string;
   created_at: string;
 }
 
@@ -72,6 +73,7 @@ export function addDamagedGood(input: {
   source: DamagedSource;
   reason: string;
   invoiceNo?: number;
+  returnId?: string;
 }): DamagedItemRecord {
   const qty = Math.max(0, round3(Number(input.quantity) || 0));
   const unitCost = Math.max(0, round2(Number(input.unitCost) || 0));
@@ -89,6 +91,7 @@ export function addDamagedGood(input: {
     source: input.source,
     reason: input.reason.trim() || "عيب تصنيع / تالف",
     invoiceNo: input.invoiceNo,
+    returnId: input.returnId,
     created_at: new Date().toISOString(),
   };
 
@@ -98,6 +101,73 @@ export function addDamagedGood(input: {
 
 export function deleteDamagedGood(id: string): void {
   saveDamagedGoods(getDamagedGoods().filter((d) => d.id !== id));
+}
+
+/**
+ * Removes damage entries created by one specific return. Older records did not
+ * carry a returnId, so an exact invoice/reason/product/quantity match is used only
+ * when the complete candidate set is unambiguous.
+ */
+export function deleteDamagedGoodsForReturn(
+  returnId: string,
+  fallback?: {
+    invoiceNo: number;
+    reason: string;
+    items: Array<{ productId: string; quantity: number }>;
+  },
+): DamagedItemRecord[] {
+  const current = getDamagedGoods();
+  let removed = current.filter((d) => d.source === "return_defect" && d.returnId === returnId);
+
+  if (removed.length === 0 && fallback && fallback.items.length > 0) {
+    const candidates = current.filter(
+      (d) =>
+        d.source === "return_defect" &&
+        d.invoiceNo === fallback.invoiceNo &&
+        d.reason === fallback.reason,
+    );
+    const key = (item: { productId: string; quantity: number }) =>
+      `${item.productId}:${round3(Number(item.quantity) || 0)}`;
+    const expected = fallback.items.map(key).sort();
+    const actual = candidates.map((item) => key({
+      productId: item.productId,
+      quantity: item.quantity,
+    })).sort();
+    if (
+      expected.length === actual.length &&
+      expected.every((value, index) => value === actual[index])
+    ) {
+      removed = candidates;
+    }
+  }
+
+  if (removed.length > 0) {
+    const removedIds = new Set(removed.map((d) => d.id));
+    saveDamagedGoods(current.filter((d) => !removedIds.has(d.id)));
+  }
+  return removed;
+}
+
+/** Clears defective-return damage entries when all invoices are reset. */
+export function clearDefectReturnDamage(): number {
+  const current = getDamagedGoods();
+  const next = current.filter((d) => d.source !== "return_defect");
+  const removed = current.length - next.length;
+  if (removed > 0) saveDamagedGoods(next);
+  return removed;
+}
+
+/** Removes all defect-return damage entries belonging to a deleted invoice. */
+export function deleteDamagedGoodsForInvoice(invoiceNo: number): DamagedItemRecord[] {
+  const current = getDamagedGoods();
+  const removed = current.filter(
+    (d) => d.source === "return_defect" && d.invoiceNo === invoiceNo,
+  );
+  if (removed.length > 0) {
+    const removedIds = new Set(removed.map((d) => d.id));
+    saveDamagedGoods(current.filter((d) => !removedIds.has(d.id)));
+  }
+  return removed;
 }
 
 export function computeDamagedTotals(list: DamagedItemRecord[] = getDamagedGoods()): {

@@ -1,11 +1,13 @@
-import { restoreBatchQuantity } from "@/lib/stock-batches";
+import { deductBatchesAfterSale, restoreBatchQuantity } from "@/lib/stock-batches";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
-import { addDamagedGood, isDefectReason } from "@/lib/damaged-goods";
+import { addDamagedGood, clearDefectReturnDamage, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
 import { round2, type PaymentMethod } from "./pos";
 import { paymentError, purchaseDraftError, returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
+
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
 export const MOCK_CATEGORIES: Category[] = [
   { id: "cat-1", name: "ألبان وأجبان" },
@@ -731,6 +733,14 @@ export function addMockReturn(
     }
   }
 
+  const existingReturns = getMockReturns();
+  const returnNo =
+    existingReturns.length > 0
+      ? Math.max(...existingReturns.map((entry) => entry.return_no)) + 1
+      : 101;
+  const returnId = "mock-ret-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  const nowIso = new Date().toISOString();
+
   // All quantities and refund values are valid. Apply inventory effects only now.
   const updatedItems = invoice.items.map((item) => {
     const quantity = requestedByItem.get(item.id);
@@ -753,12 +763,13 @@ export function addMockReturn(
           source: "return_defect",
           reason: reason.trim() || "عيب تصنيع",
           invoiceNo: invoice.sale.invoice_no,
+          returnId,
         });
         addMockMovement({
           product_id: item.product_id,
           movement_type: "out",
           quantity,
-          reason: `هالك / عيب تصنيع (مرتجع فاتورة #${invoice.sale.invoice_no} — لا يُعاد للمخزون)`,
+          reason: `هالك / عيب تصنيع (مرتجع #${returnNo} لفاتورة #${invoice.sale.invoice_no} — لا يُعاد للمخزون)`,
         });
       } else {
         adjustMockStock(item.product_id, quantity);
@@ -767,7 +778,7 @@ export function addMockReturn(
           product_id: item.product_id,
           movement_type: "in",
           quantity,
-          reason: `مرتجع فاتورة #${invoice.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
+          reason: `مرتجع #${returnNo} لفاتورة #${invoice.sale.invoice_no}${reason ? ` — ${reason}` : ""}`,
         });
       }
     }
@@ -778,8 +789,6 @@ export function addMockReturn(
     };
   });
 
-  const returnId = "mock-ret-" + Date.now();
-  const nowIso = new Date().toISOString();
   const refundMethod = invoice.sale.payment_method;
   const updatedInvoice: InvoiceDetails = {
     ...invoice,
@@ -788,10 +797,7 @@ export function addMockReturn(
     returns: [
       {
         id: returnId,
-        return_no:
-          getMockReturns().length > 0
-            ? Math.max(...getMockReturns().map((entry) => entry.return_no)) + 1
-            : 101,
+        return_no: returnNo,
         created_at: nowIso,
         total: totalRefund,
         refund_method: refundMethod,
@@ -824,6 +830,139 @@ export function addMockReturn(
     invoice_no: invoice.sale.invoice_no,
     total: totalRefund,
     refund_method: refundMethod,
+  };
+}
+
+/**
+ * Removes one local return and reverses only the effects created by that return.
+ * The original sale remains intact; normal returned stock is taken back out of stock.
+ */
+export function deleteMockReturn(returnId: string): {
+  ok: boolean;
+  invoiceNo?: number;
+  returnNo?: number;
+  reversedItems: number;
+} {
+  if (typeof window === "undefined") {
+    return { ok: false, reversedItems: 0 };
+  }
+
+  const invoices = getMockInvoices();
+  const invoiceIndex = invoices.findIndex((entry) =>
+    (entry.returns ?? []).some((item) => item.id === returnId),
+  );
+  if (invoiceIndex < 0) return { ok: false, reversedItems: 0 };
+
+  const invoice = invoices[invoiceIndex]!;
+  const targetReturn = (invoice.returns ?? []).find((item) => item.id === returnId);
+  if (!targetReturn) return { ok: false, reversedItems: 0 };
+
+  const isDefect = isDefectReason(targetReturn.reason ?? "");
+  const reversedLines: Array<{ productId: string; quantity: number; batchId?: string | null }> = [];
+  let reversedItems = 0;
+
+  for (const line of targetReturn.items ?? []) {
+    const saleItem =
+      invoice.items.find((item) => item.id === line.sale_item_id) ??
+      invoice.items.find((item) => item.product_name === line.product_name);
+    if (
+      !saleItem?.product_id ||
+      saleItem.product_id.startsWith("custom-") ||
+      saleItem.product_id.startsWith("service-")
+    ) {
+      continue;
+    }
+
+    const quantity = Math.max(0, Number(line.quantity) || 0);
+    if (quantity <= 0) continue;
+
+    if (!isDefect) {
+      adjustMockStock(saleItem.product_id, -quantity);
+      deductBatchesAfterSale([
+        { productId: saleItem.product_id, quantity, batchId: saleItem.batch_id },
+      ]);
+      reversedLines.push({
+        productId: saleItem.product_id,
+        quantity,
+        batchId: saleItem.batch_id,
+      });
+    }
+    reversedItems++;
+  }
+
+  // Remove inventory movement records that were created specifically for this return.
+  const returnMarker = `مرتجع #${targetReturn.return_no} لفاتورة #${invoice.sale.invoice_no}`;
+  const movements = getMockMovements();
+  const keptMovements = movements.filter((move) => !move.reason.includes(returnMarker));
+  if (keptMovements.length !== movements.length) saveMockMovements(keptMovements);
+
+  // Remove this return's defective-goods entry. Legacy entries without returnId
+  // are deliberately preserved here because they cannot be safely attributed.
+  deleteDamagedGoodsForReturn(returnId, {
+    invoiceNo: invoice.sale.invoice_no,
+    reason: targetReturn.reason.trim() || "عيب تصنيع",
+    items: (targetReturn.items ?? []).flatMap((line) => {
+      const item =
+        invoice.items.find((entry) => entry.id === line.sale_item_id) ??
+        invoice.items.find((entry) => entry.product_name === line.product_name);
+      if (
+        !item?.product_id ||
+        item.product_id.startsWith("custom-") ||
+        item.product_id.startsWith("service-")
+      ) {
+        return [];
+      }
+      return [{ productId: item.product_id, quantity: line.quantity }];
+    }),
+  });
+
+  // Keep an auditable compensating movement for normal returns whose stock
+  // was physically restored, rather than silently erasing inventory history.
+  for (const line of reversedLines) {
+    addMockMovement({
+      product_id: line.productId,
+      movement_type: "out",
+      quantity: line.quantity,
+      reason: `عكس حذف المرتجع #${targetReturn.return_no} لفاتورة #${invoice.sale.invoice_no}`,
+    });
+  }
+
+  const returnedBySaleItem = new Map<string, number>();
+  for (const line of targetReturn.items ?? []) {
+    const saleItem =
+      invoice.items.find((item) => item.id === line.sale_item_id) ??
+      invoice.items.find((item) => item.product_name === line.product_name);
+    if (!saleItem) continue;
+    returnedBySaleItem.set(
+      saleItem.id,
+      (returnedBySaleItem.get(saleItem.id) ?? 0) + (Number(line.quantity) || 0),
+    );
+  }
+
+  const updatedInvoice: InvoiceDetails = {
+    ...invoice,
+    items: invoice.items.map((item) => ({
+      ...item,
+      returned_quantity: Math.max(
+        0,
+        round2(
+          Number(item.returned_quantity ?? 0) -
+            (returnedBySaleItem.get(item.id) ?? 0),
+        ),
+      ),
+    })),
+    returns: (invoice.returns ?? []).filter((item) => item.id !== returnId),
+    refunded: round2(Math.max(0, Number(invoice.refunded ?? 0) - Number(targetReturn.total ?? 0))),
+  };
+  invoices[invoiceIndex] = updatedInvoice;
+  saveMockInvoices(invoices);
+  saveMockReturns(getMockReturns().filter((entry) => entry.id !== returnId));
+
+  return {
+    ok: true,
+    invoiceNo: invoice.sale.invoice_no,
+    returnNo: targetReturn.return_no,
+    reversedItems,
   };
 }
 
@@ -1216,15 +1355,33 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
   const targetNo = target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
 
   let restoredItems = 0;
-  // 1. Restore net sold quantities to product stock
+  // Quantities from normal returns are already back in stock. Defective returns
+  // were not restored, so include them when restoring a fully deleted invoice.
   if (target) {
+    const defectQtyBySaleItem = new Map<string, number>();
+    for (const returnEntry of target.returns ?? []) {
+      if (!isDefectReason(returnEntry.reason ?? "")) continue;
+      for (const line of returnEntry.items ?? []) {
+        if (!line.sale_item_id) continue;
+        defectQtyBySaleItem.set(
+          line.sale_item_id,
+          (defectQtyBySaleItem.get(line.sale_item_id) ?? 0) + (Number(line.quantity) || 0),
+        );
+      }
+    }
+
     for (const item of target.items) {
       if (!item.product_id) continue;
       if (item.product_id.startsWith("custom-") || item.product_id.startsWith("service-")) continue;
-      const netQty = Math.max(0, Number(item.quantity ?? 0) - Number(item.returned_quantity ?? 0));
-      if (netQty > 0) {
-        adjustMockStock(item.product_id, netQty);
-        restoreBatchQuantity(item.product_id, netQty, item.batch_id);
+      const unreturnedQty = Math.max(
+        0,
+        Number(item.quantity ?? 0) - Number(item.returned_quantity ?? 0),
+      );
+      const defectiveReturnedQty = defectQtyBySaleItem.get(item.id) ?? 0;
+      const restoreQty = round3(unreturnedQty + defectiveReturnedQty);
+      if (restoreQty > 0) {
+        adjustMockStock(item.product_id, restoreQty);
+        restoreBatchQuantity(item.product_id, restoreQty, item.batch_id);
         restoredItems++;
       }
     }
@@ -1266,13 +1423,16 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
   // 5. Remove related inventory movements ("مبيعات فاتورة #X")
   if (targetNo !== undefined) {
     const moves = getMockMovements();
-    const tag = `#${targetNo}`;
-    const nextMoves = moves.filter(
-      (m) => !(m.reason && m.reason.includes("فاتورة") && m.reason.includes(tag)),
-    );
+    const targetNoText = String(targetNo);
+    const nextMoves = moves.filter((move) => {
+      if (!move.reason || !move.reason.includes("فاتورة")) return true;
+      const match = move.reason.match(/فاتورة\s+#(\d+)/);
+      return match?.[1] !== targetNoText;
+    });
     if (nextMoves.length !== moves.length) {
       saveMockMovements(nextMoves);
     }
+    deleteDamagedGoodsForInvoice(targetNo);
   }
 
   return { ok: Boolean(targetId || targetNo !== undefined), invoiceNo: targetNo, restoredItems };
@@ -1281,8 +1441,11 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
 /** Owner-only: clears ALL invoices, shift sales, returns, and invoice-related movements. */
 export function resetAllMockInvoices(): { clearedInvoices: number } {
   if (typeof window === "undefined") return { clearedInvoices: 0 };
-  const count = getMockInvoices().length;
-  saveMockInvoices([]);
+  const invoices = getMockInvoices();
+  const count = invoices.length;
+  for (const invoice of invoices) {
+    deleteMockInvoiceCompletely(invoice.sale.id);
+  }
   resetAllMockSales();
   saveMockReturns([]);
   const moves = getMockMovements();
@@ -1290,17 +1453,6 @@ export function resetAllMockInvoices(): { clearedInvoices: number } {
   if (nextMoves.length !== moves.length) {
     saveMockMovements(nextMoves);
   }
-  // Also clear damaged goods records tied to deleted invoice returns
-  try {
-    const rawDmg = localStorage.getItem("liv:damaged-goods-v1");
-    if (rawDmg) {
-      const dmg = JSON.parse(rawDmg) as Array<{ source?: string }>;
-      const keptDmg = Array.isArray(dmg) ? dmg.filter((d) => d.source !== "return_defect") : [];
-      safeWriteStorage("liv:damaged-goods-v1", JSON.stringify(keptDmg));
-      window.dispatchEvent(new CustomEvent("liv:damaged-goods-updated"));
-    }
-  } catch {
-    // ignore damaged goods cleanup errors
-  }
+  clearDefectReturnDamage();
   return { clearedInvoices: count };
 }

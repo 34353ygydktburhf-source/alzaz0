@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const MAX_BACKUPS_TO_KEEP: usize = 50;
+const MAX_BACKUPS_TO_KEEP: usize = 10;
 const BACKUP_FOLDER_NAME: &str = "النسخة الاحتياطية";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -352,6 +352,28 @@ impl DesktopStorageManager {
 
         match self.atomic_write_json(&file_path, &payload) {
             Ok(()) => {
+                // Never prune older backups until the new file can be read back and
+                // its payload has been validated successfully.
+                let verified = fs::read(&file_path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<BackupPayload>(&bytes).ok())
+                    .map(|saved| {
+                        saved.app == payload.app
+                            && saved.version == payload.version
+                            && saved.reason == payload.reason
+                            && saved.created_at == payload.created_at
+                            && saved.snapshot == payload.snapshot
+                    })
+                    .unwrap_or(false);
+
+                if !verified {
+                    return BackupSaveResult {
+                        ok: false,
+                        file_path: None,
+                        backup_dir: Some(backup_dir_str),
+                    };
+                }
+
                 self.prune_old_backups(&backup_dir);
                 BackupSaveResult {
                     ok: true,
@@ -362,7 +384,7 @@ impl DesktopStorageManager {
             Err(_) => BackupSaveResult {
                 ok: false,
                 file_path: None,
-                backup_dir: None,
+                backup_dir: Some(backup_dir_str),
             },
         }
     }

@@ -29,6 +29,7 @@ jobs:
         run: npm test
 
       - name: Lint changed Windows desktop modules
+        if: always()
         run: >-
           npx eslint
           src/components/pos/quick-operations-dialog.tsx
@@ -52,4 +53,5 @@ jobs:
           --rule "prettier/prettier: off"
 
       - name: Build Windows desktop frontend
+        if: always()
         run: npm run desktop:build

@@ -1,4 +1,5 @@
 import { isDefectReason } from "@/lib/damaged-goods";
+import { getStoredMockUser } from "@/lib/mock-auth";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -58,6 +59,7 @@ import {
   type PaymentMethod,
 } from "@/lib/pos";
 import { completeSale, openShiftQuery } from "@/lib/pos-data";
+import { deleteMockReturn } from "@/lib/mock-data";
 import { resolveProductIcon } from "@/lib/product-icons";
 import {
   invoiceStatus,
@@ -75,6 +77,7 @@ import {
   invoicesQuery,
   recentReturnsQuery,
   type InvoiceDetails,
+  type ReturnRow,
 } from "@/lib/sales-data";
 import { pageMeta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
@@ -118,6 +121,12 @@ function ReturnsPage() {
   const { data: shift } = useSuspenseQuery(openShiftQuery);
   const { data: recent } = useSuspenseQuery(recentReturnsQuery);
   const { data: recentInvoices = [] } = useQuery(invoicesQuery(defaultInvoiceRange()));
+  const { data: staff } = useSuspenseQuery(currentStaffQuery);
+  const qc = useQueryClient();
+  const canDeleteReturns =
+    Boolean(getStoredMockUser()) &&
+    (staff?.roles.includes("admin") === true || staff?.roles.includes("manager") === true);
+  const [deletingReturn, setDeletingReturn] = useState<ReturnRow | null>(null);
 
   const [lookup, setLookup] = useState(invoice ? String(invoice) : "");
   useEffect(() => setLookup(invoice ? String(invoice) : ""), [invoice]);
@@ -271,6 +280,7 @@ function ReturnsPage() {
                   <TableHead>طريقة الرد</TableHead>
                   <TableHead>المبلغ</TableHead>
                   <TableHead>السبب</TableHead>
+                  {canDeleteReturns && <TableHead className="text-center">إجراء</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -303,6 +313,20 @@ function ReturnsPage() {
                       <Money value={r.total} />
                     </TableCell>
                     <TableCell className="text-foreground/80">{r.reason || "—"}</TableCell>
+                    {canDeleteReturns && (
+                      <TableCell className="text-center">
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          className="text-destructive hover:bg-destructive/10"
+                          title={`حذف المرتجع #${r.return_no}`}
+                          aria-label={`حذف المرتجع #${r.return_no}`}
+                          onClick={() => setDeletingReturn(r)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>
@@ -310,6 +334,32 @@ function ReturnsPage() {
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={Boolean(deletingReturn)}
+        onOpenChange={(open) => !open && setDeletingReturn(null)}
+        title={`حذف المرتجع #${deletingReturn?.return_no ?? ""}؟`}
+        description="سيتم حذف سجل المرتجع من الفاتورة، وعكس الكميات التي أُعيدت للمخزون، وتحديث المبلغ المسترد والتقارير. الفاتورة الأصلية لن تُحذف."
+        confirmLabel="نعم، احذف المرتجع"
+        tone="danger"
+        onConfirm={() => {
+          if (!deletingReturn) return;
+          const result = deleteMockReturn(deletingReturn.id);
+          if (result.ok) {
+            void qc.invalidateQueries({ queryKey: ["returns"] });
+            void qc.invalidateQueries({ queryKey: ["invoice", result.invoiceNo] });
+            void qc.invalidateQueries({ queryKey: ["invoices"] });
+            void qc.invalidateQueries({ queryKey: ["products"] });
+            void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
+            void qc.invalidateQueries({ queryKey: ["financial-report"] });
+            void qc.invalidateQueries({ queryKey: ["pos-shift"] });
+            toast.success(`تم حذف المرتجع #${result.returnNo} وعكس تأثيره على المخزون والفاتورة`);
+          } else {
+            toast.error("تعذر العثور على المرتجع أو حذفه");
+          }
+          setDeletingReturn(null);
+        }}
+      />
     </div>
   );
 }

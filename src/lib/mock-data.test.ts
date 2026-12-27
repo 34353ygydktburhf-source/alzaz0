@@ -4,6 +4,10 @@ import {
   addMockProduct,
   addMockReturn,
   addMockSupplier,
+  deleteMockInvoiceCompletely,
+  deleteMockReturn,
+  getMockProducts,
+  getMockReturns,
   createMockPurchase,
   getMockInvoices,
   getMockSuppliers,
@@ -11,6 +15,7 @@ import {
   saveMockInvoices,
   saveMockReturns,
 } from "./mock-data";
+import { getDamagedGoods } from "./damaged-goods";
 import type { InvoiceDetails } from "./sales-data";
 
 function makeInvoice(): InvoiceDetails {
@@ -38,6 +43,41 @@ function makeInvoice(): InvoiceDetails {
         unit: "خدمة",
         unit_price: 100,
         unit_cost: 0,
+        quantity: 1,
+        line_total: 100,
+        returned_quantity: 0,
+      },
+    ],
+    returns: [],
+    refunded: 0,
+  };
+}
+
+function makeStockInvoice(productId: string, invoiceNo: number): InvoiceDetails {
+  return {
+    sale: {
+      id: `sale-stock-${invoiceNo}`,
+      invoice_no: invoiceNo,
+      created_at: new Date().toISOString(),
+      payment_method: "cash",
+      subtotal: 100,
+      discount: 0,
+      total: 100,
+      paid_amount: 100,
+      change_amount: 0,
+      cashier_name: "الكاشير",
+      customer_id: null,
+      customer_name: null,
+      customer_phone: null,
+    },
+    items: [
+      {
+        id: `sale-item-${invoiceNo}`,
+        product_id: productId,
+        product_name: "منتج مخزني",
+        unit: "قطعة",
+        unit_price: 100,
+        unit_cost: 60,
         quantity: 1,
         line_total: 100,
         returned_quantity: 0,
@@ -93,6 +133,67 @@ describe("local invoice returns", () => {
     expect(getMockInvoices()[0]?.items[0]?.returned_quantity).toBe(1);
     expect(getMockInvoices()[0]?.returns[0]?.items[0]?.sale_item_id).toBe("sale-item-1");
     expect(getMockInvoices()[0]?.refunded).toBe(100);
+  });
+
+  it("reverses stock and invoice totals when a normal return is deleted", () => {
+    const product = addMockProduct({
+      name: "منتج إلغاء المرتجع",
+      barcode: null,
+      category_id: null,
+      price: 100,
+      cost: 60,
+      unit: "قطعة",
+      min_stock: 0,
+      stock: 4,
+    });
+    saveMockInvoices([makeStockInvoice(product.id, 9101)]);
+
+    const returned = addMockReturn(
+      "sale-stock-9101",
+      [{ sale_item_id: "sale-item-9101", quantity: 1 }],
+      "مرتجع عادي",
+      "الكاشير",
+    );
+    expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(5);
+
+    const result = deleteMockReturn(returned.return_id);
+
+    expect(result.ok).toBe(true);
+    expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(4);
+    expect(getMockInvoices()[0]?.items[0]?.returned_quantity).toBe(0);
+    expect(getMockInvoices()[0]?.refunded).toBe(0);
+    expect(getMockReturns()).toHaveLength(0);
+  });
+
+  it("restores defective-return stock and removes damage when the whole invoice is deleted", () => {
+    const product = addMockProduct({
+      name: "منتج حذف فاتورة بهالك",
+      barcode: null,
+      category_id: null,
+      price: 100,
+      cost: 60,
+      unit: "قطعة",
+      min_stock: 0,
+      stock: 4,
+    });
+    saveMockInvoices([makeStockInvoice(product.id, 9102)]);
+
+    addMockReturn(
+      "sale-stock-9102",
+      [{ sale_item_id: "sale-item-9102", quantity: 1 }],
+      "عيب تصنيع",
+      "الكاشير",
+    );
+    expect(getDamagedGoods().some((item) => item.invoiceNo === 9102)).toBe(true);
+    expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(4);
+
+    const result = deleteMockInvoiceCompletely("sale-stock-9102");
+
+    expect(result.ok).toBe(true);
+    expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(5);
+    expect(getDamagedGoods().some((item) => item.invoiceNo === 9102)).toBe(false);
+    expect(getMockInvoices()).toHaveLength(0);
+    expect(getMockReturns()).toHaveLength(0);
   });
 });
 

@@ -56,16 +56,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     notifyDesktopPendingExit(heldSales.length);
   }, [heldSales.length]);
 
-  // Desktop mode: ensure a backup exists at least every 3 days, plus periodic 30 min backups
+  // Desktop mode: create a baseline backup only when none exists; later backups
+  // run every 35 minutes only when local data has changed.
   useEffect(() => {
     if (!isDesktopApp()) return;
     if (window.livDesktop) {
       void window.livDesktop
         .listBackups()
         .then((list) => {
-          const latest = list[0];
-          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-          if (!latest || Date.now() - new Date(latest.createdAt).getTime() >= threeDaysMs) {
+          if (list.length === 0) {
             void triggerDesktopBackup("periodic");
           }
         })
@@ -85,10 +84,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       () => {
         const currentSig = getSnapshotSig();
         if (!currentSig || currentSig === lastBackupSig) return;
-        lastBackupSig = currentSig;
-        void triggerDesktopBackup("periodic");
+        void triggerDesktopBackup("periodic").then((result) => {
+          if (result.ok) lastBackupSig = currentSig;
+        });
       },
-      30 * 60 * 1000,
+      35 * 60 * 1000,
     );
     const onUnload = () => {
       syncSnapshotToDesktopDiskSync();

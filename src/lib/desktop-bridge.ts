@@ -214,7 +214,8 @@ export async function triggerDesktopBackup(
   const snapshot = collectLocalStoreSnapshot();
   if (isDesktopApp() && window.livDesktop) {
     try {
-      await window.livDesktop.saveStoreData(snapshot);
+      const stored = await window.livDesktop.saveStoreData(snapshot);
+      if (!stored.ok) return { ok: false };
       return await window.livDesktop.saveBackup(snapshot, reason);
     } catch {
       return { ok: false };

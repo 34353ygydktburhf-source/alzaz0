@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { loginAsMockRole } from "./mock-auth";
 import { financialReportQuery } from "./reports-data";
 import { addTreasuryEvent } from "./treasury";
-import { saveMockInvoices } from "./mock-data";
+import { saveMockInvoices, saveMockReturns } from "./mock-data";
 import type { InvoiceDetails } from "./sales-data";
 
 const localDayForTest = (date: Date) => {
@@ -18,6 +18,77 @@ describe("financial report service fees", () => {
   beforeEach(() => {
     localStorage.clear();
     loginAsMockRole("admin", "المالك", "owner@test.local");
+  });
+
+  it("records a normal return's refund and cost recovery on the return date", async () => {
+    const now = new Date();
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const returnEntry = {
+      id: "report-return-1",
+      return_no: 9901,
+      created_at: now.toISOString(),
+      total: 100,
+      refund_method: "cash" as const,
+      reason: "مرتجع عادي",
+      cashier_name: "الكاشير",
+      items: [{ sale_item_id: "report-return-item", product_name: "منتج", quantity: 1, refund_amount: 100 }],
+    };
+    const invoice: InvoiceDetails = {
+      sale: {
+        id: "report-sale-before-range",
+        invoice_no: 9900,
+        created_at: yesterday.toISOString(),
+        payment_method: "cash",
+        subtotal: 100,
+        discount: 0,
+        total: 100,
+        paid_amount: 100,
+        change_amount: 0,
+        cashier_name: "الكاشير",
+        customer_id: null,
+        customer_name: null,
+        customer_phone: null,
+      },
+      items: [
+        {
+          id: "report-return-item",
+          product_id: null,
+          product_name: "منتج",
+          unit: "قطعة",
+          unit_price: 100,
+          unit_cost: 80,
+          quantity: 1,
+          line_total: 100,
+          returned_quantity: 1,
+        },
+      ],
+      returns: [returnEntry],
+      refunded: 100,
+    };
+    saveMockInvoices([invoice]);
+    saveMockReturns([
+      {
+        id: returnEntry.id,
+        return_no: returnEntry.return_no,
+        invoice_no: invoice.sale.invoice_no,
+        created_at: returnEntry.created_at,
+        total: returnEntry.total,
+        refund_method: returnEntry.refund_method,
+        reason: returnEntry.reason,
+        cashier_name: returnEntry.cashier_name,
+      },
+    ]);
+
+    const day = localDayForTest(now);
+    const report = await new QueryClient().fetchQuery(
+      financialReportQuery({ from: day, to: day }),
+    );
+
+    expect(report.netSales).toBe(-100);
+    expect(report.estimatedCost).toBe(0);
+    expect(report.netProfit).toBe(-20);
+    expect(report.dailySeries.find((point) => point.date === day)?.profit).toBe(-20);
   });
 
   it("includes machine and wallet commissions in daily and period net profit", async () => {
