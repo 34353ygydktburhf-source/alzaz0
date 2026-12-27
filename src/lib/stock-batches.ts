@@ -38,8 +38,8 @@ function writeAll(list: StockBatch[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
     void syncSnapshotToDesktopDisk();
-  } catch {
-    // ignore storage errors
+  } catch (error) {
+    throw new Error("تعذر حفظ دفعات المخزون محليًا.", { cause: error });
   }
   window.dispatchEvent(new CustomEvent(STOCK_BATCHES_EVENT));
 }

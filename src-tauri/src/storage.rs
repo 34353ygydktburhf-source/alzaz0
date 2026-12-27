@@ -380,7 +380,10 @@ impl DesktopStorageManager {
             .io_lock
             .lock()
             .map_err(|_| "تعذر قفل قاعدة البيانات للقراءة".to_string())?;
-        let conn = self
+        self.load_store_data_unlocked()
+    }
+
+    fn load_store_data_unlocked(&self) -> Result<HashMap<String, String>, String> {let conn = self
             .open_db()
             .map_err(|e| format!("تعذر فتح قاعدة بيانات التطبيق: {e}"))?;
         let mut stmt = conn
@@ -402,15 +405,16 @@ impl DesktopStorageManager {
         }
         Ok(map)
     }
-
     /// Writes only changed/added keys and removes deleted keys inside one atomic SQLite transaction.
     pub fn save_store_data(&self, snapshot: HashMap<String, String>) -> SaveResult {
         let _guard = match self.io_lock.lock() {
-            Ok(g) => g,
+            Ok(guard) => guard,
             Err(_) => return SaveResult { ok: false },
         };
+        self.save_store_data_unlocked(snapshot)
+    }
 
-        let result = (|| -> rusqlite::Result<()> {
+    fn save_store_data_unlocked(&self, snapshot: HashMap<String, String>) -> SaveResult {let result = (|| -> rusqlite::Result<()> {
             let mut conn = self.open_db()?;
             let now = Utc::now().to_rfc3339();
             let tx = conn.transaction()?;
@@ -454,23 +458,38 @@ impl DesktopStorageManager {
 
         SaveResult { ok: result.is_ok() }
     }
-
     pub fn save_backup(
         &self,
         snapshot: HashMap<String, String>,
         reason: String,
     ) -> BackupSaveResult {
         let _guard = match self.io_lock.lock() {
-            Ok(g) => g,
+            Ok(guard) => guard,
             Err(_) => {
                 return BackupSaveResult {
                     ok: false,
                     file_path: None,
                     backup_dir: None,
-                }
+                };
             }
         };
+        self.save_backup_unlocked(snapshot, reason)
+    }
 
+    fn save_backup_unlocked(
+        &self,
+        snapshot: HashMap<String, String>,
+        reason: String,
+    ) -> BackupSaveResult {
+        // Portable backups must not transfer device-local account records or sessions.
+        let snapshot: HashMap<String, String> = snapshot
+            .into_iter()
+            .filter(|(key, _)| {
+                key != "liv:local-accounts-v1"
+                    && key != "liv:mock-auth-user"
+                    && key != "liv:remembered-login-v1"
+            })
+            .collect();
         let backup_dir_str = match self.get_backup_dir() {
             Ok(directory) => directory,
             Err(_) => {
@@ -544,7 +563,6 @@ impl DesktopStorageManager {
             },
         }
     }
-
     fn prune_old_backups(&self, backup_dir: &Path) -> std::io::Result<()> {
         let entries = fs::read_dir(backup_dir)?;
         let mut files: Vec<(PathBuf, SystemTime, String)> = Vec::new();
@@ -647,31 +665,35 @@ impl DesktopStorageManager {
         if target.parent()? != configured_dir.as_path() {
             return None;
         }
-        let snapshot = {
-            let _guard = self.io_lock.lock().ok()?;
-            let content = fs::read_to_string(&target).ok()?;
-            let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
-            if parsed.app != "LIV Cashier" || parsed.version != 1 {
-                return None;
-            }
-            parsed.snapshot
-        };
 
-        // Preserve the currently installed data as a verified safety backup before
-        // replacing SQLite. If that backup cannot be created and read back, do not
-        // restore over the current database.
-        let current_snapshot = self.load_store_data().ok()?;
-        let safety_backup = self.save_backup(current_snapshot, "manual".to_string());
+        // Hold one storage lock from backup validation through safety-backup creation
+        // and the SQLite restore transaction. No save can interleave in this window.
+        let _guard = self.io_lock.lock().ok()?;
+        let content = fs::read_to_string(&target).ok()?;
+        let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
+        if parsed.app != "LIV Cashier" || parsed.version != 1 {
+            return None;
+        }
+        let mut snapshot = parsed.snapshot;
+
+        let current_snapshot = self.load_store_data_unlocked().ok()?;
+        // Keep accounts already provisioned on this device. Portable backups are
+        // account-free and must never replace local sign-in identities.
+        snapshot.remove("liv:local-accounts-v1");
+        if let Some(local_accounts) = current_snapshot.get("liv:local-accounts-v1") {
+            snapshot.insert("liv:local-accounts-v1".to_string(), local_accounts.clone());
+        }
+        snapshot.remove("liv:mock-auth-user");
+        snapshot.remove("liv:remembered-login-v1");
+
+        let safety_backup =
+            self.save_backup_unlocked(current_snapshot.clone(), "manual".to_string());
         if !safety_backup.ok {
             return None;
         }
 
-        let saved = self.save_store_data(snapshot.clone());
-        if saved.ok {
-            Some(snapshot)
-        } else {
-            None
-        }
+        let saved = self.save_store_data_unlocked(snapshot.clone());
+        if saved.ok { Some(snapshot) } else { None }
     }
 
     pub fn delete_backup(&self, file_path: String) -> bool {
@@ -968,6 +990,51 @@ mod tests {
         let safety_payload: BackupPayload =
             serde_json::from_str(&safety_content).expect("safety backup should be valid");
         assert_eq!(safety_payload.snapshot, current);
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn portable_backup_excludes_device_accounts_and_restore_keeps_current_accounts() {
+        let dir = test_dir("backup-device-accounts");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+
+        let mut current = HashMap::new();
+        current.insert("liv:business-data".to_string(), "current".to_string());
+        current.insert("liv:local-accounts-v1".to_string(), "device-owner-hash".to_string());
+        current.insert("liv:mock-auth-user".to_string(), "old-session".to_string());
+        current.insert("liv:remembered-login-v1".to_string(), "remembered-email".to_string());
+        assert!(manager.save_store_data(current).ok);
+
+        let mut portable = HashMap::new();
+        portable.insert("liv:business-data".to_string(), "portable".to_string());
+        let backup = manager.save_backup(portable, "manual".to_string());
+        assert!(backup.ok);
+        let backup_path = backup.file_path.expect("backup path should be returned");
+        let contents = fs::read_to_string(&backup_path).expect("backup should be readable");
+        let payload: BackupPayload =
+            serde_json::from_str(&contents).expect("backup payload should be valid");
+        assert_eq!(
+            payload.snapshot.get("liv:business-data").map(String::as_str),
+            Some("portable")
+        );
+        assert!(!payload.snapshot.contains_key("liv:local-accounts-v1"));
+        assert!(!payload.snapshot.contains_key("liv:mock-auth-user"));
+        assert!(!payload.snapshot.contains_key("liv:remembered-login-v1"));
+
+        let restored = manager
+            .restore_backup(backup_path)
+            .expect("backup should restore successfully");
+        assert_eq!(
+            restored.get("liv:local-accounts-v1").map(String::as_str),
+            Some("device-owner-hash")
+        );
+        assert!(!restored.contains_key("liv:mock-auth-user"));
+        assert!(!restored.contains_key("liv:remembered-login-v1"));
+        assert_eq!(
+            manager.load_store_data().expect("restored database should load"),
+            restored
+        );
 
         let _ = fs::remove_dir_all(dir);
     }

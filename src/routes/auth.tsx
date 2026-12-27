@@ -265,7 +265,7 @@ export function AuthPage() {
                 checked={rememberMe}
                 onCheckedChange={(checked) => setRememberMe(checked === true)}
               />
-              <span>تذكرني على هذا الجهاز</span>
+              <span>حفظ البريد الإلكتروني على هذا الجهاز</span>
             </label>
 
             <Button type="submit" size="lg" className="w-full mt-2" loading={loading}>

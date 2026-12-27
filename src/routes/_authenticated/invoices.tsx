@@ -1,5 +1,5 @@
 import { getTreasuryEvents, voidTreasuryEvent, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
-import { saveExportedFile } from "@/lib/desktop-bridge";
+import { runLocalStoreTransaction, saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { deleteMockInvoiceCompletely, getMockCancelledInvoices, resetAllMockInvoices } from "@/lib/mock-data";
@@ -20,10 +20,8 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -99,14 +97,6 @@ function InvoicesPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
   const [resetAllOpen, setResetAllOpen] = useState(false);
-
-  useRegisterAiContext({
-    module: "invoices",
-    pageTitle: "الفواتير",
-    selectedInvoiceNo: open,
-    filters: { search, method, status, cashier },
-    dateRange: { from: range.from, to: range.to },
-  });
 
   const cashiers = useMemo(() => {
     const m = new Map<string, string>();
@@ -611,7 +601,7 @@ function InvoicesPage() {
                     key={i.id}
                     className="cursor-pointer hover:bg-surface-subtle/60"
                     onClick={() => setOpen(i.invoice_no)}
-                    {...livEntityProps("invoice", i.invoice_no)}
+
                   >
                     <TableCell className="num font-bold" dir="ltr">
                       <div className="inline-flex items-center gap-1.5">
@@ -743,14 +733,18 @@ function InvoicesPage() {
         description="سيتم حفظ نسخة مراجعة كاملة من الفاتورة وبياناتها، ثم إلغاء سجلها النشط وعكس الكميات المتبقية والمرتجعات التالفة إلى المخزون. الفواتير القديمة التي لا تحتوي تفاصيل أصناف تُحفظ دون تخمين كميات غير معروفة."
         confirmLabel="تأكيد الإلغاء"
         tone="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!deletingInvoice) return;
-          const res = deleteMockInvoiceCompletely(
-            deletingInvoice.id,
-            staff?.fullName ?? "إدارة النظام",
-            "إلغاء من شاشة الفواتير",
-          );
-          if (res.ok) {
+          try {
+            const res = await runLocalStoreTransaction(() => {
+              const value = deleteMockInvoiceCompletely(
+                deletingInvoice.id,
+                staff?.fullName ?? "إدارة النظام",
+                "إلغاء من شاشة الفواتير",
+              );
+              if (!value.ok) throw new Error("تعذر إلغاء الفاتورة أو حفظ سجل المراجعة");
+              return value;
+            });
             setCancelledVersion((version) => version + 1);
             void qc.invalidateQueries({ queryKey: ["invoices"] });
             void qc.invalidateQueries({ queryKey: ["products"] });
@@ -763,10 +757,11 @@ function InvoicesPage() {
             toast.success(
               `تم إلغاء الفاتورة #${deletingInvoice.invoice_no} مع حفظ سجلها واسترجاع ${res.restoredItems} أصناف للمخزون`,
             );
-          } else {
-            toast.error("تعذر إلغاء الفاتورة أو حفظ سجل المراجعة");
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "تعذر اعتماد إلغاء الفاتورة");
+          } finally {
+            setDeletingInvoice(null);
           }
-          setDeletingInvoice(null);
         }}
       />
       <ConfirmDialog
@@ -776,22 +771,29 @@ function InvoicesPage() {
         description="سيتم إلغاء كل الفواتير النشطة وعكس آثار المخزون، مع الاحتفاظ بنسخ مراجعة داخل سجل الفواتير الملغاة. هذا الإجراء متاح للمالك فقط."
         confirmLabel="نعم، ألغِ جميع الفواتير"
         tone="danger"
-        onConfirm={() => {
-          const res = resetAllMockInvoices(staff?.fullName ?? "إدارة النظام");
-          setCancelledVersion((version) => version + 1);
-          void qc.invalidateQueries({ queryKey: ["invoices"] });
-          void qc.invalidateQueries({ queryKey: ["financial-report"] });
-          void qc.invalidateQueries({ queryKey: ["today-sales"] });
-          void qc.invalidateQueries({ queryKey: ["pos-shift"] });
-          void qc.invalidateQueries({ queryKey: ["shift-sales"] });
-          void qc.invalidateQueries({ queryKey: ["returns"] });
-          void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
-          if (res.failedInvoices > 0) {
-            toast.warning(`تم إلغاء ${res.clearedInvoices} فاتورة، وتعذر إلغاء ${res.failedInvoices} فاتورة بسبب تعذر حفظ سجل المراجعة.`);
-          } else {
+        onConfirm={async () => {
+          try {
+            const res = await runLocalStoreTransaction(() => {
+              const value = resetAllMockInvoices(staff?.fullName ?? "إدارة النظام");
+              if (value.failedInvoices > 0) {
+                throw new Error("تعذر حفظ سجل مراجعة إحدى الفواتير؛ لم يتم اعتماد أي إلغاء.");
+              }
+              return value;
+            });
+            setCancelledVersion((version) => version + 1);
+            void qc.invalidateQueries({ queryKey: ["invoices"] });
+            void qc.invalidateQueries({ queryKey: ["financial-report"] });
+            void qc.invalidateQueries({ queryKey: ["today-sales"] });
+            void qc.invalidateQueries({ queryKey: ["pos-shift"] });
+            void qc.invalidateQueries({ queryKey: ["shift-sales"] });
+            void qc.invalidateQueries({ queryKey: ["returns"] });
+            void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
             toast.success(`تم إلغاء جميع الفواتير النشطة وحفظ ${res.clearedInvoices} سجل مراجعة.`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "تعذر اعتماد إلغاء جميع الفواتير");
+          } finally {
+            setResetAllOpen(false);
           }
-          setResetAllOpen(false);
         }}
       />
     </div>

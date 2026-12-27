@@ -18,7 +18,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -242,7 +241,7 @@ function SuppliersPage() {
                   key={s.id}
                   className="cursor-pointer"
                   onClick={() => setViewing(s.id)}
-                  {...livEntityProps("supplier", s.id, s.name)}
+
                 >
                   <TableCell>
                     <span className="font-semibold">{s.name}</span>

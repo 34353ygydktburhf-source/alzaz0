@@ -61,6 +61,12 @@ function getTauriInvoke(): TauriInvoke | null {
   return null;
 }
 
+const LOCAL_ONLY_STORE_KEYS = new Set(["liv:mock-auth-user", "liv:remembered-login-v1"]);
+
+function isPersistableStoreKey(key: string): boolean {
+  return (key.startsWith("liv:") || key.startsWith("liv_")) && !LOCAL_ONLY_STORE_KEYS.has(key);
+}
+
 /** Installs the window.livDesktop bridge backed by Tauri v2 Rust commands when running inside Tauri. */
 export async function initTauriDesktopBridge(): Promise<void> {
   if (typeof window === "undefined" || window.livDesktop) return;
@@ -156,7 +162,7 @@ export function collectLocalStoreSnapshot(): Record<string, string> {
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if (key.startsWith("liv:") || key.startsWith("liv_")) {
+    if (isPersistableStoreKey(key)) {
       const val = localStorage.getItem(key);
       if (val !== null) snapshot[key] = val;
     }
@@ -165,13 +171,17 @@ export function collectLocalStoreSnapshot(): Record<string, string> {
 }
 
 /** Restores a snapshot into localStorage and clears stale app keys not present in the snapshot. */
-export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
+export function applyLocalStoreSnapshot(
+  snapshot: Record<string, string>,
+  options: { includeDeviceAccounts?: boolean } = {},
+) {
   if (typeof window === "undefined") return;
   const keysToRemove: string[] = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const key = localStorage.key(i);
     if (!key) continue;
-    if ((key.startsWith("liv:") || key.startsWith("liv_")) && !(key in snapshot)) {
+    if (key === "liv:local-accounts-v1") continue;
+    if (isPersistableStoreKey(key) && !(key in snapshot)) {
       keysToRemove.push(key);
     }
   }
@@ -179,10 +189,19 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
     localStorage.removeItem(key);
   }
   for (const [key, val] of Object.entries(snapshot)) {
-    if (key.startsWith("liv:") || key.startsWith("liv_")) {
+    if (
+      key === "liv:local-accounts-v1" &&
+      options.includeDeviceAccounts !== true
+    ) {
+      continue;
+    }
+    if (isPersistableStoreKey(key)) {
       localStorage.setItem(key, val);
     }
   }
+  // Imported snapshots never carry authentication state. Require a fresh login.
+  localStorage.removeItem("liv:mock-auth-user");
+  if (typeof sessionStorage !== "undefined") sessionStorage.removeItem("liv:mock-auth-user");
 }
 
 /** Hydrates localStorage from disk storage when running in Windows Desktop mode.
@@ -194,7 +213,7 @@ export async function hydrateFromDesktopDisk(): Promise<boolean> {
   const diskData = await window.livDesktop.loadStoreData();
   if (!diskData || Object.keys(diskData).length === 0) return false;
 
-  applyLocalStoreSnapshot(diskData);
+  applyLocalStoreSnapshot(diskData, { includeDeviceAccounts: true });
   return true;
 }
 
@@ -203,6 +222,15 @@ let syncWaiters: Array<(ok: boolean) => void> = [];
 // Serialize writes. A caller that arrives during a write waits for its own follow-up
 // snapshot to reach disk instead of receiving a premature success from the first write.
 let syncQueue: Promise<boolean> = Promise.resolve(true);
+let localStoreTransactionDepth = 0;
+let localStoreTransactionWaiters: Array<(ok: boolean) => void> = [];
+let localStoreTransactionQueue: Promise<void> = Promise.resolve();
+
+function resolveLocalStoreTransactionWaiters(ok: boolean): void {
+  const waiters = localStoreTransactionWaiters;
+  localStoreTransactionWaiters = [];
+  waiters.forEach((resolve) => resolve(ok));
+}
 
 function runDiskSyncNow(snapshot?: Record<string, string>): Promise<boolean> {
   const task = syncQueue
@@ -223,8 +251,61 @@ function runDiskSyncNow(snapshot?: Record<string, string>): Promise<boolean> {
   return task;
 }
 
+/**
+ * Commits a group of synchronous localStorage mutations as one verified SQLite snapshot.
+ * On failure, the entire pre-operation snapshot is restored before an error is returned.
+ */
+export function runLocalStoreTransaction<T>(operation: () => T): Promise<T> {
+  if (localStoreTransactionDepth > 0) return Promise.resolve(operation());
+  const task = localStoreTransactionQueue.then(() => performLocalStoreTransaction(operation));
+  localStoreTransactionQueue = task.then(() => undefined, () => undefined);
+  return task;
+}
+
+async function performLocalStoreTransaction<T>(operation: () => T): Promise<T> {
+
+  const before = collectLocalStoreSnapshot();
+  localStoreTransactionDepth = 1;
+  let result: T;
+  try {
+    result = operation();
+  } catch (error) {
+    localStoreTransactionDepth = 0;
+    applyLocalStoreSnapshot(before, { includeDeviceAccounts: true });
+    resolveLocalStoreTransactionWaiters(false);
+    if (isDesktopApp() && window.livDesktop) {
+      const rollbackSaved = await runDiskSyncNow(before);
+      if (!rollbackSaved) {
+        throw new Error("فشلت العملية وتعذر تأكيد استعادة البيانات السابقة على قاعدة البيانات.");
+      }
+    }
+    throw error;
+  }
+  localStoreTransactionDepth = 0;
+
+  if (!isDesktopApp() || !window.livDesktop) {
+    resolveLocalStoreTransactionWaiters(true);
+    return result;
+  }
+
+  const committedSnapshot = collectLocalStoreSnapshot();
+  const persisted = await runDiskSyncNow(committedSnapshot);
+  resolveLocalStoreTransactionWaiters(persisted);
+  if (persisted) return result;
+
+  applyLocalStoreSnapshot(before, { includeDeviceAccounts: true });
+  const rollbackSaved = await runDiskSyncNow(before);
+  if (!rollbackSaved) {
+    throw new Error("فشل حفظ العملية وتعذر تأكيد استعادة البيانات السابقة. أوقف استخدام النظام وراجع قاعدة البيانات.");
+  }
+  throw new Error("لم يتم اعتماد العملية؛ فشل حفظها على قاعدة البيانات وتمت استعادة البيانات السابقة.");
+}
+
 /** Persists the latest local snapshot; every coalesced caller resolves from the same completed write. */
 export function syncSnapshotToDesktopDisk(): Promise<boolean> {
+  if (localStoreTransactionDepth > 0) {
+    return new Promise((resolve) => localStoreTransactionWaiters.push(resolve));
+  }
   if (!isDesktopApp() || !window.livDesktop) return Promise.resolve(false);
 
   return new Promise((resolve) => {

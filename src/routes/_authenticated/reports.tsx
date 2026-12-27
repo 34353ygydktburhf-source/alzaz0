@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import {
   Award,
   Banknote,
@@ -124,13 +123,6 @@ function ReportsPage() {
     if (period === "custom") return customRange;
     return getPeriodRange(period);
   }, [period, customRange]);
-
-  useRegisterAiContext({
-    module: "reports",
-    pageTitle: "التقارير المالية",
-    filters: { period, viewMode, ledgerSearch },
-    dateRange: { from: activeRange.from, to: activeRange.to },
-  });
 
   const {
     data: report,
@@ -311,6 +303,16 @@ function ReportsPage() {
         }
       />
 
+      {report && !report.costHistoryComplete && (
+        <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-bold text-warning">تنبيه: سجل تكلفة البضاعة التاريخية غير مكتمل</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            توجد {report.uncostedCostLines} بنود بيع/مرتجع بلا تكلفة محفوظة وقت العملية، و{report.unitemizedSales} فواتير قديمة بلا تفاصيل أصناف كاملة.
+            لا يستخدم التقرير تكلفة المنتج الحالية لتخمين التكلفة التاريخية؛ لذلك صافي الربح المعروض تقديري جزئي حتى تُراجع هذه السجلات.
+          </p>
+        </div>
+      )}
+
       {/* Smart Period Selector & View Mode Toggle Bar */}
       <Card className="p-3 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -403,7 +405,7 @@ function ReportsPage() {
                 </span>
               </div>
               <div>
-                <span className="flex items-center gap-1 text-muted-foreground"><span>صافي الربح التقديري</span><MetricInfo title="صافي الربح التقديري" summary="تقدير لما تبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات خدمات المحفظة والمكنة." details={["المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.", "قيمة خدمة المكنة أو المحفظة ليست ربحًا؛ تُضاف العمولة المسجلة فقط.", "في الوضع المحلي تُحفظ تكلفة الوحدة مع الفاتورة، أما في Supabase فيُستخدم سعر تكلفة المنتج الحالي لعدم وجود تكلفة تاريخية محفوظة في بنية البيانات الحالية."]} example="صافي مبيعات 4,600 − تكلفة 3,000 + تكلفة مرتجع سليم 200 − مصروفات 300 − هالك 50 + عمولات 25 = ربح تقديري 1,475 جنيه." note="الرقم تقديري ويتأثر بدقة تسجيل تكاليف الشراء والمصروفات والهالك." /></span>
+                <span className="flex items-center gap-1 text-muted-foreground"><span>صافي الربح التقديري</span><MetricInfo title="صافي الربح التقديري" summary="تقدير لما تبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات خدمات المحفظة والمكنة." details={["المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.", "قيمة خدمة المكنة أو المحفظة ليست ربحًا؛ تُضاف العمولة المسجلة فقط.", "تُحسب تكلفة المبيعات من لقطة تكلفة الوحدة المحفوظة في بند البيع، ولا تُستخدم تكلفة المنتج الحالية لتقدير تكلفة الفواتير التاريخية."]} example="صافي مبيعات 4,600 − تكلفة 3,000 + تكلفة مرتجع سليم 200 − مصروفات 300 − هالك 50 + عمولات 25 = ربح تقديري 1,475 جنيه." note="الرقم تقديري ويتأثر بدقة تسجيل تكاليف الشراء والمصروفات والهالك." /></span>
                 <span className="text-lg font-black text-success num">
                   <Money value={report.netProfit} /> ({report.profitMargin}%)
                 </span>
@@ -615,7 +617,7 @@ function ReportsPage() {
                 <div>
                   <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
                     <span>صافي الأرباح التقديرية</span>
-                    <MetricInfo title="صافي الربح التقديري" summary="تقدير لما يتبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − الهالك + عمولات المحفظة والمكنة." details={["المرتجع التالف لا يسترد تكلفة البضاعة.", "تُضاف العمولة فقط، وليس قيمة خدمة المكنة كاملة.", "مسار Supabase يستخدم تكلفة المنتج الحالية لعدم توفر تكلفة تاريخية محفوظة في المخطط الحالي."]} example="4,600 − 3,000 + 200 − 300 − 50 + 25 = 1,475 جنيه." note="قيمة تقديرية تعتمد على دقة بيانات التكلفة والمصروفات." />
+                    <MetricInfo title="صافي الربح التقديري" summary="تقدير لما يتبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − الهالك + عمولات المحفظة والمكنة." details={["المرتجع التالف لا يسترد تكلفة البضاعة.", "تُضاف العمولة فقط، وليس قيمة خدمة المكنة كاملة.", "تُحسب تكلفة المبيعات من لقطة تكلفة الوحدة المحفوظة وقت البيع. البنود التاريخية التي لا تحتوي لقطة تكلفة لا تُقدّر من السعر الحالي، وتظهر في التنبيه أعلى التقرير."]} example="4,600 − 3,000 + 200 − 300 − 50 + 25 = 1,475 جنيه." note="قيمة تقديرية تعتمد على دقة بيانات التكلفة والمصروفات." />
                   </span>
                   <div className="text-2xl font-black text-success num mt-1.5">
                     <Money value={report.netProfit} className="text-2xl font-black text-success" />

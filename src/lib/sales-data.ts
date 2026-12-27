@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { runLocalStoreTransaction } from "@/lib/desktop-bridge";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -269,7 +270,7 @@ export async function createReturn(
 ): Promise<ReturnResult> {
   const mockUser = getStoredMockUser();
   if (mockUser) {
-    return addMockReturn(saleId, items, reason, mockUser.fullName);
+    return runLocalStoreTransaction(() => addMockReturn(saleId, items, reason, mockUser.fullName));
   }
   const { data, error } = await supabase.rpc("create_return", {
     p_sale_id: saleId,
@@ -536,8 +537,10 @@ export async function saveCustomer(
   };
   if (!row.name) throw new Error("اسم العميل مطلوب");
   if (getStoredMockUser()) {
-    const saved = upsertMockCustomer(id, { name: row.name, phone: row.phone });
-    return saved?.id;
+    return runLocalStoreTransaction(() => {
+      const saved = upsertMockCustomer(id, { name: row.name, phone: row.phone });
+      return saved?.id;
+    });
   }
   const res = id
     ? await supabase.from("customers").update(row).eq("id", id).select("id")
@@ -556,8 +559,10 @@ export async function collectCustomerPayment(
   if (getStoredMockUser()) {
     const m: "cash" | "card" | "wallet" =
       method === "card" || method === "wallet" ? method : "cash";
-    const res = addMockCustomerPayment(customerId, amount, m, note);
-    return { payment_no: res.payment_no, amount, balance: res.balance };
+    return runLocalStoreTransaction(() => {
+      const res = addMockCustomerPayment(customerId, amount, m, note);
+      return { payment_no: res.payment_no, amount, balance: res.balance };
+    });
   }
   const rpcMethod: "cash" | "card" | "wallet" | "credit" =
     method === "card" || method === "wallet" || method === "credit" ? method : "cash";
@@ -721,8 +726,9 @@ export async function saveSupplier(
   };
   if (!row.name) throw new Error("اسم المورد مطلوب");
   if (getStoredMockUser()) {
-    upsertMockSupplier(id, row);
-    return;
+    return runLocalStoreTransaction(() => {
+      upsertMockSupplier(id, row);
+    });
   }
   const res = id
     ? await supabase.from("suppliers").update(row).eq("id", id).select("id")
@@ -743,7 +749,7 @@ export async function createPurchase(input: {
   if (getStoredMockUser()) {
     const m: "cash" | "card" | "wallet" =
       input.method === "card" || input.method === "wallet" ? input.method : "cash";
-    return createMockPurchase({ ...input, method: m });
+    return runLocalStoreTransaction(() => createMockPurchase({ ...input, method: m }));
   }
   const rpcMethod: "cash" | "card" | "wallet" | "credit" =
     input.method === "card" || input.method === "wallet" || input.method === "credit"
@@ -776,7 +782,9 @@ export async function recordSupplierPayment(
   if (getStoredMockUser()) {
     const m: "cash" | "card" | "wallet" =
       method === "card" || method === "wallet" ? method : "cash";
-    return recordMockSupplierPayment(supplierId, amount, m, note);
+    return runLocalStoreTransaction(() =>
+      recordMockSupplierPayment(supplierId, amount, m, note),
+    );
   }
   const rpcMethod: "cash" | "card" | "wallet" | "credit" =
     method === "card" || method === "wallet" || method === "credit" ? method : "cash";

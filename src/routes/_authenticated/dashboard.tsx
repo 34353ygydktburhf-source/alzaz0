@@ -1,8 +1,6 @@
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -164,12 +162,6 @@ function DashboardPage() {
   });
   const [balanceExpanded, setBalanceExpanded] = useState(false);
 
-  useRegisterAiContext({
-    module: "dashboard",
-    pageTitle: "لوحة التحكم",
-    filters: { balanceExpanded, openShiftId: openShift?.id ?? null },
-  });
-
   const drawerCashSales = round2(
     shiftSales.filter((s) => s.payment_method === "cash").reduce((acc, s) => acc + s.total, 0),
   );
@@ -218,6 +210,15 @@ function DashboardPage() {
         }
       />
 
+      {canViewReports && todayReport && !todayReport.costHistoryComplete && (
+        <Card role="alert" className="border-warning/40 bg-warning/5 px-4 py-3">
+          <p className="text-sm font-bold text-warning">صافي الربح غير مكتمل</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            توجد {todayReport.uncostedCostLines} بنود بيع/مرتجع بلا تكلفة محفوظة وقت العملية، و{todayReport.unitemizedSales} فواتير قديمة بلا تفاصيل أصناف كاملة. لن نعرض الربح كرقم نهائي؛ راجع تفاصيل التنبيه في التقارير.
+          </p>
+        </Card>
+      )}
+
       {/* KPI Summary Cards — Balanced Hierarchy */}
       <div
         className={cn(
@@ -227,7 +228,7 @@ function DashboardPage() {
             : "lg:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]",
         )}
       >
-        <div {...livEntityProps("statistic", "today-sales", "مبيعات اليوم")}>
+        <div>
           <StatCard
             label="مبيعات اليوم"
             value={<Money value={today?.total ?? 0} />}
@@ -249,21 +250,21 @@ function DashboardPage() {
           />
         </div>
         {canViewReports && (
-          <div {...livEntityProps("statistic", "today-profit", "صافي ربح اليوم")}>
+          <div>
             <StatCard
               label="صافي ربح اليوم (تقديري)"
-              value={<Money value={todayReport?.netProfit ?? 0} />}
+              value={todayReport?.costHistoryComplete === false ? "غير مكتمل" : <Money value={todayReport?.netProfit ?? 0} />}
               icon={DollarSign}
               tone="success"
               loading={todayLoading}
-              hint={todayReport?.profitMargin ? `هامش ربح ${todayReport.profitMargin}%` : undefined}
+              hint={todayReport?.costHistoryComplete === false ? "تكلفة تاريخية ناقصة؛ راجع التقارير" : todayReport?.profitMargin ? `هامش ربح ${todayReport.profitMargin}%` : undefined}
               info={{
                 summary: "تقدير لما تبقى من المبيعات بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك، مع إضافة عمولات خدمات المحفظة والمكنة.",
                 formula: "صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات الخدمات.",
                 details: [
                   "المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.",
                   "تُحتسب العمولة فقط كربح؛ قيمة خدمة الشحن نفسها ليست ربحًا.",
-                  "في الوضع المحلي تُحفظ تكلفة الوحدة مع الفاتورة، أما الاتصال السحابي فيستخدم تكلفة المنتج الحالية عند غياب تكلفة تاريخية محفوظة.",
+                  "تُحفظ تكلفة الوحدة مع بند البيع. البنود القديمة التي لا تحتوي تكلفة تاريخية لا تُقدّر من تكلفة المنتج الحالية، ويظهر نقصها في تنبيه التقارير.",
                 ],
                 example: "مبيعات صافية 1,000 − تكلفة 650 + تكلفة مرتجع سليم 50 − مصروفات 100 = ربح تقديري 300 جنيه.",
                 note: "هذا تقدير تشغيلي وليس قائمة دخل محاسبية معتمدة؛ تتأثر دقته بتسجيل التكاليف والمصروفات والهالك بصورة صحيحة.",
@@ -376,7 +377,6 @@ function DashboardPage() {
           <div className="flex flex-wrap items-center gap-3">
             <div
               className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-end"
-              {...livEntityProps("statistic", "today-net-profit")}
             >
               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                 <span>إجمالي ربح اليوم (كل القنوات)</span>
@@ -393,7 +393,7 @@ function DashboardPage() {
                 />
               </span>
               <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 num">
-                <Money value={todayReport?.netProfit ?? 0} />
+                {todayReport?.costHistoryComplete === false ? "غير مكتمل" : <Money value={todayReport?.netProfit ?? 0} />}
               </span>
             </div>
             <Button

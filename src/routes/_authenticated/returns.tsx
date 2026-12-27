@@ -1,4 +1,5 @@
 import { isDefectReason } from "@/lib/damaged-goods";
+import { runLocalStoreTransaction } from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";

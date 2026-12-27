@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyLocalStoreSnapshot,
+  collectLocalStoreSnapshot,
   hydrateFromDesktopDisk,
+  runLocalStoreTransaction,
   syncSnapshotToDesktopDisk,
   triggerDesktopBackup,
   type LivDesktopApi,
@@ -136,4 +139,74 @@ describe("desktop disk snapshot persistence", () => {
     await expect(secondSave).resolves.toBe(true);
     expect(writes).toHaveLength(1);
   });
+  it("keeps account records in the local SQLite snapshot but excludes active sessions", () => {
+    localStorage.setItem("liv:local-accounts-v1", '[{"id":"owner"}]');
+    localStorage.setItem("liv:mock-auth-user", '{"id":"owner","role":"admin"}');
+    localStorage.setItem("liv:business-data", "value");
+
+    expect(collectLocalStoreSnapshot()).toEqual({
+      "liv:local-accounts-v1": '[{"id":"owner"}]',
+      "liv:business-data": "value",
+    });
+
+    applyLocalStoreSnapshot({
+      "liv:restored-data": "restored",
+      "liv:local-accounts-v1": '[{"id":"attacker"}]',
+    });
+    expect(localStorage.getItem("liv:local-accounts-v1")).toBe('[{"id":"owner"}]');
+    expect(localStorage.getItem("liv:restored-data")).toBe("restored");
+    expect(localStorage.getItem("liv:business-data")).toBeNull();
+    expect(localStorage.getItem("liv:mock-auth-user")).toBeNull();
+    expect(sessionStorage.getItem("liv:mock-auth-user")).toBeNull();
+  });
+
+  it("commits grouped local changes as one SQLite snapshot", async () => {
+    localStorage.setItem("liv:atomic-value", "before");
+    const saved: Record<string, string>[] = [];
+    window.livDesktop = {
+      ...window.livDesktop!,
+      saveStoreData: async (snapshot) => {
+        saved.push({ ...snapshot });
+        return { ok: true };
+      },
+    };
+
+    await expect(runLocalStoreTransaction(() => {
+      localStorage.setItem("liv:atomic-value", "after");
+      localStorage.setItem("liv:atomic-extra", "added");
+      void syncSnapshotToDesktopDisk();
+      return 42;
+    })).resolves.toBe(42);
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.["liv:atomic-value"]).toBe("after");
+    expect(saved[0]?.["liv:atomic-extra"]).toBe("added");
+  });
+
+  it("rolls back the complete local snapshot when a grouped write fails", async () => {
+    localStorage.setItem("liv:atomic-value", "before");
+    const saved: Record<string, string>[] = [];
+    let attempt = 0;
+    window.livDesktop = {
+      ...window.livDesktop!,
+      saveStoreData: async (snapshot) => {
+        saved.push({ ...snapshot });
+        attempt += 1;
+        return { ok: attempt > 1 };
+      },
+    };
+
+    await expect(runLocalStoreTransaction(() => {
+      localStorage.setItem("liv:atomic-value", "after");
+      localStorage.setItem("liv:atomic-extra", "added");
+      return true;
+    })).rejects.toThrow("لم يتم اعتماد العملية");
+
+    expect(localStorage.getItem("liv:atomic-value")).toBe("before");
+    expect(localStorage.getItem("liv:atomic-extra")).toBeNull();
+    expect(saved).toHaveLength(2);
+    expect(saved[0]?.["liv:atomic-value"]).toBe("after");
+    expect(saved[1]?.["liv:atomic-value"]).toBe("before");
+  });
+
 });

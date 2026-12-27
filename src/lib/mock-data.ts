@@ -198,8 +198,8 @@ function safeWriteStorage(key: string, value: string): boolean {
     void syncSnapshotToDesktopDisk();
     return true;
   } catch (err) {
-    console.warn("Storage write failed:", key, err);
-    return false;
+    console.error("Storage write failed:", key, err);
+    throw new Error(`تعذر حفظ البيانات على هذا الجهاز (${key}). أوقف العملية وأعد المحاولة.`, { cause: err });
   }
 }
 
@@ -438,8 +438,11 @@ export function adjustMockStock(productId: string, delta: number) {
             window.dispatchEvent(new CustomEvent("liv:stock-locations-updated"));
           }
         }
-      } catch {
-        // ignore split sync errors
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("تعذر حفظ البيانات على هذا الجهاز")) {
+          throw error;
+        }
+        console.warn("Stock split map could not be read; retained the product total only.", error);
       }
     }
   }
@@ -821,7 +824,12 @@ export function addMockReturn(
         });
       } else {
         adjustMockStock(item.product_id, quantity);
-        restoreBatchQuantity(item.product_id, quantity, item.batch_id);
+        restoreBatchQuantity(item.product_id, quantity, item.batch_id, {
+          label: `مرتجع من فاتورة #${invoice.sale.invoice_no}`,
+          sellPrice: Number(item.unit_price),
+          costPrice: Number(item.unit_cost ?? 0),
+          createdAt: invoice.sale.created_at,
+        });
         addMockMovement({
           product_id: item.product_id,
           movement_type: "in",
@@ -1556,7 +1564,12 @@ export function deleteMockInvoiceCompletely(
       const restoreQty = round3(unreturnedQty + defectiveReturnedQty);
       if (restoreQty > 0) {
         adjustMockStock(item.product_id, restoreQty);
-        restoreBatchQuantity(item.product_id, restoreQty, item.batch_id);
+        restoreBatchQuantity(item.product_id, restoreQty, item.batch_id, {
+          label: `إلغاء فاتورة #${invoice.sale.invoice_no}`,
+          sellPrice: Number(item.unit_price),
+          costPrice: Number(item.unit_cost ?? 0),
+          createdAt: invoice.sale.created_at,
+        });
         restoredItems++;
       }
     }

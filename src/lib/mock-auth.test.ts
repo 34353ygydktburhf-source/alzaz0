@@ -1,66 +1,74 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  ensureDesktopMockUser,
+  createLocalStaffAccount,
+  getLocalAccounts,
   getStoredMockUser,
-  loginAsMockRole,
+  loginLocalAccount,
   logoutMock,
-  PRESET_PROFILES,
+  registerLocalAccount,
+  setLocalAccountActive,
+  setStoredMockUser,
+  updateLocalAccountPassword,
 } from "./mock-auth";
 
-describe("mock auth system", () => {
+describe("local account authentication", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
-  it("starts with no user logged in", () => {
+  it("does not create a desktop owner session when no account exists", () => {
     expect(getStoredMockUser()).toBeNull();
   });
 
-  it("can log in as admin (مالك)", () => {
-    const user = loginAsMockRole("admin");
-    expect(user.role).toBe("admin");
-    expect(user.fullName).toBe(PRESET_PROFILES.admin.name);
-    expect(getStoredMockUser()?.role).toBe("admin");
+  it("requires the first local account to be the owner", async () => {
+    await expect(registerLocalAccount({ fullName: "Cashier", email: "cashier@test.local", password: "StrongPass123", role: "cashier" })).rejects.toThrow("يجب أن يكون حساب المالك");
+    expect(getLocalAccounts()).toHaveLength(0);
   });
 
-  it("can log in as manager (مدير)", () => {
-    const user = loginAsMockRole("manager");
-    expect(user.role).toBe("manager");
-    expect(user.fullName).toBe(PRESET_PROFILES.manager.name);
-    expect(getStoredMockUser()?.role).toBe("manager");
+  it("creates an owner account and stores its session only for the current session", async () => {
+    const owner = await registerLocalAccount({ fullName: "Store Owner", email: "owner@test.local", password: "StrongPass123", role: "admin" });
+    expect(getStoredMockUser()).toEqual(owner);
+    expect(sessionStorage.getItem("liv:mock-auth-user")).not.toBeNull();
+    expect(localStorage.getItem("liv:mock-auth-user")).toBeNull();
   });
 
-  it("can log in as cashier (كاشير)", () => {
-    const user = loginAsMockRole("cashier");
-    expect(user.role).toBe("cashier");
-    expect(user.fullName).toBe(PRESET_PROFILES.cashier.name);
-    expect(getStoredMockUser()?.role).toBe("cashier");
+  it("rejects a forged session that has no matching local account", () => {
+    sessionStorage.setItem("liv:mock-auth-user", JSON.stringify({ id: "forged", email: "x@test.local", fullName: "Owner", role: "admin" }));
+    expect(getStoredMockUser()).toBeNull();
+    expect(sessionStorage.getItem("liv:mock-auth-user")).toBeNull();
   });
 
-  it("supports custom name and email", () => {
-    const user = loginAsMockRole("cashier", "علي حسن", "ali@test.com");
-    expect(user.role).toBe("cashier");
-    expect(user.fullName).toBe("علي حسن");
-    expect(user.email).toBe("ali@test.com");
-    expect(getStoredMockUser()?.fullName).toBe("علي حسن");
+  it("rejects a session whose role was edited after login", async () => {
+    await registerLocalAccount({ fullName: "Store Owner", email: "owner@test.local", password: "StrongPass123", role: "admin" });
+    const current = JSON.parse(sessionStorage.getItem("liv:mock-auth-user") ?? "{}") as Record<string, unknown>;
+    sessionStorage.setItem("liv:mock-auth-user", JSON.stringify({ ...current, role: "cashier" }));
+    expect(getStoredMockUser()).toBeNull();
   });
 
-  it("can logout correctly", () => {
-    loginAsMockRole("admin");
-    expect(getStoredMockUser()).not.toBeNull();
+  it("authenticates using the account password and clears the session on logout", async () => {
+    await registerLocalAccount({ fullName: "Store Owner", email: "owner@test.local", password: "StrongPass123", role: "admin" });
+    logoutMock();
+    await expect(loginLocalAccount("owner@test.local", "wrong-password")).rejects.toThrow("كلمة المرور غير صحيحة");
+    const user = await loginLocalAccount("owner@test.local", "StrongPass123");
+    expect(getStoredMockUser()).toEqual(user);
     logoutMock();
     expect(getStoredMockUser()).toBeNull();
   });
 
-  it("creates an admin session when desktop login is bypassed", () => {
-    expect(ensureDesktopMockUser()).toMatchObject({
-      role: "admin",
-      fullName: PRESET_PROFILES.admin.name,
-    });
+  it("requires an authenticated owner before changing another account password", async () => {
+    await registerLocalAccount({ fullName: "Store Owner", email: "owner@test.local", password: "StrongPass123", role: "admin" });
+    const staff = await createLocalStaffAccount({ fullName: "Cashier", email: "cashier@test.local", password: "CashierPass123", role: "cashier" });
+    await updateLocalAccountPassword(staff.id, "ChangedPass123");
+    logoutMock();
+    await expect(updateLocalAccountPassword(staff.id, "ChangedAgain123")).rejects.toThrow("متاح لحساب المالك");
   });
 
-  it("preserves an existing session when desktop login is bypassed", () => {
-    const existing = loginAsMockRole("cashier");
-    expect(ensureDesktopMockUser()).toEqual(existing);
+  it("invalidates a session when the matching account is disabled", async () => {
+    await registerLocalAccount({ fullName: "Store Owner", email: "owner@test.local", password: "StrongPass123", role: "admin" });
+    const staff = await createLocalStaffAccount({ fullName: "Cashier", email: "cashier@test.local", password: "CashierPass123", role: "cashier" });
+    await setLocalAccountActive(staff.id, false);
+    setStoredMockUser(null);
+    await expect(loginLocalAccount("cashier@test.local", "CashierPass123")).rejects.toThrow("هذا الحساب موقوف");
   });
-});
+}

@@ -12,7 +12,6 @@ import {
   Percent,
   Printer,
   RotateCcw,
-  ScanSearch,
   Settings2,
   Store,
   SwatchBook,
@@ -41,6 +40,7 @@ import {
   applyLocalStoreSnapshot,
   collectLocalStoreSnapshot,
   isDesktopApp,
+  runLocalStoreTransaction,
   saveExportedFile,
   syncSnapshotToDesktopDisk,
   triggerDesktopBackup,
@@ -54,16 +54,6 @@ import {
   type LocalAccountPublic,
 } from "@/lib/mock-auth";
 import { storeSettingsQuery } from "@/lib/pos-data";
-import {
-  getLensSettings,
-  LENS_ENTITY_LABELS,
-  resetLensSettings,
-  saveLensSettings,
-  type LensHighlightColor,
-  type LensInspectionDepth,
-  type LivLensSettings,
-} from "@/lib/ai/lens-settings";
-import type { AiSemanticType } from "@/lib/ai/types";
 import { APP_NAME, pageMeta } from "@/lib/seo";
 import { APP_VERSION } from "@/lib/app-version";
 import {
@@ -112,7 +102,6 @@ function SettingsPage() {
 
   const [pct, setPct] = useState(String(settings.cashierMaxDiscountPercent));
   const [profile, setProfile] = useState(() => getStoreProfileSettings());
-  const [lensCfg, setLensCfg] = useState<LivLensSettings>(() => getLensSettings());
   const [desktopBackupDir, setDesktopBackupDir] = useState<string>("");
   const [desktopBackups, setDesktopBackups] = useState<DesktopBackupInfo[]>([]);
   const [restoreTarget, setRestoreTarget] = useState<DesktopBackupInfo | null>(null);
@@ -130,12 +119,6 @@ function SettingsPage() {
     void window.livDesktop.getBackupDir().then(setDesktopBackupDir);
     void window.livDesktop.listBackups().then(setDesktopBackups);
   }, []);
-
-  const updateLensCfg = (next: LivLensSettings, msg?: string) => {
-    const saved = saveLensSettings(next);
-    setLensCfg(saved);
-    if (msg) toast.success(msg);
-  };
 
   const saveDiscount = useMutation({
     mutationFn: async () => {
@@ -204,6 +187,10 @@ function SettingsPage() {
     const nowIso = new Date().toISOString();
     const fileName = `liv-backup-${nowIso.replace(/[:.]/g, "-")}-manual.json`;
     const snapshot = collectLocalStoreSnapshot();
+    // Credentials and device-local accounts are never transferred in portable exports.
+    delete snapshot["liv:local-accounts-v1"];
+    delete snapshot["liv:mock-auth-user"];
+    delete snapshot["liv:remembered-login-v1"];
     const payload = {
       app: "LIV Cashier",
       version: 1,
@@ -271,10 +258,9 @@ function SettingsPage() {
             if (typeof v === "string") cleanSnap[k] = v;
             else if (v !== null && v !== undefined) cleanSnap[k] = JSON.stringify(v);
           }
-          applyLocalStoreSnapshot(cleanSnap);
+          await runLocalStoreTransaction(() => applyLocalStoreSnapshot(cleanSnap));
           setProfile(getStoreProfileSettings());
           setLocalAccounts(getLocalAccounts());
-          await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
           toast.success("تمت استعادة النسخة الاحتياطية الكاملة — جاري تحديث الشاشة...");
           setTimeout(() => window.location.reload(), 600);
@@ -282,17 +268,15 @@ function SettingsPage() {
         }
 
         if (hasLegacyFields) {
-          if (parsed.storeProfile && typeof parsed.storeProfile === "object") {
-            saveStoreProfileSettings({
-              ...DEFAULT_STORE_PROFILE,
-              ...(parsed.storeProfile as Record<string, unknown>),
-            });
-            setProfile(getStoreProfileSettings());
-          }
-          try {
-            if (typeof parsed.rolePermissions === "string") {
-              localStorage.setItem("liv:role-permissions-v1", parsed.rolePermissions);
-            } else if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
+          await runLocalStoreTransaction(() => {
+            if (parsed.storeProfile && typeof parsed.storeProfile === "object") {
+              saveStoreProfileSettings({
+                ...DEFAULT_STORE_PROFILE,
+                ...(parsed.storeProfile as Record<string, unknown>),
+              });
+            }
+
+            if (parsed.rolePermissions && typeof parsed.rolePermissions === "object") {
               localStorage.setItem("liv:role-permissions-v1", JSON.stringify(parsed.rolePermissions));
             }
             if (typeof parsed.staffList === "string") {
@@ -300,11 +284,9 @@ function SettingsPage() {
             } else if (parsed.staffList && typeof parsed.staffList === "object") {
               localStorage.setItem("liv:staff-directory-v1", JSON.stringify(parsed.staffList));
             }
-          } catch {
-            // ignore storage errors
-          }
+          });
+          setProfile(getStoreProfileSettings());
           setLocalAccounts(getLocalAccounts());
-          await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
           toast.success("تمت استعادة إعدادات النسخة الاحتياطية — جاري تحديث الشاشة...");
           setTimeout(() => window.location.reload(), 600);
@@ -319,10 +301,9 @@ function SettingsPage() {
           for (const k of rawSnapshotKeys) {
             cleanSnap[k] = String(parsed[k]);
           }
-          applyLocalStoreSnapshot(cleanSnap);
+          await runLocalStoreTransaction(() => applyLocalStoreSnapshot(cleanSnap));
           setProfile(getStoreProfileSettings());
           setLocalAccounts(getLocalAccounts());
-          await syncSnapshotToDesktopDisk();
           void qc.invalidateQueries();
           toast.success("تمت استعادة بيانات النسخة الاحتياطية — جاري تحديث الشاشة...");
           setTimeout(() => window.location.reload(), 600);
@@ -1093,7 +1074,6 @@ function SettingsPage() {
           )}
         </TabsContent>
 
-        {/* Tab 4: LIV Lens & AI Settings */}
 
         {/* Tab 5: Embedded Component Library */}
 
