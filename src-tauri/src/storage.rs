@@ -68,7 +68,7 @@ impl DesktopStorageManager {
         let data_dir = app_data_dir.join("data");
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
-        let config_file = app_data_dir.join("desktop-config.json");
+        let config_file = data_dir.join("desktop-config.json");
         fs::create_dir_all(&data_dir).map_err(|e| format!("تعذر إنشاء مجلد بيانات التطبيق: {e}"))?;
 
         let manager = Self {
@@ -106,7 +106,7 @@ impl DesktopStorageManager {
 
         let count: i64 = conn
             .query_row("SELECT COUNT(*) FROM kv_store", [], |row| row.get(0))
-            .unwrap_or(0);
+            .map_err(|e| format!("تعذر فحص قاعدة بيانات التطبيق قبل ترحيل البيانات: {e}"))?;
 
         if count == 0 && self.legacy_store_file.exists() {
             if let Ok(raw) = fs::read_to_string(&self.legacy_store_file) {
