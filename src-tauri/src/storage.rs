@@ -326,8 +326,7 @@ impl DesktopStorageManager {
                 let mut stmt = tx.prepare("SELECT key FROM kv_store")?;
                 let keys = stmt
                     .query_map([], |row| row.get::<_, String>(0))?
-                    .flatten()
-                    .collect();
+                    .collect::<rusqlite::Result<Vec<String>>>()?;
                 keys
             };
             let incoming_keys: HashSet<&String> = snapshot.keys().collect();
