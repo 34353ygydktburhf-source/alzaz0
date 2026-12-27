@@ -120,11 +120,15 @@ async function prepareDesktopAppClose(): Promise<void> {
     }
     await desktop.completeAppClose();
   } catch (error) {
-    window.dispatchEvent(new Event("liv:close-cancelled"));
+    let nativeCloseReset = false;
     try {
       await desktop.cancelAppClose();
+      nativeCloseReset = true;
     } catch {
-      // The native close guard remains active; the user can retry the close request.
+      // Keep the UI locked when the native close guard could not be reset safely.
+    }
+    if (nativeCloseReset) {
+      window.dispatchEvent(new Event("liv:close-cancelled"));
     }
     const message = error instanceof Error ? error.message : String(error);
     window.alert(`لم يتم إغلاق LIV Cashier حفاظًا على بياناتك.\\n${message}`);
