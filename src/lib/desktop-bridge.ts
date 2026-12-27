@@ -153,29 +153,25 @@ export async function hydrateFromDesktopDisk(): Promise<boolean> {
 }
 
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-let syncInFlight = false;
-let syncPendingAgain = false;
+// Serialize writes. A caller that arrives during a write waits for its own follow-up
+// snapshot to reach disk instead of receiving a premature success from the first write.
+let syncQueue: Promise<boolean> = Promise.resolve(true);
 
-async function runDiskSyncNow(): Promise<boolean> {
-  if (!isDesktopApp() || !window.livDesktop) return false;
-  if (syncInFlight) {
-    syncPendingAgain = true;
-    return true;
-  }
-  syncInFlight = true;
-  try {
-    const snapshot = collectLocalStoreSnapshot();
-    const res = await window.livDesktop.saveStoreData(snapshot);
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    syncInFlight = false;
-    if (syncPendingAgain) {
-      syncPendingAgain = false;
-      void runDiskSyncNow();
-    }
-  }
+function runDiskSyncNow(): Promise<boolean> {
+  const task = syncQueue
+    .catch(() => false)
+    .then(async () => {
+      if (!isDesktopApp() || !window.livDesktop) return false;
+      try {
+        const snapshot = collectLocalStoreSnapshot();
+        const result = await window.livDesktop.saveStoreData(snapshot);
+        return result.ok;
+      } catch {
+        return false;
+      }
+    });
+  syncQueue = task;
+  return task;
 }
 
 /** Persists all local data to the Windows disk store (debounced 300ms + single-flight to prevent UI lag). */
