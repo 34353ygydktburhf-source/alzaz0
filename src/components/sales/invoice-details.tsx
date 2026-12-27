@@ -88,7 +88,7 @@ export function InvoiceDetailsDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl flex max-h-[90dvh] flex-col overflow-hidden">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <DialogTitle>
@@ -129,7 +129,7 @@ export function InvoiceDetailsDialog({
         )}
 
         {data && (
-          <div className="grid max-h-[65vh] gap-4 overflow-y-auto scrollbar-thin">
+          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain pe-1 scrollbar-thin">
             {/* Top Summary Metadata Grid */}
             <div className="rounded-xl border border-border bg-surface-subtle/40 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
