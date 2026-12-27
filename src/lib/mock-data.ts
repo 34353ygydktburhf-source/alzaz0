@@ -1407,7 +1407,6 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
   // 5. Remove related inventory movements ("مبيعات فاتورة #X")
   if (targetNo !== undefined) {
     const moves = getMockMovements();
-    const moves = getMockMovements();
     const targetNoText = String(targetNo);
     const nextMoves = moves.filter((move) => {
       if (!move.reason || !move.reason.includes("فاتورة")) return true;
