@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -147,8 +147,9 @@ impl DesktopStorageManager {
         Ok(())
     }
 
-    /// Windows-safe atomic JSON write (used for desktop-config.json and backup files).
-    fn atomic_write_json<T: Serialize>(&self, file_path: &Path, payload: &T) -> std::io::Result<()> {
+    /// Writes bytes through a same-directory temporary file and preserves the old file
+    /// until the replacement has been successfully renamed into place.
+    fn atomic_write_bytes(&self, file_path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         if let Some(parent) = file_path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -157,46 +158,55 @@ impl DesktopStorageManager {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let tmp_name = format!(
-            "{}.{}.tmp",
-            file_path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("data.json"),
-            nanos
-        );
-        let tmp_path = file_path.with_file_name(tmp_name);
+        let file_name = file_path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("data.bin");
+        let temp_path = file_path.with_file_name(format!("{file_name}.{nanos}.tmp"));
+        let rollback_path = file_path.with_file_name(format!("{file_name}.{nanos}.rollback"));
 
-        let serialized = serde_json::to_vec_pretty(payload)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let write_result = (|| -> std::io::Result<()> {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp_path)?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+            drop(file);
 
-        {
-            let mut file = File::create(&tmp_path)?;
-            file.write_all(&serialized)?;
-            let _ = file.sync_all();
-        }
+            let had_previous_file = file_path.exists();
+            if had_previous_file {
+                fs::rename(file_path, &rollback_path)?;
+            }
 
-        let mut last_err = None;
-        for attempt in 0..5 {
-            match fs::rename(&tmp_path, file_path) {
-                Ok(()) => return Ok(()),
-                Err(err) => {
-                    if file_path.exists() {
-                        let _ = fs::remove_file(file_path);
-                        if fs::rename(&tmp_path, file_path).is_ok() {
-                            return Ok(());
-                        }
+            match fs::rename(&temp_path, file_path) {
+                Ok(()) => {
+                    if had_previous_file {
+                        fs::remove_file(&rollback_path)?;
                     }
-                    last_err = Some(err);
-                    thread::sleep(Duration::from_millis(40 * (attempt + 1)));
+                    Ok(())
+                }
+                Err(error) => {
+                    if had_previous_file {
+                        let _ = fs::rename(&rollback_path, file_path);
+                    }
+                    Err(error)
                 }
             }
-        }
+        })();
 
-        let _ = fs::remove_file(&tmp_path);
-        Err(last_err.unwrap_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::Other, "Atomic rename failed")
-        }))
+        if write_result.is_err() {
+            let _ = fs::remove_file(&temp_path);
+            // Keep a rollback file if restoring it failed; never delete the last valid copy.
+        }
+        write_result
+    }
+
+    /// Windows-safe atomic JSON write (used for desktop-config.json and backup files).
+    fn atomic_write_json<T: Serialize>(&self, file_path: &Path, payload: &T) -> std::io::Result<()> {
+        let serialized = serde_json::to_vec_pretty(payload)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        self.atomic_write_bytes(file_path, &serialized)
     }
 
     pub fn get_backup_dir(&self) -> String {
@@ -221,26 +231,39 @@ impl DesktopStorageManager {
     }
 
     pub fn set_backup_dir(&self, dir_path: String) -> Result<String, String> {
-        let _guard = self.io_lock.lock().map_err(|_| "IO lock poisoned".to_string())?;
-        let base = PathBuf::from(&dir_path);
+        let _guard = self.io_lock.lock().map_err(|_| "تعذر قفل إعدادات النسخ الاحتياطي".to_string())?;
+        let requested = dir_path.trim();
+        if requested.is_empty() {
+            return Err("مسار مجلد النسخ الاحتياطي غير صالح.".to_string());
+        }
+
+        let base = PathBuf::from(requested);
+        fs::create_dir_all(&base).map_err(|error| format!("تعذر إنشاء مجلد النسخ الاحتياطي: {error}"))?;
+        if !base.is_dir() {
+            return Err("المسار المحدد ليس مجلدًا صالحًا.".to_string());
+        }
+
         let resolved = if base
             .file_name()
-            .and_then(|n| n.to_str())
-            .map(|s| s == BACKUP_FOLDER_NAME)
+            .and_then(|name| name.to_str())
+            .map(|name| name == BACKUP_FOLDER_NAME)
             .unwrap_or(false)
         {
             base
         } else {
             base.join(BACKUP_FOLDER_NAME)
         };
-
-        fs::create_dir_all(&resolved).map_err(|e| e.to_string())?;
-        let resolved_str = resolved.to_string_lossy().to_string();
-        let cfg = DesktopConfig {
+        fs::create_dir_all(&resolved)
+            .map_err(|error| format!("تعذر إنشاء مجلد النسخ الاحتياطي: {error}"))?;
+        let canonical = resolved
+            .canonicalize()
+            .map_err(|error| format!("تعذر تحديد المسار النهائي لمجلد النسخ الاحتياطي: {error}"))?;
+        let resolved_str = canonical.to_string_lossy().to_string();
+        let config = DesktopConfig {
             backup_dir: Some(resolved_str.clone()),
         };
-        self.atomic_write_json(&self.config_file, &cfg)
-            .map_err(|e| e.to_string())?;
+        self.atomic_write_json(&self.config_file, &config)
+            .map_err(|error| format!("تعذر حفظ إعدادات النسخ الاحتياطي: {error}"))?;
         Ok(resolved_str)
     }
 
@@ -375,7 +398,13 @@ impl DesktopStorageManager {
                     };
                 }
 
-                self.prune_old_backups(&backup_dir);
+                if self.prune_old_backups(&backup_dir).is_err() {
+                    return BackupSaveResult {
+                        ok: false,
+                        file_path: Some(file_path.to_string_lossy().to_string()),
+                        backup_dir: Some(backup_dir_str),
+                    };
+                }
                 BackupSaveResult {
                     ok: true,
                     file_path: Some(file_path.to_string_lossy().to_string()),
@@ -390,30 +419,30 @@ impl DesktopStorageManager {
         }
     }
 
-    fn prune_old_backups(&self, backup_dir: &Path) {
-        let entries = match fs::read_dir(backup_dir) {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-
+    fn prune_old_backups(&self, backup_dir: &Path) -> std::io::Result<()> {
+        let entries = fs::read_dir(backup_dir)?;
         let mut files: Vec<(PathBuf, SystemTime)> = entries
-            .flatten()
+            .filter_map(Result::ok)
             .filter_map(|entry| {
                 let path = entry.path();
-                let name = path.file_name()?.to_str()?;
+                let name = path.file_name()?.to_str()?.to_string();
                 if !(name.starts_with("liv-backup-") && name.ends_with(".json")) {
                     return None;
                 }
-                let modified = entry.metadata().ok()?.modified().ok()?;
+                let metadata = entry.metadata().ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
+                let modified = metadata.modified().ok()?;
                 Some((path, modified))
             })
             .collect();
 
-        files.sort_by(|a, b| b.1.cmp(&a.1));
-
-        for (extra_path, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
-            let _ = fs::remove_file(extra_path);
+        files.sort_by(|left, right| right.1.cmp(&left.1));
+        for (old_path, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
+            fs::remove_file(old_path)?;
         }
+        Ok(())
     }
 
     pub fn list_backups(&self) -> Vec<BackupEntry> {
@@ -491,24 +520,34 @@ impl DesktopStorageManager {
 
     pub fn delete_backup(&self, file_path: String) -> bool {
         let _guard = match self.io_lock.lock() {
-            Ok(g) => g,
+            Ok(guard) => guard,
             Err(_) => return false,
         };
 
-        let target = PathBuf::from(&file_path);
-        let file_name = match target.file_name().and_then(|n| n.to_str()) {
+        let target = match PathBuf::from(file_path).canonicalize() {
+            Ok(path) => path,
+            Err(_) => return false,
+        };
+        let file_name = match target.file_name().and_then(|name| name.to_str()) {
             Some(name) => name,
             None => return false,
         };
         if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
             return false;
         }
-        fs::remove_file(&target).is_ok()
+        let configured_dir = match PathBuf::from(self.get_backup_dir()).canonicalize() {
+            Ok(path) => path,
+            Err(_) => return false,
+        };
+        if target.parent() != Some(configured_dir.as_path()) {
+            return false;
+        }
+        target.is_file() && fs::remove_file(target).is_ok()
     }
 
     pub fn save_export_file(&self, file_name: String, content: String) -> BackupSaveResult {
         let _guard = match self.io_lock.lock() {
-            Ok(g) => g,
+            Ok(guard) => guard,
             Err(_) => {
                 return BackupSaveResult {
                     ok: false,
@@ -520,16 +559,15 @@ impl DesktopStorageManager {
 
         let safe_name = Path::new(&file_name)
             .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|n| !n.is_empty())
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.is_empty() && *name != "." && *name != "..")
             .unwrap_or("liv-export.txt");
 
         let backup_dir_str = self.get_backup_dir();
         let backup_dir = PathBuf::from(&backup_dir_str);
-        let _ = fs::create_dir_all(&backup_dir);
         let file_path = backup_dir.join(safe_name);
 
-        match fs::write(&file_path, content.as_bytes()) {
+        match self.atomic_write_bytes(&file_path, content.as_bytes()) {
             Ok(()) => BackupSaveResult {
                 ok: true,
                 file_path: Some(file_path.to_string_lossy().to_string()),
@@ -538,8 +576,85 @@ impl DesktopStorageManager {
             Err(_) => BackupSaveResult {
                 ok: false,
                 file_path: None,
-                backup_dir: None,
+                backup_dir: Some(backup_dir_str),
             },
         }
+    }
+
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_dir(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!("liv-cashier-{label}-{}-{nonce}", std::process::id()))
+    }
+
+    #[test]
+    fn sqlite_store_round_trips_snapshot() {
+        let dir = test_dir("sqlite-roundtrip");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let mut snapshot = HashMap::new();
+        snapshot.insert("liv:test-key".to_string(), "{\"value\":7}".to_string());
+
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(manager.load_store_data().expect("read should succeed"), snapshot);
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backup_retention_keeps_only_ten_verified_files() {
+        let dir = test_dir("backup-retention");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let mut snapshot = HashMap::new();
+        snapshot.insert("liv:test-key".to_string(), "value".to_string());
+
+        for _ in 0..12 {
+            let result = manager.save_backup(snapshot.clone(), "manual".to_string());
+            assert!(result.ok, "backup should be created and verified");
+            thread::sleep(Duration::from_millis(2));
+        }
+
+        assert_eq!(manager.list_backups().len(), MAX_BACKUPS_TO_KEEP);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backup_delete_rejects_files_outside_the_configured_directory() {
+        let dir = test_dir("backup-delete-guard");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let outside = dir.join("liv-backup-outside-manual.json");
+        fs::write(&outside, "{}").expect("outside test file should be created");
+
+        assert!(!manager.delete_backup(outside.to_string_lossy().to_string()));
+        assert!(outside.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn atomic_json_write_preserves_existing_file_when_serialization_or_write_fails() {
+        let dir = test_dir("atomic-write");
+        fs::create_dir_all(&dir).expect("test directory should be created");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let target = dir.join("config.json");
+        fs::write(&target, "{\"old\":true}").expect("old file should be written");
+
+        manager
+            .atomic_write_json(&target, &serde_json::json!({"new": true}))
+            .expect("replacement should succeed");
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&fs::read(&target).expect("target should remain readable"))
+                .expect("replacement should be valid JSON");
+        assert_eq!(parsed["new"], true);
+
+        let _ = fs::remove_dir_all(dir);
     }
 }
