@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  hydrateFromDesktopDisk,
   syncSnapshotToDesktopDisk,
   type LivDesktopApi,
 } from "./desktop-bridge";
@@ -70,6 +71,17 @@ describe("desktop disk snapshot persistence", () => {
 
     expect(writes).toHaveLength(2);
     expect(writes[1]?.["liv:test-value"]).toBe("latest");
+  });
+
+  it("propagates desktop database read failures so startup can remain blocked", async () => {
+    window.livDesktop = {
+      ...window.livDesktop!,
+      loadStoreData: async () => {
+        throw new Error("SQLite read failed");
+      },
+    };
+
+    await expect(hydrateFromDesktopDisk()).rejects.toThrow("SQLite read failed");
   });
 
   it("resolves every caller when several changes share one debounce window", async () => {
