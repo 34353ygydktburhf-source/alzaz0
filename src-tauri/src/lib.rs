@@ -18,9 +18,7 @@ struct AppState {
 }
 
 #[tauri::command]
-async fn load_store_data(
-    state: State<'_, AppState>,
-) -> Result<HashMap<String, String>, String> {
+async fn load_store_data(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.load_store_data())
         .await
@@ -97,10 +95,9 @@ async fn choose_backup_dir(
 
     let path_str = folder_path.to_string();
     let storage = Arc::clone(&state.storage);
-    let resolved =
-        tauri::async_runtime::spawn_blocking(move || storage.set_backup_dir(path_str))
-            .await
-            .map_err(|e| e.to_string())??;
+    let resolved = tauri::async_runtime::spawn_blocking(move || storage.set_backup_dir(path_str))
+        .await
+        .map_err(|e| e.to_string())??;
 
     Ok(Some(resolved))
 }
@@ -172,7 +169,9 @@ fn complete_app_close(
 ) -> Result<(), String> {
     state.allow_close_after_backup.store(true, Ordering::SeqCst);
     window.close().map_err(|error| {
-        state.allow_close_after_backup.store(false, Ordering::SeqCst);
+        state
+            .allow_close_after_backup
+            .store(false, Ordering::SeqCst);
         format!("تعذر إغلاق نافذة التطبيق بعد النسخ الاحتياطي: {error}")
     })
 }
@@ -180,8 +179,12 @@ fn complete_app_close(
 /// Resets the close handshake when persistence or backup verification fails.
 #[tauri::command]
 fn cancel_app_close(state: State<'_, AppState>) {
-    state.close_backup_in_progress.store(false, Ordering::SeqCst);
-    state.allow_close_after_backup.store(false, Ordering::SeqCst);
+    state
+        .close_backup_in_progress
+        .store(false, Ordering::SeqCst);
+    state
+        .allow_close_after_backup
+        .store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
