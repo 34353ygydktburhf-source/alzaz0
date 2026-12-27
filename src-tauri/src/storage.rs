@@ -68,7 +68,7 @@ impl DesktopStorageManager {
         let data_dir = app_data_dir.join("data");
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
-        let config_file = data_dir.join("desktop-config.json");
+        let config_file = app_data_dir.join("desktop-config.json");
         fs::create_dir_all(&data_dir).map_err(|e| format!("تعذر إنشاء مجلد بيانات التطبيق: {e}"))?;
 
         let manager = Self {
