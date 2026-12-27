@@ -1,5 +1,10 @@
 import { round2 } from "@/lib/pos";
-import { addMockExpense, type ExpenseRecord } from "@/lib/mock-data";
+import {
+  addMockExpense,
+  deleteMockExpense,
+  getMockExpenses,
+  type ExpenseRecord,
+} from "@/lib/mock-data";
 import { isDesktopApp, syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 
 export type TreasuryAccount = "cash" | "wallet" | "machine";
@@ -321,7 +326,12 @@ export async function addTreasuryEventDurable(
 
   try {
     const event = addTreasuryEvent(input);
-    if (mirroredExpense) addMockExpense(mirroredExpense);
+    if (mirroredExpense) {
+      addMockExpense({
+        ...mirroredExpense,
+        treasury_event_id: event.id,
+      });
+    }
 
     if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
       throw new Error("تعذر تأكيد حفظ حركة الخزينة على قاعدة البيانات المحلية.");
@@ -410,6 +420,58 @@ export async function voidTreasuryEventDurable(
     throw new Error("تعذر حفظ الإلغاء أو تأكيد استعادة الحركة السابقة على القرص.");
   }
   throw new Error("تعذر حفظ إلغاء الحركة على قاعدة البيانات المحلية؛ لم يتم اعتماد الإلغاء.");
+}
+
+/**
+ * Reverses a POS expense/deposit mirror and its treasury event as one durable operation.
+ * This prevents the expense screen from changing drawer reports while leaving a live
+ * treasury balance entry behind.
+ */
+export async function voidTreasuryEventAndExpenseDurable(
+  eventId: string,
+  expenseId: string,
+  reason: string,
+  actor: string,
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+
+  const event = getTreasuryEvents().find((entry) => entry.id === eventId);
+  const expense = getMockExpenses().find((entry) => entry.id === expenseId);
+  if (
+    !event ||
+    event.voided_at ||
+    !expense ||
+    expense.treasury_event_id !== eventId
+  ) {
+    return false;
+  }
+
+  const previousEvents = localStorage.getItem(EVENTS_KEY);
+  const previousExpenses = localStorage.getItem("liv:mock-expenses");
+
+  try {
+    if (!voidTreasuryEvent(eventId, reason, actor)) {
+      throw new Error("تعذر تسجيل إلغاء حركة الخزينة.");
+    }
+    if (!deleteMockExpense(expenseId)) {
+      throw new Error("تعذر إزالة سجل المصروف المرتبط بالحركة.");
+    }
+
+    if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+      throw new Error("تعذر تأكيد إلغاء المصروف وحركة الخزينة على القرص.");
+    }
+    return true;
+  } catch (error) {
+    restoreStorageValue(EVENTS_KEY, previousEvents);
+    restoreStorageValue("liv:mock-expenses", previousExpenses);
+
+    if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+      throw new Error(
+        "فشل الإلغاء، كما تعذر تأكيد استعادة الدفاتر السابقة على القرص. أوقف العمليات وراجع النسخة الاحتياطية.",
+      );
+    }
+    throw error instanceof Error ? error : new Error("تعذر إلغاء المصروف وحركة الخزينة.");
+  }
 }
 
 /** Backward-compatible name; this now creates an auditable void instead of erasing history. */
