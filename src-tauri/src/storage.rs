@@ -547,7 +547,11 @@ impl DesktopStorageManager {
         for entry in entries {
             let entry = entry?;
             let path = entry.path();
-            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+            let Some(file_name) = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map(str::to_string)
+            else {
                 continue;
             };
             if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
@@ -559,7 +563,7 @@ impl DesktopStorageManager {
                 continue;
             }
             let modified = metadata.modified()?;
-            files.push((path, modified, file_name.to_string()));
+            files.push((path, modified, file_name));
         }
 
         // Break ties deterministically using the timestamped backup file name.
