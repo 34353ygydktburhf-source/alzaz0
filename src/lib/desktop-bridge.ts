@@ -153,6 +153,7 @@ export async function hydrateFromDesktopDisk(): Promise<boolean> {
 }
 
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let syncWaiters: Array<(ok: boolean) => void> = [];
 // Serialize writes. A caller that arrives during a write waits for its own follow-up
 // snapshot to reach disk instead of receiving a premature success from the first write.
 let syncQueue: Promise<boolean> = Promise.resolve(true);
@@ -174,16 +175,21 @@ function runDiskSyncNow(): Promise<boolean> {
   return task;
 }
 
-/** Persists all local data to the Windows disk store (debounced 300ms + single-flight to prevent UI lag). */
+/** Persists the latest local snapshot; every coalesced caller resolves from the same completed write. */
 export function syncSnapshotToDesktopDisk(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return Promise.resolve(false);
-  if (syncDebounceTimer) {
-    clearTimeout(syncDebounceTimer);
-  }
+
   return new Promise((resolve) => {
+    syncWaiters.push(resolve);
+    if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
     syncDebounceTimer = setTimeout(() => {
       syncDebounceTimer = null;
-      void runDiskSyncNow().then(resolve);
+      const waiters = syncWaiters;
+      syncWaiters = [];
+      void runDiskSyncNow().then(
+        (ok) => waiters.forEach((finish) => finish(ok)),
+        () => waiters.forEach((finish) => finish(false)),
+      );
     }, 300);
   });
 }
