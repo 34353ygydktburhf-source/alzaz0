@@ -310,7 +310,7 @@ export function MachineTransactionDialog({
   const totalFromCustomer = round2(amount + fee);
   const insufficientMachine = amount > 0 && nextMachine < 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل قيمة المعاملة");
@@ -498,7 +498,7 @@ export function QuickTreasuryEntryDialog({
 
   const amount = Math.max(0, Number(amountStr) || 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
