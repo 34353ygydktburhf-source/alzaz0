@@ -185,18 +185,18 @@ describe("durable treasury operation wrappers", () => {
       },
     );
     const expense = getMockExpenses().find((entry) => entry.treasury_event_id === event.id);
-    expect(expense).toBeTruthy();
+    if (!expense) throw new Error("The mirrored expense should be linked to its treasury event.");
 
     expect(
       await voidTreasuryEventAndExpenseDurable(
         event.id,
-        expense!.id,
+        expense.id,
         "خطأ في التسجيل",
         "المالك",
       ),
     ).toBe(true);
 
-    expect(getMockExpenses().some((entry) => entry.id === expense!.id)).toBe(false);
+    expect(getMockExpenses().some((entry) => entry.id === expense.id)).toBe(false);
     expect(getTreasuryEvents().find((entry) => entry.id === event.id)).toMatchObject({
       void_reason: "خطأ في التسجيل",
       voided_by: "المالك",
