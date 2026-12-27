@@ -46,6 +46,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const roles = useMemo(() => staff?.roles ?? [], [staff?.roles]);
   const handleOpenSearch = useCallback(() => setSearchOpen(true), []);
   const { data: heldSales = [] } = useQuery(heldSalesQuery);
@@ -54,6 +55,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     notifyDesktopPendingExit(heldSales.length);
   }, [heldSales.length]);
+
+  // Block new POS actions while the native close handler is saving the final snapshot.
+  useEffect(() => {
+    const onPreparing = () => setIsClosing(true);
+    const onCancelled = () => setIsClosing(false);
+    window.addEventListener("liv:close-preparing", onPreparing);
+    window.addEventListener("liv:close-cancelled", onCancelled);
+    return () => {
+      window.removeEventListener("liv:close-preparing", onPreparing);
+      window.removeEventListener("liv:close-cancelled", onCancelled);
+    };
+  }, []);
 
   // Desktop mode: create a baseline backup only when none exists; later backups
   // run every 35 minutes only when local data has changed.
@@ -138,6 +151,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Global POS shortcut.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isClosing) return;
       if (e.key === "F2") {
         e.preventDefault();
         void navigate({ to: "/pos" });
@@ -145,9 +159,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
+  }, [navigate, isClosing]);
 
   return (
+    <>
       <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
         <MemoizedSidebar roles={roles} staff={staff} />
         <SidebarInset className="min-w-0 bg-background">
@@ -156,6 +171,23 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarInset>
         <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
         <FloatingCalculator />
-    </SidebarProvider>
+      </SidebarProvider>
+      {isClosing && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/90 p-6 backdrop-blur-sm"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-xl">
+            <div className="mx-auto mb-4 size-8 animate-spin rounded-full border-4 border-primary/20 border-t-primary" />
+            <h2 className="text-base font-black text-foreground">جارٍ حفظ بيانات النظام</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              يتم حفظ قاعدة البيانات وإنشاء نسخة احتياطية نهائية. لا تغلق التطبيق أو تفصل الجهاز الآن.
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
