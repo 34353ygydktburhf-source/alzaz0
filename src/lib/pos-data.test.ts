@@ -79,7 +79,7 @@ describe("local shift close reconciliation", () => {
 
   it("rejects negative actual balances before closing a shift", async () => {
     await expect(closeShift(-1, "اختبار")).rejects.toThrow("النقدية الفعلية");
-    await expect(closeShift(0, "اختبار", -1, 0)).rejects.toThrow("المحفظة الفعلية");
-    await expect(closeShift(0, "اختبار", 0, -1)).rejects.toThrow("المكنة الفعلية");
+    await expect(closeShift(0, "اختبار", -1, 0)).rejects.toThrow("رصيد المحفظة الفعلي");
+    await expect(closeShift(0, "اختبار", 0, -1)).rejects.toThrow("رصيد المكنة الفعلي");
   });
 });
