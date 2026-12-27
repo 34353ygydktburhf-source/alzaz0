@@ -1,6 +1,6 @@
 {
   "name": "liv-cashier",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "LIV Cashier Desktop POS & Store Management (Rust / Tauri v2)",
   "author": "LIV Cashier",
   "private": true,
@@ -18,7 +18,9 @@
     "test:watch": "vitest",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build",
+    "pretauri:build": "node scripts/sync-tauri-version.mjs",
+    "desktop:pack": "npm run tauri:build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-tauri-windows-archives.ps1"
   },
   "overrides": {
     "rolldown": "1.2.1",
