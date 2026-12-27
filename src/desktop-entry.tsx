@@ -93,7 +93,13 @@ async function bootstrapDesktop() {
 
   try {
     await hydrateFromDesktopDisk();
+    await window.livDesktop?.markDesktopReady();
   } catch (error) {
+    try {
+      await window.livDesktop?.markDesktopLoadFailed();
+    } catch {
+      // Keep the diagnostic screen visible even if the status update cannot be sent.
+    }
     const message = error instanceof Error ? error.message : String(error);
     createRoot(rootEl).render(<DesktopStorageLoadFailure message={message} />);
     return;
