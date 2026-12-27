@@ -8,7 +8,12 @@ import { getMockReturns } from "@/lib/mock-data";
 import { getMockExpenses } from "@/lib/mock-data";
 import { getMockCustomerPayments, getMockSupplierPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
-import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
+import {
+  MachineTransactionDialog,
+  QuickTreasuryEntryDialog,
+  TreasuryHistoryDialog,
+  WalletTransferDialog,
+} from "@/components/pos/treasury-dialogs";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { getStoredCategoryIcon } from "@/lib/product-icons";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -34,6 +39,7 @@ import {
   RotateCcw,
   Scale,
   Banknote,
+  History,
   Wallet,
   Smartphone,
   Landmark,
@@ -319,6 +325,7 @@ function Register({ shift }: { shift: Shift }) {
   const { data: sales = [] } = useQuery(shiftSalesQuery(shift.id));
   const { data: heldSales = [] } = useQuery(heldSalesQuery);
   const roles = staff?.roles ?? [];
+  const canManageExpenses = hasRolePermission(roles, "manage_expenses");
   const cartKey = `liv-pos-cart:${staff?.id ?? "anon"}`;
 
   const { state: sidebarState, toggleSidebar } = useSidebar();
@@ -328,6 +335,7 @@ function Register({ shift }: { shift: Shift }) {
   const [treasuryDialog, setTreasuryDialog] = useState<null | "wallet" | "machine" | "entry">(null);
   const [quickOpsTab, setQuickOpsTab] = useState<QuickOperationTab | null>(null);
   const [treasuryVersion, setTreasuryVersion] = useState(0);
+  const [treasuryHistoryOpen, setTreasuryHistoryOpen] = useState(false);
   const [pinnedCats, setPinnedCats] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -953,6 +961,15 @@ function Register({ shift }: { shift: Shift }) {
                 <Smartphone className="size-4 text-foreground/80 shrink-0" />
                 <span className="text-muted-foreground font-semibold">المكنة</span>
                 <Money value={liveMachine} className="text-xs font-bold text-foreground" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setTreasuryHistoryOpen(true)}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition-colors hover:bg-accent"
+                title="سجل حركات الخزينة والماكينة"
+              >
+                <History className="size-3.5" />
+                <span>السجل</span>
               </button>
               <MetricInfo
                 title="رصيد المكنة"
@@ -1714,6 +1731,13 @@ function Register({ shift }: { shift: Shift }) {
           onAdd={handleAddQuickItem}
         />
       )}
+      <TreasuryHistoryDialog
+        open={treasuryHistoryOpen}
+        onOpenChange={setTreasuryHistoryOpen}
+        canVoid={canManageExpenses}
+        actorName={staff?.fullName ?? "إدارة النظام"}
+        onSaved={refreshTreasury}
+      />
       <MachineTransactionDialog
         open={treasuryDialog === "machine"}
         onOpenChange={(o) => !o && setTreasuryDialog(null)}
@@ -1743,7 +1767,7 @@ function Register({ shift }: { shift: Shift }) {
         cashierName={staff?.fullName ?? "الكاشير"}
         onAddQuickItem={handleAddQuickItem}
         onSaved={refreshTreasury}
-        canManageExpenses={hasRolePermission(staff?.roles ?? [], "manage_expenses")}
+        canManageExpenses={canManageExpenses}
       />
       <CashDrawerDialog
         open={drawerDetailsOpen}
