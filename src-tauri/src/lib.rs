@@ -148,7 +148,9 @@ fn set_pending_exit_state(state: State<'_, AppState>, pending_count: Option<usiz
         state.pending_exit_count.store(count, Ordering::SeqCst);
         state.pending_exit_state_known.store(true, Ordering::SeqCst);
     } else {
-        state.pending_exit_state_known.store(false, Ordering::SeqCst);
+        state
+            .pending_exit_state_known
+            .store(false, Ordering::SeqCst);
     }
 }
 
@@ -181,7 +183,9 @@ fn complete_app_close(
     }
 
     if !state.pending_exit_state_known.load(Ordering::SeqCst) {
-        state.close_backup_in_progress.store(false, Ordering::SeqCst);
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
         return Err(
             "تعذر التحقق من الفواتير المعلقة. انتظر اكتمال تحميل بيانات الوردية ثم حاول مرة أخرى."
                 .to_string(),
