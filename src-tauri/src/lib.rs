@@ -11,6 +11,7 @@ use tauri_plugin_opener::OpenerExt;
 struct AppState {
     storage: Arc<DesktopStorageManager>,
     pending_exit_count: Arc<AtomicUsize>,
+    pending_exit_state_known: Arc<AtomicBool>,
     allow_close_after_backup: Arc<AtomicBool>,
     close_backup_in_progress: Arc<AtomicBool>,
     desktop_ready: Arc<AtomicBool>,
@@ -142,10 +143,13 @@ async fn save_export_file(
 }
 
 #[tauri::command]
-fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
-    state
-        .pending_exit_count
-        .store(pending_count, Ordering::Relaxed);
+fn set_pending_exit_state(state: State<'_, AppState>, pending_count: Option<usize>) {
+    if let Some(count) = pending_count {
+        state.pending_exit_count.store(count, Ordering::SeqCst);
+        state.pending_exit_state_known.store(true, Ordering::SeqCst);
+    } else {
+        state.pending_exit_state_known.store(false, Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
@@ -174,6 +178,14 @@ fn complete_app_close(
             .close_backup_in_progress
             .store(false, Ordering::SeqCst);
         return Err("لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string());
+    }
+
+    if !state.pending_exit_state_known.load(Ordering::SeqCst) {
+        state.close_backup_in_progress.store(false, Ordering::SeqCst);
+        return Err(
+            "تعذر التحقق من الفواتير المعلقة. انتظر اكتمال تحميل بيانات الوردية ثم حاول مرة أخرى."
+                .to_string(),
+        );
     }
 
     let pending = state.pending_exit_count.load(Ordering::SeqCst);
@@ -243,6 +255,7 @@ pub fn run() {
                 })?,
             );
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
+            let pending_exit_state_known = Arc::new(AtomicBool::new(false));
             let allow_close_after_backup = Arc::new(AtomicBool::new(false));
             let close_backup_in_progress = Arc::new(AtomicBool::new(false));
             let desktop_ready = Arc::new(AtomicBool::new(false));
@@ -251,6 +264,7 @@ pub fn run() {
             app.manage(AppState {
                 storage,
                 pending_exit_count,
+                pending_exit_state_known,
                 allow_close_after_backup,
                 close_backup_in_progress,
                 desktop_ready,
@@ -291,7 +305,21 @@ pub fn run() {
                     return;
                 }
 
-                let pending = state.pending_exit_count.load(Ordering::Relaxed);
+                if !state.pending_exit_state_known.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message("لم يكتمل التحقق من الفواتير المعلقة بعد. انتظر تحميل بيانات الوردية ثم حاول الإغلاق مرة أخرى.")
+                        .title("تعذر التحقق من حالة نقطة البيع")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCustom("موافق".to_string()))
+                        .show(|_| {});
+                    return;
+                }
+
+                let pending = state.pending_exit_count.load(Ordering::SeqCst);
                 if pending > 0 {
                     api.prevent_close();
                     state.close_backup_in_progress.store(false, Ordering::SeqCst);
