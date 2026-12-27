@@ -105,6 +105,7 @@ export async function initTauriDesktopBridge(): Promise<void> {
     throw new Error("تعذر تهيئة مستمع أحداث Tauri اللازم لحفظ البيانات قبل الإغلاق.");
   }
   await eventApi.listen("liv:prepare-close", () => {
+    window.dispatchEvent(new Event("liv:close-preparing"));
     void prepareDesktopAppClose();
   });
 }
@@ -120,6 +121,7 @@ async function prepareDesktopAppClose(): Promise<void> {
     }
     await desktop.completeAppClose();
   } catch (error) {
+    window.dispatchEvent(new Event("liv:close-cancelled"));
     try {
       await desktop.cancelAppClose();
     } catch {
