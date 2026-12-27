@@ -30,7 +30,7 @@ export interface LivDesktopApi {
     fileName: string,
     content: string,
   ) => Promise<{ ok: boolean; filePath?: string; backupDir?: string }>;
-  setPendingExitState: (pendingCount: number) => void;
+  setPendingExitState: (pendingCount: number | null) => Promise<void>;
   openExternal?: (appUrl: string, webUrl: string) => Promise<{ ok: boolean }>;
 }
 
@@ -91,9 +91,8 @@ export async function initTauriDesktopBridge(): Promise<void> {
         fileName,
         content,
       }),
-    setPendingExitState: (pendingCount) => {
-      void invoke<void>("set_pending_exit_state", { pendingCount });
-    },
+    setPendingExitState: (pendingCount) =>
+      invoke<void>("set_pending_exit_state", { pendingCount }),
     openExternal: (appUrl, webUrl) =>
       invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
   };
@@ -255,10 +254,13 @@ export async function triggerDesktopBackup(
 }
 
 /** Notifies the Rust window close guard about pending held invoices. */
-export function notifyDesktopPendingExit(pendingCount: number) {
+export function notifyDesktopPendingExit(
+  pendingCount: number | null,
+): Promise<void> {
   if (isDesktopApp() && window.livDesktop) {
-    window.livDesktop.setPendingExitState(pendingCount);
+    return window.livDesktop.setPendingExitState(pendingCount);
   }
+  return Promise.resolve();
 }
 
 /** Saves an exported file (CSV or JSON). On Windows Desktop it writes to the backup folder and opens it. */
