@@ -213,7 +213,8 @@ export function getMockProducts(): Product[] {
     return MOCK_PRODUCTS;
   }
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored) as unknown;
+    return Array.isArray(parsed) ? parsed : MOCK_PRODUCTS;
   } catch {
     return MOCK_PRODUCTS;
   }
@@ -232,7 +233,8 @@ export function getMockCategories(): Category[] {
     return MOCK_CATEGORIES;
   }
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored) as unknown;
+    return Array.isArray(parsed) ? parsed : MOCK_CATEGORIES;
   } catch {
     return MOCK_CATEGORIES;
   }
@@ -246,7 +248,8 @@ export function getMockCustomers(): Customer[] {
     return MOCK_CUSTOMERS;
   }
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored) as unknown;
+    return Array.isArray(parsed) ? parsed : MOCK_CUSTOMERS;
   } catch {
     return MOCK_CUSTOMERS;
   }
@@ -269,7 +272,8 @@ export function getMockSuppliers(): MockSupplier[] {
     return MOCK_SUPPLIERS;
   }
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored) as unknown;
+    return Array.isArray(parsed) ? parsed : MOCK_SUPPLIERS;
   } catch {
     return MOCK_SUPPLIERS;
   }
@@ -289,7 +293,8 @@ export function getMockShiftSales(shiftId: string): ShiftSale[] {
   const stored = localStorage.getItem(`${STORAGE_SALES_KEY}:${shiftId}`);
   if (!stored) return [];
   try {
-    return JSON.parse(stored);
+    const parsed = JSON.parse(stored) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -462,7 +467,8 @@ export function getMockHeldSales(): MockHeldSale[] {
   try {
     const raw = localStorage.getItem(STORAGE_HELD_SALES_KEY);
     if (!raw) return [];
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -505,7 +511,8 @@ export function getMockMovements(): Movement[] {
   try {
     const raw = localStorage.getItem(STORAGE_MOVEMENTS_KEY);
     if (!raw) return [];
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -645,7 +652,8 @@ export function getMockReturns(): ReturnRow[] {
   try {
     const raw = localStorage.getItem(STORAGE_MOCK_RETURNS_KEY);
     if (!raw) return [];
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -804,7 +812,8 @@ export function getMockExpenses(): ExpenseRecord[] {
   try {
     const raw = localStorage.getItem(STORAGE_EXPENSES_KEY);
     if (!raw) return [];
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -849,7 +858,8 @@ export interface MockCustPayment {
 export function getMockCustomerPayments(): MockCustPayment[] {
   if (typeof window === "undefined") return [];
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_CUST_PAYMENTS_KEY) || "[]");
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_CUST_PAYMENTS_KEY) || "[]") as unknown;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
@@ -949,9 +959,10 @@ export interface MockSupplierPayRecord {
 export function getMockSupplierPurchases(supplierId?: string): MockPurchaseRecord[] {
   if (typeof window === "undefined") return [];
   try {
-    const all: MockPurchaseRecord[] = JSON.parse(
+    const rawParsed = JSON.parse(
       localStorage.getItem(STORAGE_SUPP_PURCHASES_KEY) || "[]",
-    );
+    ) as unknown;
+    const all: MockPurchaseRecord[] = Array.isArray(rawParsed) ? rawParsed : [];
     return supplierId ? all.filter((p) => p.supplier_id === supplierId) : all;
   } catch {
     return [];
@@ -961,9 +972,10 @@ export function getMockSupplierPurchases(supplierId?: string): MockPurchaseRecor
 export function getMockSupplierPayments(supplierId?: string): MockSupplierPayRecord[] {
   if (typeof window === "undefined") return [];
   try {
-    const all: MockSupplierPayRecord[] = JSON.parse(
+    const rawParsed = JSON.parse(
       localStorage.getItem(STORAGE_SUPP_PAYMENTS_KEY) || "[]",
-    );
+    ) as unknown;
+    const all: MockSupplierPayRecord[] = Array.isArray(rawParsed) ? rawParsed : [];
     return supplierId ? all.filter((p) => p.supplier_id === supplierId) : all;
   } catch {
     return [];

@@ -271,7 +271,8 @@ export const financialReportQuery = (range: DateRange) =>
         const netProfit = round2(
           grossProfit - periodExpenses - periodDamagedLoss + periodFeeProfit,
         );
-        const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
+        const profitMarginBase = netSales + periodFeeProfit;
+  const profitMargin = profitMarginBase > 0 ? round2((netProfit / profitMarginBase) * 100) : 0;
         const invoiceCount = periodInvoices.length + legacySales.length;
         const averageOrderValue = invoiceCount > 0 ? round2(totalCollected / invoiceCount) : 0;
 
