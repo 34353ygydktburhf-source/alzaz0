@@ -80,14 +80,87 @@ impl DesktopStorageManager {
             io_lock: Mutex::new(()),
         };
 
+        // Recover staged config/data/backup files before loading the database or
+        // resolving the configured backup directory.
+        manager.recover_atomic_files(
+            manager
+                .data_dir
+                .parent()
+                .unwrap_or(&manager.data_dir),
+        )?;
+        manager.recover_atomic_files(&manager.data_dir)?;
         manager.init_and_migrate_db()?;
+        let backup_dir = PathBuf::from(manager.get_backup_dir());
+        manager.recover_atomic_files(&backup_dir)?;
         Ok(manager)
+    }
+
+    /// Restores interrupted atomic replacements before the application reads those files.
+    /// A rollback file is created only after the previous target has been moved aside.
+    fn recover_atomic_files(&self, directory: &Path) -> Result<(), String> {
+        if !directory.exists() {
+            return Ok(());
+        }
+
+        let entries = fs::read_dir(directory)
+            .map_err(|error| format!("تعذر فحص ملفات الاسترداد في {}: {error}", directory.display()))?;
+        let mut rollbacks: Vec<(PathBuf, PathBuf, SystemTime)> = Vec::new();
+
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                format!("تعذر قراءة أحد ملفات الاسترداد في {}: {error}", directory.display())
+            })?;
+            let path = entry.path();
+            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(stem) = file_name.strip_suffix(".rollback") else {
+                continue;
+            };
+            let Some(separator) = stem.rfind('.') else {
+                continue;
+            };
+            if stem[separator + 1..].parse::<u128>().is_err() {
+                continue;
+            }
+
+            let target_name = &stem[..separator];
+            if target_name.is_empty() {
+                continue;
+            }
+            let metadata = entry.metadata().map_err(|error| {
+                format!("تعذر فحص ملف الاسترداد {}: {error}", path.display())
+            })?;
+            if !metadata.is_file() {
+                continue;
+            }
+            let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            rollbacks.push((path, directory.join(target_name), modified));
+        }
+
+        // If several rollback generations exist for one target, restore the newest
+        // one first. Never overwrite a target that already exists.
+        rollbacks.sort_by(|left, right| right.2.cmp(&left.2));
+        for (rollback_path, target_path, _) in rollbacks {
+            if target_path.exists() {
+                continue;
+            }
+            fs::rename(&rollback_path, &target_path).map_err(|error| {
+                format!(
+                    "تعذر استعادة الملف السليم {} من {}: {error}",
+                    target_path.display(),
+                    rollback_path.display()
+                )
+            })?;
+        }
+
+        Ok(())
     }
 
     fn open_db(&self) -> rusqlite::Result<Connection> {
         let conn = Connection::open(&self.db_file)?;
         conn.busy_timeout(Duration::from_millis(5000))?;
-        let _ = conn.execute_batch(
+        conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;
              CREATE TABLE IF NOT EXISTS kv_store (
@@ -651,6 +724,52 @@ mod tests {
         }
 
         assert_eq!(manager.list_backups().len(), MAX_BACKUPS_TO_KEEP);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_recovery_restores_previous_config_when_target_is_missing() {
+        let dir = test_dir("atomic-recovery-missing-target");
+        fs::create_dir_all(&dir).expect("test directory should be created");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let target = dir.join("desktop-config.json");
+        let rollback = dir.join("desktop-config.json.12345.rollback");
+        fs::write(&rollback, r#"{"backupDir":"previous"}"#)
+            .expect("rollback should be created");
+
+        manager
+            .recover_atomic_files(&dir)
+            .expect("recovery should restore the previous target");
+
+        assert_eq!(
+            fs::read_to_string(&target).expect("restored target should be readable"),
+            r#"{"backupDir":"previous"}"#
+        );
+        assert!(!rollback.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn startup_recovery_never_overwrites_an_existing_target() {
+        let dir = test_dir("atomic-recovery-existing-target");
+        fs::create_dir_all(&dir).expect("test directory should be created");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let target = dir.join("desktop-config.json");
+        let rollback = dir.join("desktop-config.json.12345.rollback");
+        fs::write(&target, r#"{"backupDir":"current"}"#)
+            .expect("current target should be written");
+        fs::write(&rollback, r#"{"backupDir":"previous"}"#)
+            .expect("rollback should be created");
+
+        manager
+            .recover_atomic_files(&dir)
+            .expect("recovery should leave the current target untouched");
+
+        assert_eq!(
+            fs::read_to_string(&target).expect("target should remain readable"),
+            r#"{"backupDir":"current"}"#
+        );
+        assert!(rollback.exists());
         let _ = fs::remove_dir_all(dir);
     }
 
