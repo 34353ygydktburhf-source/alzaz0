@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   addTreasuryEvent,
+  addTreasuryEventDurable,
   computeShiftTreasurySummary,
   getTreasuryEvents,
   validateTreasuryEvent,
   voidTreasuryEvent,
+  validateCommissionTiers,
 } from "./treasury";
 
 const balances = { cash: 100, wallet: 60, machine: 250 };
@@ -93,6 +95,69 @@ describe("treasury balance validation", () => {
         balances,
       ),
     ).toContain("عمولة");
+  });
+});
+
+describe("commission tier validation", () => {
+  it("accepts the default contiguous machine commission bands", () => {
+    expect(validateCommissionTiers([
+      { id: "a", minAmount: 1, maxAmount: 100, fee: 2 },
+      { id: "b", minAmount: 101, maxAmount: 300, fee: 5 },
+    ])).toBeNull();
+  });
+
+  it("rejects gaps, overlaps, invalid bounds and negative commissions", () => {
+    expect(validateCommissionTiers([
+      { id: "a", minAmount: 1, maxAmount: 100, fee: 2 },
+      { id: "b", minAmount: 102, maxAmount: 300, fee: 5 },
+    ])).toContain("فجوة");
+    expect(validateCommissionTiers([
+      { id: "a", minAmount: 1, maxAmount: 100, fee: 2 },
+      { id: "b", minAmount: 100, maxAmount: 300, fee: 5 },
+    ])).toContain("فجوة");
+    expect(validateCommissionTiers([
+      { id: "a", minAmount: 0, maxAmount: 100, fee: 2 },
+    ])).toContain("أرقامًا صحيحة");
+    expect(validateCommissionTiers([
+      { id: "a", minAmount: 1, maxAmount: 100, fee: -1 },
+    ])).toContain("أرقامًا صحيحة");
+  });
+});
+
+describe("durable treasury operation wrappers", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("commits a treasury event and its expense mirror together", async () => {
+    const event = await addTreasuryEventDurable(
+      {
+        shiftId: "shift-durable",
+        kind: "expense",
+        source: "cash",
+        amount: 12,
+        fee: 0,
+        note: "شراء مستلزمات اختبار",
+      },
+      {
+        kind: "expense",
+        category: "supplies",
+        title: "شراء مستلزمات اختبار",
+        amount: 12,
+        method: "cash",
+        note: "[الدرج النقدي (كاش)]",
+        created_by: "المالك",
+      },
+    );
+
+    expect(getTreasuryEvents()).toContainEqual(expect.objectContaining({
+      id: event.id,
+      kind: "expense",
+      amount: 12,
+    }));
+    expect(JSON.parse(localStorage.getItem("liv:mock-expenses") || "[]")).toContainEqual(
+      expect.objectContaining({ title: "شراء مستلزمات اختبار", amount: 12 }),
+    );
   });
 });
 
