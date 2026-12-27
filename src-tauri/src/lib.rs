@@ -13,6 +13,8 @@ struct AppState {
     pending_exit_count: Arc<AtomicUsize>,
     allow_close_after_backup: Arc<AtomicBool>,
     close_backup_in_progress: Arc<AtomicBool>,
+    desktop_ready: Arc<AtomicBool>,
+    storage_load_failed: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -149,6 +151,18 @@ fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
         .store(pending_count, Ordering::Relaxed);
 }
 
+#[tauri::command]
+fn mark_desktop_ready(state: State<'_, AppState>) {
+    state.desktop_ready.store(true, Ordering::SeqCst);
+    state.storage_load_failed.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn mark_desktop_load_failed(state: State<'_, AppState>) {
+    state.desktop_ready.store(false, Ordering::SeqCst);
+    state.storage_load_failed.store(true, Ordering::SeqCst);
+}
+
 /// Allows the window to close only after the frontend has flushed its latest snapshot
 /// and verified a final backup.
 #[tauri::command]
@@ -207,12 +221,16 @@ pub fn run() {
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
             let allow_close_after_backup = Arc::new(AtomicBool::new(false));
             let close_backup_in_progress = Arc::new(AtomicBool::new(false));
+            let desktop_ready = Arc::new(AtomicBool::new(false));
+            let storage_load_failed = Arc::new(AtomicBool::new(false));
 
             app.manage(AppState {
                 storage,
                 pending_exit_count,
                 allow_close_after_backup,
                 close_backup_in_progress,
+                desktop_ready,
+                storage_load_failed,
             });
 
 
@@ -221,6 +239,26 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
+
+                // If the database could not be hydrated, allow the user to close the
+                // diagnostic screen without writing an empty snapshot over the database.
+                if state.storage_load_failed.load(Ordering::SeqCst) {
+                    return;
+                }
+
+                // Never snapshot localStorage while the initial disk hydration is pending.
+                if !state.desktop_ready.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message("ما زال البرنامج يحمّل قاعدة البيانات المحلية. انتظر ظهور الشاشة الرئيسية ثم أغلق التطبيق.")
+                        .title("تحميل بيانات LIV Cashier")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCustom("موافق".to_string()))
+                        .show(|_| {});
+                    return;
+                }
 
                 // The second close request is allowed only after a frontend-confirmed
                 // SQLite save and a read-back-verified final backup.
@@ -284,6 +322,8 @@ pub fn run() {
             delete_backup,
             save_export_file,
             set_pending_exit_state,
+            mark_desktop_ready,
+            mark_desktop_load_failed,
             complete_app_close,
             cancel_app_close,
             open_external
