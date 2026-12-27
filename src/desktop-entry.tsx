@@ -57,21 +57,57 @@ const router = createRouter({
   defaultPendingComponent: DesktopPendingFallback,
 });
 
+function DesktopStorageLoadFailure({ message }: { message: string }) {
+  return (
+    <div
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"
+    >
+      <section className="w-full max-w-xl rounded-2xl border border-destructive/30 bg-card p-6 shadow-lg">
+        <h1 className="text-lg font-black text-destructive">تعذر تحميل بيانات النظام</h1>
+        <p className="mt-3 text-sm leading-7">
+          لم يتمكن LIV Cashier من قراءة قاعدة البيانات المحلية. أوقفنا فتح النظام حتى لا يعمل
+          ببيانات ناقصة أو يستبدل بياناتك الحالية.
+        </p>
+        <p className="mt-3 rounded-xl bg-muted p-3 text-xs leading-6" dir="ltr">
+          {message}
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-5 h-10 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground"
+        >
+          إعادة المحاولة
+        </button>
+      </section>
+    </div>
+  );
+}
+
 async function bootstrapDesktop() {
   initAppTheme();
   initTauriDesktopBridge();
-  await hydrateFromDesktopDisk();
+
+  const rootEl = document.getElementById("root");
+  if (!rootEl) return;
+
+  try {
+    await hydrateFromDesktopDisk();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    createRoot(rootEl).render(<DesktopStorageLoadFailure message={message} />);
+    return;
+  }
+
   if (!window.location.hash || window.location.hash === "#/" || window.location.hash === "#") {
     window.location.hash = "#/dashboard";
   }
-  const rootEl = document.getElementById("root");
-  if (rootEl) {
-    createRoot(rootEl).render(
-      <StrictMode>
-        <RouterProvider router={router} />
-      </StrictMode>,
-    );
-  }
+
+  createRoot(rootEl).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
 }
 
 void bootstrapDesktop();
