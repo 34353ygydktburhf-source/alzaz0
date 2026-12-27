@@ -34,6 +34,7 @@ interface QuickOperationsDialogProps {
   currentCash: number;
   currentWallet: number;
   currentMachine: number;
+  cashierName?: string;
   onAddQuickItem: (line: CartLine) => void;
   onSaved: () => void;
   canManageExpenses?: boolean;
@@ -47,6 +48,7 @@ export function QuickOperationsDialog({
   currentCash,
   currentWallet,
   currentMachine,
+  cashierName,
   onAddQuickItem,
   onSaved,
   canManageExpenses = true,
@@ -178,6 +180,7 @@ export function QuickOperationsDialog({
     const event = addTreasuryEvent({
       shiftId,
       ...eventDraft,
+      cashierName: cashierName ?? "الكاشير",
       note:
         walletNote.trim() ||
         (walletMode === "withdraw" ? "استلام على المحفظة ودفع كاش للعميل" : "إرسال من المحفظة وتحصيل كاش من العميل"),
@@ -221,6 +224,7 @@ export function QuickOperationsDialog({
     const event = addTreasuryEvent({
       shiftId,
       ...eventDraft,
+      cashierName: cashierName ?? "الكاشير",
       note: label,
     });
 
@@ -234,7 +238,7 @@ export function QuickOperationsDialog({
           amount: entryAmount,
           method: expenseMethod,
           note: `[${TREASURY_ACCOUNT_LABEL[entrySource]}]`,
-          created_by: "نقطة البيع",
+          created_by: cashierName ?? "نقطة البيع",
         });
       }
     }
