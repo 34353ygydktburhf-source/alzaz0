@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { getMockExpenses } from "./mock-data";
+
 import {
   addTreasuryEvent,
   addTreasuryEventDurable,
@@ -7,6 +9,7 @@ import {
   getTreasuryEvents,
   validateTreasuryEvent,
   voidTreasuryEvent,
+  voidTreasuryEventAndExpenseDurable,
   validateCommissionTiers,
 } from "./treasury";
 
