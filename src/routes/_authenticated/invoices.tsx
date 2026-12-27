@@ -382,6 +382,7 @@ function InvoicesPage() {
                   <TableHead>تاريخ الإلغاء</TableHead>
                   <TableHead>ألغيت بواسطة</TableHead>
                   <TableHead>سبب الإلغاء</TableHead>
+                  <TableHead>حالة الأرشفة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -397,6 +398,7 @@ function InvoicesPage() {
                     <TableCell className="text-xs text-muted-foreground">{formatDateTime(entry.cancelledAt)}</TableCell>
                     <TableCell className="text-xs">{entry.cancelledBy}</TableCell>
                     <TableCell className="text-xs">{entry.reason}</TableCell>
+                    <TableCell className="text-xs font-semibold">{entry.status === "cancelled" ? "مكتملة" : "تحتاج مراجعة"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -738,7 +740,7 @@ function InvoicesPage() {
         open={Boolean(deletingInvoice)}
         onOpenChange={(o) => !o && setDeletingInvoice(null)}
         title={`إلغاء الفاتورة #${deletingInvoice?.invoice_no ?? ""}؟`}
-        description="سيتم حفظ نسخة مراجعة كاملة من الفاتورة وبياناتها، ثم إلغاء سجلها النشط وعكس الكميات المتبقية والمرتجعات التالفة إلى المخزون. سيظل سجل الإلغاء ظاهرًا للإدارة."
+        description="سيتم حفظ نسخة مراجعة كاملة من الفاتورة وبياناتها، ثم إلغاء سجلها النشط وعكس الكميات المتبقية والمرتجعات التالفة إلى المخزون. الفواتير القديمة التي لا تحتوي تفاصيل أصناف تُحفظ دون تخمين كميات غير معروفة."
         confirmLabel="تأكيد الإلغاء"
         tone="danger"
         onConfirm={() => {
