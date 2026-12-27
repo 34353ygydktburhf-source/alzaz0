@@ -59,7 +59,7 @@ import {
   type PaymentMethod,
 } from "@/lib/pos";
 import { completeSale, openShiftQuery } from "@/lib/pos-data";
-import { deleteMockReturn } from "@/lib/mock-data";
+import { deleteMockReturn, getMockCancelledReturns } from "@/lib/mock-data";
 import { resolveProductIcon } from "@/lib/product-icons";
 import {
   invoiceStatus,
@@ -127,6 +127,8 @@ function ReturnsPage() {
     Boolean(getStoredMockUser()) &&
     (staff?.roles.includes("admin") === true || staff?.roles.includes("manager") === true);
   const [deletingReturn, setDeletingReturn] = useState<ReturnRow | null>(null);
+  const [cancelledReturnsVersion, setCancelledReturnsVersion] = useState(0);
+  const cancelledReturns = useMemo(() => getMockCancelledReturns(), [cancelledReturnsVersion]);
 
   const [lookup, setLookup] = useState(invoice ? String(invoice) : "");
   useEffect(() => setLookup(invoice ? String(invoice) : ""), [invoice]);
@@ -335,17 +337,64 @@ function ReturnsPage() {
         </CardContent>
       </Card>
 
+      {canDeleteReturns && cancelledReturns.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">سجل المرتجعات الملغاة ({cancelledReturns.length})</CardTitle>
+            <CardDescription>سجل مراجعة يحتفظ ببيانات المرتجع الأصلي ومن ألغاه وتوقيت الإلغاء.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>رقم المرتجع</TableHead>
+                  <TableHead>رقم الفاتورة</TableHead>
+                  <TableHead>تاريخ المرتجع</TableHead>
+                  <TableHead>المبلغ</TableHead>
+                  <TableHead>سبب المرتجع</TableHead>
+                  <TableHead>أُلغي بواسطة</TableHead>
+                  <TableHead>تاريخ الإلغاء</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {cancelledReturns.map((entry) => {
+                  const originalReturn = entry.invoice.returns?.find((item) => item.id === entry.id);
+                  return (
+                    <TableRow key={entry.id} className="opacity-80">
+                      <TableCell className="font-mono font-bold num">#{entry.returnNo}</TableCell>
+                      <TableCell className="font-mono num">#{entry.invoiceNo}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {formatDateTime(originalReturn?.created_at ?? entry.cancelledAt)}
+                      </TableCell>
+                      <TableCell className="font-bold num">
+                        <Money value={originalReturn?.total ?? 0} />
+                      </TableCell>
+                      <TableCell className="text-xs">{originalReturn?.reason || "—"}</TableCell>
+                      <TableCell className="text-xs">{entry.cancelledBy}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {formatDateTime(entry.cancelledAt)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
       <ConfirmDialog
         open={Boolean(deletingReturn)}
         onOpenChange={(open) => !open && setDeletingReturn(null)}
-        title={`حذف المرتجع #${deletingReturn?.return_no ?? ""}؟`}
-        description="سيتم حذف سجل المرتجع من الفاتورة، وعكس الكميات التي أُعيدت للمخزون، وتحديث المبلغ المسترد والتقارير. الفاتورة الأصلية لن تُحذف."
-        confirmLabel="نعم، احذف المرتجع"
+        title={`إلغاء المرتجع #${deletingReturn?.return_no ?? ""}؟`}
+        description="سيُحفظ سجل مراجعة بكامل بيانات الفاتورة والمرتجع، ثم يُلغى المرتجع من السجل النشط وتُعكس كمياته وأثره المالي. الفاتورة الأصلية ستظل موجودة."
+        confirmLabel="تأكيد إلغاء المرتجع"
         tone="danger"
         onConfirm={() => {
           if (!deletingReturn) return;
-          const result = deleteMockReturn(deletingReturn.id);
+          const result = deleteMockReturn(deletingReturn.id, staff?.fullName ?? "إدارة النظام");
           if (result.ok) {
+            setCancelledReturnsVersion((version) => version + 1);
             void qc.invalidateQueries({ queryKey: ["returns"] });
             void qc.invalidateQueries({ queryKey: ["invoice", result.invoiceNo] });
             void qc.invalidateQueries({ queryKey: ["invoices"] });
@@ -353,9 +402,9 @@ function ReturnsPage() {
             void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
             void qc.invalidateQueries({ queryKey: ["financial-report"] });
             void qc.invalidateQueries({ queryKey: ["pos-shift"] });
-            toast.success(`تم حذف المرتجع #${result.returnNo} وعكس تأثيره على المخزون والفاتورة`);
+            toast.success(`تم إلغاء المرتجع #${result.returnNo} وحفظ سجل المراجعة وعكس تأثيره`);
           } else {
-            toast.error("تعذر العثور على المرتجع أو حذفه");
+            toast.error("تعذر إلغاء المرتجع أو حفظ سجل المراجعة");
           }
           setDeletingReturn(null);
         }}
