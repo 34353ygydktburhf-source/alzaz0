@@ -64,12 +64,12 @@ pub struct DesktopStorageManager {
 }
 
 impl DesktopStorageManager {
-    pub fn new(app_data_dir: PathBuf) -> Self {
+    pub fn new(app_data_dir: PathBuf) -> Result<Self, String> {
         let data_dir = app_data_dir.join("data");
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
-        let config_file = data_dir.join("desktop-config.json");
-        let _ = fs::create_dir_all(&data_dir);
+        let config_file = app_data_dir.join("desktop-config.json");
+        fs::create_dir_all(&data_dir).map_err(|e| format!("تعذر إنشاء مجلد بيانات التطبيق: {e}"))?;
 
         let manager = Self {
             data_dir,
@@ -79,8 +79,8 @@ impl DesktopStorageManager {
             io_lock: Mutex::new(()),
         };
 
-        let _ = manager.init_and_migrate_db();
-        manager
+        manager.init_and_migrate_db()?;
+        Ok(manager)
     }
 
     fn open_db(&self) -> rusqlite::Result<Connection> {
@@ -88,7 +88,7 @@ impl DesktopStorageManager {
         conn.busy_timeout(Duration::from_millis(5000))?;
         let _ = conn.execute_batch(
             "PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              CREATE TABLE IF NOT EXISTS kv_store (
                key TEXT PRIMARY KEY,
                value TEXT NOT NULL,
@@ -241,28 +241,26 @@ impl DesktopStorageManager {
         Ok(resolved_str)
     }
 
-    pub fn load_store_data(&self) -> Option<HashMap<String, String>> {
-        let _guard = self.io_lock.lock().ok()?;
-        let conn = self.open_db().ok()?;
-        let mut stmt = conn.prepare("SELECT key, value FROM kv_store").ok()?;
+    pub fn load_store_data(&self) -> Result<HashMap<String, String>, String> {
+        let _guard = self.io_lock.lock().map_err(|_| "تعذر قفل قاعدة البيانات للقراءة".to_string())?;
+        let conn = self.open_db().map_err(|e| format!("تعذر فتح قاعدة بيانات التطبيق: {e}"))?;
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM kv_store")
+            .map_err(|e| format!("تعذر تجهيز قراءة بيانات التطبيق: {e}"))?;
         let rows = stmt
             .query_map([], |row| {
                 let key: String = row.get(0)?;
                 let value: String = row.get(1)?;
                 Ok((key, value))
             })
-            .ok()?;
+            .map_err(|e| format!("تعذر قراءة بيانات التطبيق: {e}"))?;
 
         let mut map = HashMap::new();
-        for row in rows.flatten() {
-            map.insert(row.0, row.1);
+        for row in rows {
+            let (key, value) = row.map_err(|e| format!("بيانات قاعدة البيانات غير قابلة للقراءة: {e}"))?;
+            map.insert(key, value);
         }
-
-        if map.is_empty() {
-            None
-        } else {
-            Some(map)
-        }
+        Ok(map)
     }
 
     /// Writes only changed/added keys and removes deleted keys inside one atomic SQLite transaction.
@@ -462,10 +460,22 @@ impl DesktopStorageManager {
     }
 
     pub fn restore_backup(&self, file_path: String) -> Option<HashMap<String, String>> {
+        let target = PathBuf::from(&file_path).canonicalize().ok()?;
+        let file_name = target.file_name()?.to_str()?;
+        if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
+            return None;
+        }
+        let configured_dir = PathBuf::from(self.get_backup_dir()).canonicalize().ok()?;
+        if target.parent()? != configured_dir.as_path() {
+            return None;
+        }
         let snapshot = {
             let _guard = self.io_lock.lock().ok()?;
-            let content = fs::read_to_string(&file_path).ok()?;
+            let content = fs::read_to_string(&target).ok()?;
             let parsed = serde_json::from_str::<BackupPayload>(&content).ok()?;
+            if parsed.app != "LIV Cashier" || parsed.version != 1 {
+                return None;
+            }
             parsed.snapshot
         };
         let saved = self.save_store_data(snapshot.clone());
