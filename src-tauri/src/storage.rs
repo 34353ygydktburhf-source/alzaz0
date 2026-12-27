@@ -891,13 +891,20 @@ mod tests {
         let backup = manager.save_backup(restore_snapshot.clone(), "manual".to_string());
         assert!(backup.ok);
         let backup_path = backup.file_path.expect("backup path should be returned");
+        let restored_backup_name = Path::new(&backup_path)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("backup file name should be valid")
+            .to_string();
 
         assert_eq!(
             manager.restore_backup(backup_path),
             Some(restore_snapshot.clone())
         );
         assert_eq!(
-            manager.load_store_data().expect("restored database should load"),
+            manager
+                .load_store_data()
+                .expect("restored database should load"),
             restore_snapshot
         );
 
@@ -905,13 +912,16 @@ mod tests {
         assert_eq!(backups.len(), 2);
         let safety_backup = backups
             .iter()
-            .find(|entry| entry.file_name != Path::new(&backup.file_path.unwrap_or_default())
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default());
-        assert!(safety_backup.is_some(), "current data should have a safety backup");
+            .find(|entry| entry.file_name != restored_backup_name);
+        assert!(
+            safety_backup.is_some(),
+            "current data should have a safety backup"
+        );
         let safety_content = fs::read_to_string(
-            safety_backup.expect("safety backup should be present").file_path.as_str(),
+            safety_backup
+                .expect("safety backup should be present")
+                .file_path
+                .as_str(),
         )
         .expect("safety backup should be readable");
         let safety_payload: BackupPayload =
