@@ -73,18 +73,18 @@ export const invoicesQuery = (range: DateRange) =>
         const fullById = new Map(fullInvoices.map((d) => [d.sale.id, d]));
         const sales = getAllMockSales();
         const rows: InvoiceRow[] = fullInvoices.map((d) => ({
-          id: d.sale.id,
-          invoice_no: d.sale.invoice_no,
-          created_at: d.sale.created_at,
-          payment_method: d.sale.payment_method,
-          subtotal: d.sale.subtotal,
-          discount: d.sale.discount,
-          total: d.sale.total,
-          refunded: d.refunded,
+          id: String(d.sale.id ?? `inv-${Math.random().toString(36).slice(2, 8)}`),
+          invoice_no: Number(d.sale.invoice_no) || 0,
+          created_at: typeof d.sale.created_at === "string" ? d.sale.created_at : new Date().toISOString(),
+          payment_method: d.sale.payment_method || "cash",
+          subtotal: num(d.sale.subtotal),
+          discount: num(d.sale.discount),
+          total: num(d.sale.total),
+          refunded: num(d.refunded),
           cashier_id: "mock-cashier",
           cashier_name: d.sale.cashier_name || "الكاشير",
           customer_name: d.sale.customer_name || "عميل نقدي",
-          customer_phone: d.sale.customer_phone,
+          customer_phone: d.sale.customer_phone ?? null,
         }));
         for (const s of sales) {
           if (!fullById.has(s.id)) {
@@ -104,7 +104,7 @@ export const invoicesQuery = (range: DateRange) =>
             });
           }
         }
-        return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+        return rows.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
       }
       const { data, error } = await supabase
         .from("sales")
@@ -155,12 +155,7 @@ export interface InvoiceReturn {
   refund_method: PaymentMethod;
   reason: string;
   cashier_name: string;
-  items: {
-    sale_item_id?: string;
-    product_name: string;
-    quantity: number;
-    refund_amount: number;
-  }[];
+  items: { product_name: string; quantity: number; refund_amount: number }[];
 }
 
 export interface InvoiceDetails {
@@ -198,7 +193,6 @@ function parseDetails(raw: unknown): InvoiceDetails {
     reason: String(x["reason"] ?? ""),
     cashier_name: String(x["cashier_name"] ?? ""),
     items: ((x["items"] as J[]) ?? []).map((i) => ({
-      sale_item_id: typeof i["sale_item_id"] === "string" ? i["sale_item_id"] : undefined,
       product_name: String(i["product_name"]),
       quantity: num(i["quantity"]),
       refund_amount: num(i["refund_amount"]),

@@ -54,17 +54,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Sync pending held invoices to Tauri/Rust window close guard
   useEffect(() => {
     notifyDesktopPendingExit(heldSales.length);
+    return () => notifyDesktopPendingExit(0);
   }, [heldSales.length]);
 
-  // Desktop mode: create a baseline backup only when none exists; later backups
-  // run every 35 minutes only when local data has changed.
+  // Desktop mode: ensure a backup exists at least every 3 days, plus periodic 30 min backups
   useEffect(() => {
     if (!isDesktopApp()) return;
     if (window.livDesktop) {
       void window.livDesktop
         .listBackups()
         .then((list) => {
-          if (list.length === 0) {
+          const latest = list[0];
+          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+          if (!latest || Date.now() - new Date(latest.createdAt).getTime() >= threeDaysMs) {
             void triggerDesktopBackup("periodic");
           }
         })
@@ -84,11 +86,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       () => {
         const currentSig = getSnapshotSig();
         if (!currentSig || currentSig === lastBackupSig) return;
-        void triggerDesktopBackup("periodic").then((result) => {
-          if (result.ok) lastBackupSig = currentSig;
-        });
+        lastBackupSig = currentSig;
+        void triggerDesktopBackup("periodic");
       },
-      35 * 60 * 1000,
+      30 * 60 * 1000,
     );
     const onUnload = () => {
       syncSnapshotToDesktopDiskSync();

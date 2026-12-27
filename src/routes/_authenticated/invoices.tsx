@@ -1,3 +1,5 @@
+import { ShiftReportDialog } from "@/components/invoices/shift-report-dialog";
+import { deleteShiftReport, getShiftReports, type ShiftReport } from "@/lib/shift-reports";
 import { deleteTreasuryEvent, getTreasuryEvents, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
@@ -23,7 +25,6 @@ import { toast } from "sonner";
 import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -164,9 +165,13 @@ function InvoicesPage() {
     toast.success("تم تصدير سجل الفواتير بنجاح");
   };
 
-  const [viewTab, setViewTab] = useState<"sales" | "treasury">("sales");
+  const [viewTab, setViewTab] = useState<"sales" | "treasury" | "shifts">("sales");
   const [treasuryVersion, setTreasuryVersion] = useState(0);
   const [deletingTreasury, setDeletingTreasury] = useState<TreasuryEvent | null>(null);
+  const [shiftReportsVersion, setShiftReportsVersion] = useState(0);
+  const [openShiftReport, setOpenShiftReport] = useState<ShiftReport | null>(null);
+  const [deletingShiftReport, setDeletingShiftReport] = useState<ShiftReport | null>(null);
+  const shiftReports = useMemo(() => getShiftReports(), [shiftReportsVersion]);
   const treasuryEvents = useMemo(() => getTreasuryEvents(), [treasuryVersion]);
   const combinedRows = useMemo(() => {
     const qNorm = q.trim().toLowerCase();
@@ -178,16 +183,26 @@ function InvoicesPage() {
             return hay.includes(qNorm);
           })
         : [];
+    const matchingShifts =
+      method === "all"
+        ? shiftReports.filter((sr) => {
+            if (!qNorm) return true;
+            const hay = `تقفيل وردية ${sr.reportNo} ${sr.cashierName} ${sr.notes ?? ""} ${sr.countedCash}`.toLowerCase();
+            return hay.includes(qNorm);
+          })
+        : [];
     const items: Array<
       | { type: "invoice"; created_at: string; data: (typeof filtered)[number] }
       | { type: "treasury"; created_at: string; data: TreasuryEvent }
+      | { type: "shift"; created_at: string; data: ShiftReport }
     > = [
       ...filtered.map((data) => ({ type: "invoice" as const, created_at: data.created_at, data })),
       ...matchingTreasury.map((data) => ({ type: "treasury" as const, created_at: data.created_at, data })),
+      ...matchingShifts.map((data) => ({ type: "shift" as const, created_at: data.closedAt, data })),
     ];
     items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
     return items;
-  }, [filtered, treasuryEvents, q, method]);
+  }, [filtered, treasuryEvents, shiftReports, q, method]);
   const KIND_LABEL: Record<TreasuryEventKind, string> = {
     wallet_withdraw: "سحب كاش من المحفظة",
     wallet_deposit: "تحويل / إيداع لعميل",
@@ -275,9 +290,101 @@ function InvoicesPage() {
         >
           عمليات المحفظة والمكنة ({treasuryEvents.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setViewTab("shifts")}
+          className={`h-8 rounded-lg px-3.5 text-xs font-bold transition-all cursor-pointer ${
+            viewTab === "shifts"
+              ? "bg-background text-foreground shadow-sm border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          تقارير الورديات ({shiftReports.length})
+        </button>
       </div>
 
-      {viewTab === "treasury" ? (
+      {viewTab === "shifts" ? (
+        <div className="surface-card overflow-hidden">
+          {shiftReports.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              لا توجد تقارير تقفيل ورديات محفوظة بعد — عند إغلاق أي وردية ستظهر هنا تلقائياً.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>رقم التقرير</TableHead>
+                  <TableHead>المسؤول</TableHead>
+                  <TableHead>تاريخ الإغلاق</TableHead>
+                  <TableHead>المبيعات</TableHead>
+                  <TableHead>الفعلي بالدرج</TableHead>
+                  <TableHead>الفرق</TableHead>
+                  <TableHead className="text-center">إجراءات</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shiftReports.map((sr) => {
+                  const exact = Math.abs(sr.difference) < 0.01;
+                  const short = sr.difference < -0.01;
+                  return (
+                    <TableRow key={sr.id} className="bg-primary/5 hover:bg-primary/10">
+                      <TableCell className="font-bold whitespace-nowrap">
+                        تقفيل #{sr.reportNo}
+                      </TableCell>
+                      <TableCell className="text-xs font-semibold">{sr.cashierName}</TableCell>
+                      <TableCell className="num text-xs whitespace-nowrap">
+                        {formatDateTime(sr.closedAt)}
+                      </TableCell>
+                      <TableCell className="num font-bold text-primary whitespace-nowrap">
+                        <Money value={sr.salesTotal} />
+                      </TableCell>
+                      <TableCell className="num font-bold whitespace-nowrap">
+                        <Money value={sr.countedCash} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            exact
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : short
+                                ? "bg-destructive/15 text-destructive"
+                                : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                          }`}
+                        >
+                          {exact ? "مطابق" : short ? `عجز ${formatNumber(Math.abs(sr.difference))}` : `زيادة ${formatNumber(sr.difference)}`}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-center">
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            size="icon-sm"
+                            variant="ghost"
+                            title="عرض ملخص الوردية"
+                            onClick={() => setOpenShiftReport(sr)}
+                          >
+                            <Eye className="size-4" />
+                          </Button>
+                          {isManager && (
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              title="حذف تقرير الوردية"
+                              className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => setDeletingShiftReport(sr)}
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      ) : viewTab === "treasury" ? (
         <div className="surface-card overflow-hidden">
           {treasuryEvents.length === 0 ? (
             <div className="p-8 text-center text-sm text-muted-foreground">
@@ -462,6 +569,80 @@ function InvoicesPage() {
               </TableHeader>
               <TableBody>
                 {combinedRows.map((row) => {
+                  if (row.type === "shift") {
+                    const sr = row.data;
+                    const exact = Math.abs(sr.difference) < 0.01;
+                    const short = sr.difference < -0.01;
+                    return (
+                      <TableRow
+                        key={`sr-${sr.id}`}
+                        className="cursor-pointer bg-primary/5 hover:bg-primary/10"
+                        onClick={() => setOpenShiftReport(sr)}
+                      >
+                        <TableCell className="whitespace-nowrap">
+                          <span className="inline-flex items-center rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
+                            تقفيل وردية #{sr.reportNo}
+                          </span>
+                        </TableCell>
+                        <TableCell className="num whitespace-nowrap">
+                          {formatDateTime(sr.closedAt)}
+                        </TableCell>
+                        <TableCell className="text-xs font-semibold">
+                          {sr.cashierName} ({sr.salesCount} فاتورة)
+                        </TableCell>
+                        {isManager && <TableCell className="text-xs">{sr.cashierName}</TableCell>}
+                        <TableCell className="text-xs font-semibold text-primary">
+                          ملخص الوردية
+                        </TableCell>
+                        <TableCell className="font-black text-primary whitespace-nowrap">
+                          <Money value={sr.countedCash} />
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">—</TableCell>
+                        <TableCell>
+                          <span
+                            className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold whitespace-nowrap ${
+                              exact
+                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : short
+                                  ? "bg-destructive/15 text-destructive"
+                                  : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            }`}
+                          >
+                            {exact ? "مطابق" : short ? `عجز ${formatNumber(Math.abs(sr.difference))}` : `زيادة ${formatNumber(sr.difference)}`}
+                          </span>
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              title="عرض ملخص الوردية"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenShiftReport(sr);
+                              }}
+                            >
+                              <Eye className="size-4" />
+                            </Button>
+                            {isManager && (
+                              <Button
+                                size="icon-sm"
+                                variant="ghost"
+                                title="حذف تقرير الوردية"
+                                className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeletingShiftReport(sr);
+                                }}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  }
                   if (row.type === "treasury") {
                     const ev = row.data;
                     return (
@@ -520,7 +701,6 @@ function InvoicesPage() {
                     key={i.id}
                     className="cursor-pointer hover:bg-surface-subtle/60"
                     onClick={() => setOpen(i.invoice_no)}
-                    {...livEntityProps("invoice", i.invoice_no)}
                   >
                     <TableCell className="num font-bold" dir="ltr">
                       <div className="inline-flex items-center gap-1.5">
@@ -616,6 +796,26 @@ function InvoicesPage() {
       {open !== null && <InvoiceDetailsDialog invoiceNo={open} onClose={() => setOpen(null)} />}
         </>
       )}
+      <ShiftReportDialog report={openShiftReport} onClose={() => setOpenShiftReport(null)} />
+
+      <ConfirmDialog
+        open={Boolean(deletingShiftReport)}
+        onOpenChange={(open) => !open && setDeletingShiftReport(null)}
+        title={`حذف تقرير تقفيل الوردية #${deletingShiftReport?.reportNo ?? ""}؟`}
+        description="سيتم حذف سجل ملخص الوردية من قائمة الفواتير فقط (لن تتأثر فواتير المبيعات أو الأرصدة)."
+        confirmLabel="نعم، احذف التقرير"
+        tone="danger"
+        onConfirm={() => {
+          if (!deletingShiftReport) return;
+          const ok = deleteShiftReport(deletingShiftReport.id);
+          if (ok) {
+            setShiftReportsVersion((v) => v + 1);
+            toast.success("تم حذف تقرير الوردية");
+          }
+          setDeletingShiftReport(null);
+        }}
+      />
+
       <ConfirmDialog
         open={Boolean(deletingTreasury)}
         onOpenChange={(open) => !open && setDeletingTreasury(null)}

@@ -1,3 +1,4 @@
+import { notifyDesktopPendingExit } from "@/lib/desktop-bridge";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -103,6 +104,7 @@ export function AuthPage() {
   );
 
   useEffect(() => {
+    notifyDesktopPendingExit(0);
     if (search.redirect) sessionStorage.setItem(NEXT_KEY, safeRedirectPath(search.redirect));
     const current = getStoredMockUser();
     if (current) {

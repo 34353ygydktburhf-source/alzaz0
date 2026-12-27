@@ -133,8 +133,12 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
     localStorage.removeItem(key);
   }
   for (const [key, val] of Object.entries(snapshot)) {
-    if (key.startsWith("liv:") || key.startsWith("liv_")) {
-      localStorage.setItem(key, val);
+    if ((key.startsWith("liv:") || key.startsWith("liv_")) && typeof val === "string") {
+      try {
+        localStorage.setItem(key, val);
+      } catch {
+        // ignore storage quota errors on individual keys
+      }
     }
   }
 }
@@ -214,8 +218,7 @@ export async function triggerDesktopBackup(
   const snapshot = collectLocalStoreSnapshot();
   if (isDesktopApp() && window.livDesktop) {
     try {
-      const stored = await window.livDesktop.saveStoreData(snapshot);
-      if (!stored.ok) return { ok: false };
+      await window.livDesktop.saveStoreData(snapshot);
       return await window.livDesktop.saveBackup(snapshot, reason);
     } catch {
       return { ok: false };
