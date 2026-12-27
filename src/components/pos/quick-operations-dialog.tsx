@@ -12,10 +12,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
-import { addMockExpense } from "@/lib/mock-data";
 import { round2, type CartLine } from "@/lib/pos";
 import {
-  addTreasuryEvent,
+  addTreasuryEventDurable,
   calcTierFee,
   getWalletTiers,
   TREASURY_ACCOUNT_LABEL,
@@ -144,7 +143,7 @@ export function QuickOperationsDialog({
     onOpenChange(false);
   };
 
-  const handleWalletSubmit = (e: FormEvent) => {
+  const handleWalletSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (walletAmount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -177,22 +176,28 @@ export function QuickOperationsDialog({
       toast.error(validationError);
       return;
     }
-    const event = addTreasuryEvent({
-      shiftId,
-      ...eventDraft,
-      cashierName: cashierName ?? "الكاشير",
-      note:
-        walletNote.trim() ||
-        (walletMode === "withdraw" ? "استلام على المحفظة ودفع كاش للعميل" : "إرسال من المحفظة وتحصيل كاش من العميل"),
-    });
-    toast.success(
-      `${walletMode === "withdraw" ? "تم تسجيل استلام على المحفظة" : "تم تسجيل إرسال من المحفظة"} ${formatMoney(walletAmount)} · إيصال ${event.receiptNo}`,
-    );
-    onSaved();
-    onOpenChange(false);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        note:
+          walletNote.trim() ||
+          (walletMode === "withdraw"
+            ? "استلام على المحفظة ودفع كاش للعميل"
+            : "إرسال من المحفظة وتحصيل كاش من العميل"),
+      });
+      toast.success(
+        `${walletMode === "withdraw" ? "تم تسجيل استلام على المحفظة" : "تم تسجيل إرسال من المحفظة"} ${formatMoney(walletAmount)} · إيصال ${event.receiptNo}`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    }
   };
 
-  const handleEntrySubmit = (e: FormEvent) => {
+  const handleEntrySubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (entryAmount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -221,31 +226,35 @@ export function QuickOperationsDialog({
       toast.error(validationError);
       return;
     }
-    const event = addTreasuryEvent({
-      shiftId,
-      ...eventDraft,
-      cashierName: cashierName ?? "الكاشير",
-      note: label,
-    });
+    const mirroredExpense =
+      (entryKind === "expense" || entryKind === "deposit") && entrySource !== "machine"
+        ? {
+            kind: entryKind,
+            category: entryKind === "deposit" ? ("other" as const) : ("supplies" as const),
+            title: label,
+            amount: entryAmount,
+            method: entrySource === "wallet" ? ("wallet" as const) : ("cash" as const),
+            note: `[${TREASURY_ACCOUNT_LABEL[entrySource]}]`,
+            created_by: cashierName ?? "نقطة البيع",
+          }
+        : undefined;
 
-    if (entryKind === "expense" || entryKind === "deposit") {
-      const expenseMethod = entrySource === "wallet" ? "wallet" : "cash";
-      if (entrySource !== "machine") {
-        addMockExpense({
-          kind: entryKind,
-          category: entryKind === "deposit" ? "other" : "supplies",
-          title: label,
-          amount: entryAmount,
-          method: expenseMethod,
-          note: `[${TREASURY_ACCOUNT_LABEL[entrySource]}]`,
-          created_by: cashierName ?? "نقطة البيع",
-        });
-      }
+    try {
+      const event = await addTreasuryEventDurable(
+        {
+          shiftId,
+          ...eventDraft,
+          cashierName: cashierName ?? "الكاشير",
+          note: label,
+        },
+        mirroredExpense,
+      );
+      toast.success(`تم حفظ الحركة على القرص · إيصال ${event.receiptNo}`);
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
     }
-
-    toast.success(`تم تسجيل الحركة · إيصال ${event.receiptNo}`);
-    onSaved();
-    onOpenChange(false);
   };
 
   const tabs: { id: QuickOperationTab; label: string; icon: typeof PackagePlus }[] = [
