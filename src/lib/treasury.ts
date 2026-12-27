@@ -123,7 +123,9 @@ export async function saveWalletTiersDurable(tiers: CommissionTier[]): Promise<v
   const error = validateCommissionTiers(tiers);
   if (error) throw new Error(error);
   const previous = localStorage.getItem(WALLET_TIERS_KEY);
-  saveWalletTiers(tiers);
+  if (!writeJson(WALLET_TIERS_KEY, tiers)) {
+    throw new Error("تعذر حفظ شرائح عمولة المحافظ في التخزين المحلي.");
+  }
   if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return;
   restoreStorageValue(WALLET_TIERS_KEY, previous);
   if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
@@ -145,7 +147,9 @@ export async function saveMachineTiersDurable(tiers: CommissionTier[]): Promise<
   const error = validateCommissionTiers(tiers);
   if (error) throw new Error(error);
   const previous = localStorage.getItem(MACHINE_TIERS_KEY);
-  saveMachineTiers(tiers);
+  if (!writeJson(MACHINE_TIERS_KEY, tiers)) {
+    throw new Error("تعذر حفظ شرائح عمولة المكنة في التخزين المحلي.");
+  }
   if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return;
   restoreStorageValue(MACHINE_TIERS_KEY, previous);
   if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
