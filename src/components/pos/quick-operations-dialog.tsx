@@ -495,7 +495,12 @@ export function QuickOperationsDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" className="font-bold" disabled={walletAmount <= 0 || walletBlocked}>
+              <Button
+                type="submit"
+                className="font-bold"
+                disabled={walletAmount <= 0 || walletBlocked || saving}
+                loading={saving}
+              >
                 تسجيل التحويل
               </Button>
             </div>
@@ -582,7 +587,7 @@ export function QuickOperationsDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" className="font-bold">
+              <Button type="submit" className="font-bold" disabled={saving} loading={saving}>
                 حفظ الحركة
               </Button>
             </div>
