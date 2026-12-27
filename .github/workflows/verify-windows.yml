@@ -36,6 +36,7 @@ jobs:
           src/components/app/stat-card.tsx
           src/components/pos/quick-operations-dialog.tsx
           src/components/pos/treasury-dialogs.tsx
+          src/desktop-entry.tsx
           src/lib/app-version.ts
           src/lib/desktop-bridge.ts
           src/lib/desktop-bridge.test.ts
