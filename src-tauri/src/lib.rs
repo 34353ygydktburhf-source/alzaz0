@@ -173,9 +173,7 @@ fn complete_app_close(
         state
             .close_backup_in_progress
             .store(false, Ordering::SeqCst);
-        return Err(
-            "لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string(),
-        );
+        return Err("لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string());
     }
 
     let pending = state.pending_exit_count.load(Ordering::SeqCst);
