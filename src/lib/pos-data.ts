@@ -1,10 +1,12 @@
+import { addShiftReport } from "@/lib/shift-reports";
+import { getDamagedGoods, isDefectReason } from "@/lib/damaged-goods";
 import { deductBatchesAfterSale } from "@/lib/stock-batches";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { isDesktopApp, syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
+import { syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCustomer,
@@ -283,18 +285,67 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
       expectedDrawerCash(openingCash, cashSales, cashRefunds, cashCollections) +
         treasuryOps.opsCashDelta,
     );
-    const shiftStorageKey = `liv:mock-shift-${mockUser.id}`;
-    localStorage.removeItem(shiftStorageKey);
-    if (isDesktopApp()) {
-      const backup = await triggerDesktopBackup("shift_close");
-      if (!backup.ok) {
-        if (stored !== null) localStorage.setItem(shiftStorageKey, stored);
-        void syncSnapshotToDesktopDisk();
-        throw new Error(
-          "تعذر تأكيد النسخة الاحتياطية؛ لم يتم إنهاء الوردية. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.",
-        );
-      }
-    }
+    const openingWallet = Number(shift.opening_wallet) || 0;
+    const openingMachine = Number(shift.opening_machine) || 0;
+    const salesTotal = round2(shiftSales.reduce((a, s) => a + Number(s.total), 0));
+    const walletSales = round2(
+      shiftSales.filter((s) => s.payment_method === "wallet").reduce((a, s) => a + Number(s.total), 0),
+    );
+    const cardSales = round2(
+      shiftSales.filter((s) => s.payment_method === "card").reduce((a, s) => a + Number(s.total), 0),
+    );
+    const creditSales = round2(
+      shiftSales.filter((s) => s.payment_method === "credit").reduce((a, s) => a + Number(s.total), 0),
+    );
+    const shiftReturns = getMockReturns().filter((r) => inShift(r.created_at));
+    const damagedReturns = shiftReturns.filter((r) => isDefectReason(r.reason ?? ""));
+    const normalReturns = shiftReturns.filter((r) => !isDefectReason(r.reason ?? ""));
+    const damagedGoodsLoss = round2(
+      getDamagedGoods()
+        .filter((d) => inShift(d.created_at))
+        .reduce((a, d) => a + (Number(d.totalCostLoss) || 0), 0),
+    );
+    const opsFeeProfit = round2(
+      (Number(treasuryOps.walletFeeProfit) || 0) + (Number(treasuryOps.machineFeeProfit) || 0),
+    );
+    const closedAt = new Date().toISOString();
+    addShiftReport({
+      shiftId: shift.id || "mock-shift-default",
+      cashierName: mockUser.fullName || mockUser.email || "المستخدم",
+      openedAt: shift.opened_at || closedAt,
+      closedAt,
+      notes: notes.trim(),
+      openingCash,
+      openingWallet,
+      openingMachine,
+      salesCount: shiftSales.length,
+      salesTotal,
+      cashSales,
+      walletSales,
+      cardSales,
+      creditSales,
+      normalReturnsCount: normalReturns.length,
+      normalReturnsTotal: round2(normalReturns.reduce((a, r) => a + Number(r.total), 0)),
+      damagedReturnsCount: damagedReturns.length,
+      damagedReturnsTotal: round2(damagedReturns.reduce((a, r) => a + Number(r.total), 0)),
+      expensesTotal: cashExpenses,
+      supplierPaymentsTotal: cashSupplierPayments,
+      customerCollectionsTotal: cashCustomerPayments,
+      depositsTotal: cashDeposits,
+      damagedGoodsLoss,
+      opsCashDelta: treasuryOps.opsCashDelta,
+      walletDelta: treasuryOps.walletDelta,
+      machineDelta: treasuryOps.machineDelta,
+      opsFeeProfit,
+      closingWallet: round2(openingWallet + treasuryOps.walletDelta),
+      closingMachine: round2(openingMachine + treasuryOps.machineDelta),
+      expectedCash,
+      countedCash: round2(countedCash),
+      difference: round2(countedCash - expectedCash),
+    });
+
+    localStorage.removeItem(`liv:mock-shift-${mockUser.id}`);
+    void triggerDesktopBackup("shift_close");
     return {
       opening_cash: round2(openingCash),
       cash_sales: round2(cashSales),
