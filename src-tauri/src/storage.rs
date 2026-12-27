@@ -85,8 +85,9 @@ impl DesktopStorageManager {
         manager.recover_atomic_files(manager.data_dir.parent().unwrap_or(&manager.data_dir))?;
         manager.recover_atomic_files(&manager.data_dir)?;
         manager.init_and_migrate_db()?;
-        let backup_dir = PathBuf::from(manager.get_backup_dir());
-        manager.recover_atomic_files(&backup_dir)?;
+        if let Ok(backup_dir) = manager.get_backup_dir() {
+            manager.recover_atomic_files(Path::new(&backup_dir))?;
+        }
         Ok(manager)
     }
 
@@ -294,15 +295,25 @@ impl DesktopStorageManager {
         self.atomic_write_bytes(file_path, &serialized)
     }
 
-    pub fn get_backup_dir(&self) -> String {
-        if let Ok(content) = fs::read_to_string(&self.config_file) {
-            if let Ok(cfg) = serde_json::from_str::<DesktopConfig>(&content) {
-                if let Some(dir) = cfg.backup_dir {
-                    let path = PathBuf::from(&dir);
-                    if fs::create_dir_all(&path).is_ok() {
-                        return dir;
-                    }
-                }
+    pub fn get_backup_dir(&self) -> Result<String, String> {
+        if self.config_file.exists() {
+            let content = fs::read_to_string(&self.config_file)
+                .map_err(|error| format!("تعذر قراءة إعدادات النسخ الاحتياطي: {error}"))?;
+            let config = serde_json::from_str::<DesktopConfig>(&content)
+                .map_err(|error| format!("إعدادات مجلد النسخ الاحتياطي تالفة: {error}"))?;
+
+            if let Some(directory) = config.backup_dir {
+                let path = PathBuf::from(&directory);
+                fs::create_dir_all(&path).map_err(|error| {
+                    format!(
+                        "تعذر الوصول إلى مجلد النسخ الاحتياطي المحدد {}: {error}",
+                        path.display()
+                    )
+                })?;
+                let canonical = path.canonicalize().map_err(|error| {
+                    format!("تعذر تحديد المسار النهائي لمجلد النسخ الاحتياطي: {error}")
+                })?;
+                return Ok(canonical.to_string_lossy().to_string());
             }
         }
 
@@ -311,8 +322,13 @@ impl DesktopStorageManager {
             .parent()
             .unwrap_or(&self.data_dir)
             .join(BACKUP_FOLDER_NAME);
-        let _ = fs::create_dir_all(&default_dir);
-        default_dir.to_string_lossy().to_string()
+        fs::create_dir_all(&default_dir).map_err(|error| {
+            format!("تعذر إنشاء مجلد النسخ الاحتياطي الافتراضي: {error}")
+        })?;
+        let canonical = default_dir
+            .canonicalize()
+            .map_err(|error| format!("تعذر تحديد مجلد النسخ الاحتياطي الافتراضي: {error}"))?;
+        Ok(canonical.to_string_lossy().to_string())
     }
 
     pub fn set_backup_dir(&self, dir_path: String) -> Result<String, String> {
@@ -452,7 +468,16 @@ impl DesktopStorageManager {
             }
         };
 
-        let backup_dir_str = self.get_backup_dir();
+        let backup_dir_str = match self.get_backup_dir() {
+            Ok(directory) => directory,
+            Err(_) => {
+                return BackupSaveResult {
+                    ok: false,
+                    file_path: None,
+                    backup_dir: None,
+                };
+            }
+        };
         let backup_dir = PathBuf::from(&backup_dir_str);
         let now: DateTime<Utc> = Utc::now();
         let stamp = now.to_rfc3339().replace([':', '.'], "-");
@@ -543,50 +568,61 @@ impl DesktopStorageManager {
         Ok(())
     }
 
-    pub fn list_backups(&self) -> Vec<BackupEntry> {
-        let _guard = match self.io_lock.lock() {
-            Ok(g) => g,
-            Err(_) => return vec![],
-        };
+    pub fn list_backups(&self) -> Result<Vec<BackupEntry>, String> {
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "تعذر قفل مجلد النسخ الاحتياطي".to_string())?;
 
-        let backup_dir = PathBuf::from(self.get_backup_dir());
-        let entries = match fs::read_dir(&backup_dir) {
-            Ok(e) => e,
-            Err(_) => return vec![],
-        };
+        let backup_dir = PathBuf::from(self.get_backup_dir()?);
+        let entries = fs::read_dir(&backup_dir).map_err(|error| {
+            format!(
+                "تعذر قراءة مجلد النسخ الاحتياطي {}: {error}",
+                backup_dir.display()
+            )
+        })?;
 
-        let mut list: Vec<BackupEntry> = entries
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                let file_name = path.file_name()?.to_str()?.to_string();
-                if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
-                    return None;
-                }
-                let metadata = entry.metadata().ok()?;
-                let modified = metadata.modified().ok().unwrap_or(SystemTime::UNIX_EPOCH);
-                let created_at: DateTime<Utc> = modified.into();
-                let reason = if file_name.contains("shift_close") {
-                    "shift_close"
-                } else if file_name.contains("periodic") {
-                    "periodic"
-                } else {
-                    "manual"
-                }
-                .to_string();
+        let mut list = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                format!("تعذر قراءة أحد ملفات النسخ الاحتياطي: {error}")
+            })?;
+            let path = entry.path();
+            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
+                continue;
+            }
 
-                Some(BackupEntry {
-                    file_name,
-                    file_path: path.to_string_lossy().to_string(),
-                    reason,
-                    created_at: created_at.to_rfc3339(),
-                    size_bytes: metadata.len(),
-                })
-            })
-            .collect();
+            let metadata = entry
+                .metadata()
+                .map_err(|error| format!("تعذر فحص ملف النسخ الاحتياطي {}: {error}", path.display()))?;
+            if !metadata.is_file() {
+                continue;
+            }
+            let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            let created_at: DateTime<Utc> = modified.into();
+            let reason = if file_name.contains("shift_close") {
+                "shift_close"
+            } else if file_name.contains("periodic") {
+                "periodic"
+            } else {
+                "manual"
+            }
+            .to_string();
+
+            list.push(BackupEntry {
+                file_name: file_name.to_string(),
+                file_path: path.to_string_lossy().to_string(),
+                reason,
+                created_at: created_at.to_rfc3339(),
+                size_bytes: metadata.len(),
+            });
+        }
 
         list.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-        list
+        Ok(list)
     }
 
     pub fn restore_backup(&self, file_path: String) -> Option<HashMap<String, String>> {
@@ -595,7 +631,9 @@ impl DesktopStorageManager {
         if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
             return None;
         }
-        let configured_dir = PathBuf::from(self.get_backup_dir()).canonicalize().ok()?;
+        let configured_dir = PathBuf::from(self.get_backup_dir().ok()?)
+            .canonicalize()
+            .ok()?;
         if target.parent()? != configured_dir.as_path() {
             return None;
         }
@@ -633,7 +671,10 @@ impl DesktopStorageManager {
         if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
             return false;
         }
-        let configured_dir = match PathBuf::from(self.get_backup_dir()).canonicalize() {
+        let configured_dir = match self
+            .get_backup_dir()
+            .and_then(|directory| PathBuf::from(directory).canonicalize().map_err(|error| error.to_string()))
+        {
             Ok(path) => path,
             Err(_) => return false,
         };
@@ -661,7 +702,16 @@ impl DesktopStorageManager {
             .filter(|name| !name.is_empty() && *name != "." && *name != "..")
             .unwrap_or("liv-export.txt");
 
-        let backup_dir_str = self.get_backup_dir();
+        let backup_dir_str = match self.get_backup_dir() {
+            Ok(directory) => directory,
+            Err(_) => {
+                return BackupSaveResult {
+                    ok: false,
+                    file_path: None,
+                    backup_dir: None,
+                };
+            }
+        };
         let backup_dir = PathBuf::from(&backup_dir_str);
         let file_path = backup_dir.join(safe_name);
 
@@ -725,7 +775,10 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
 
-        assert_eq!(manager.list_backups().len(), MAX_BACKUPS_TO_KEEP);
+        assert_eq!(
+            manager.list_backups().expect("backup list should load").len(),
+            MAX_BACKUPS_TO_KEEP
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
