@@ -831,8 +831,7 @@ mod tests {
         let dir = test_dir("backup-dir-unavailable");
         let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
         let blocked_path = dir.join("backup-path-is-a-file");
-        fs::write(&blocked_path, "not a directory")
-            .expect("blocking file should be created");
+        fs::write(&blocked_path, "not a directory").expect("blocking file should be created");
 
         manager
             .atomic_write_json(
