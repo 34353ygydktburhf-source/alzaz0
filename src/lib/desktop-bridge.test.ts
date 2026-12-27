@@ -6,6 +6,7 @@ import {
   hydrateFromDesktopDisk,
   runLocalStoreTransaction,
   syncSnapshotToDesktopDisk,
+  initialDesktopPendingExitState,
   notifyDesktopPendingExit,
   triggerDesktopBackup,
   type LivDesktopApi,
@@ -247,6 +248,11 @@ describe("desktop disk snapshot persistence", () => {
     await expect(transaction).resolves.toBe(true);
     await expect(ordinarySync).resolves.toBe(true);
     expect(saved).toHaveLength(1);
+  });
+
+  it("starts with a clear close guard without a local session and unknown with a session", () => {
+    expect(initialDesktopPendingExitState(false)).toBe(0);
+    expect(initialDesktopPendingExitState(true)).toBeNull();
   });
 
   it("marks the native close guard clear when the app is on the unauthenticated screen", async () => {

@@ -365,6 +365,11 @@ export async function triggerDesktopBackup(
   }
 }
 
+/** Returns the native close-guard state before an authenticated POS shell is mounted. */
+export function initialDesktopPendingExitState(hasLocalSession: boolean): number | null {
+  return hasLocalSession ? null : 0;
+}
+
 /** Notifies the Rust window close guard about pending held invoices. */
 export function notifyDesktopPendingExit(
   pendingCount: number | null,

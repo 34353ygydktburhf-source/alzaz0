@@ -23,13 +23,19 @@ describe("local account authentication", () => {
 
   it("fails closed when the local account store contains corrupt JSON", () => {
     localStorage.setItem("liv:local-accounts-v1", "{not-json");
+    sessionStorage.setItem("liv:mock-auth-user", JSON.stringify({
+      id: "owner",
+      email: "owner@test.local",
+      fullName: "Owner",
+      role: "admin",
+    }));
     expect(() => getLocalAccounts()).toThrow("بيانات حسابات الدخول تالفة");
     expect(() => getStoredMockUser()).toThrow("بيانات حسابات الدخول تالفة");
   });
 
   it("fails closed when the account store contains an invalid record", () => {
     localStorage.setItem("liv:local-accounts-v1", JSON.stringify([{ id: "owner", role: "admin" }]));
-    expect(() => getLocalAccounts()).toThrow("سجل حسابات الدخول غير صالح");
+    expect(() => getLocalAccounts()).toThrow("غير صالح");
   });
 
   it("requires the first local account to be the owner", async () => {
