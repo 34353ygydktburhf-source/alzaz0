@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -131,7 +131,7 @@ impl DesktopStorageManager {
                 continue;
             }
 
-            let target_name = &stem[..separator];
+            let target_name = stem[..separator].to_string();
             if target_name.is_empty() {
                 continue;
             }
