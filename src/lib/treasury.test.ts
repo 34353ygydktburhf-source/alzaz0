@@ -6,7 +6,11 @@ import {
   addTreasuryEvent,
   addTreasuryEventDurable,
   computeShiftTreasurySummary,
+  DEFAULT_MACHINE_TIERS,
+  DEFAULT_WALLET_TIERS,
+  getMachineTiers,
   getTreasuryEvents,
+  getWalletTiers,
   validateTreasuryEvent,
   voidTreasuryEvent,
   voidTreasuryEventAndExpenseDurable,
@@ -98,6 +102,22 @@ describe("treasury balance validation", () => {
         balances,
       ),
     ).toContain("عمولة");
+  });
+});
+
+describe("legacy commission tier recovery", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("falls back to safe defaults when stored machine or wallet bands contain gaps", () => {
+    const invalid = [
+      { id: "one", minAmount: 1, maxAmount: 100, fee: 2 },
+      { id: "two", minAmount: 102, maxAmount: 300, fee: 5 },
+    ];
+    localStorage.setItem("liv:machine-commission-tiers-v1", JSON.stringify(invalid));
+    localStorage.setItem("liv:wallet-commission-tiers-v1", JSON.stringify(invalid));
+
+    expect(getMachineTiers()).toEqual(DEFAULT_MACHINE_TIERS);
+    expect(getWalletTiers()).toEqual(DEFAULT_WALLET_TIERS);
   });
 });
 
