@@ -51,12 +51,13 @@ import {
 import { useCurrentStaff } from "@/hooks/use-current-staff";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import {
-  addMockExpense,
-  deleteMockExpense,
+  addMockExpenseDurable,
+  deleteMockExpenseDurable,
   getMockExpenses,
   type ExpenseCategory,
   type ExpenseRecord,
 } from "@/lib/mock-data";
+import { voidTreasuryEventAndExpenseDurable } from "@/lib/treasury";
 import { PAYMENT_LABELS, round2 } from "@/lib/pos";
 import { pageMeta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
@@ -110,13 +111,33 @@ function ExpensesPage() {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      deleteMockExpense(id);
+      const expense = getMockExpenses().find((entry) => entry.id === id);
+      if (!expense) throw new Error("السجل غير موجود أو سبق حذفه.");
+
+      if (expense.treasury_event_id) {
+        const voided = await voidTreasuryEventAndExpenseDurable(
+          expense.treasury_event_id,
+          expense.id,
+          "إلغاء من شاشة المصروفات والصندوق",
+          staff?.fullName ?? "إدارة النظام",
+        );
+        if (!voided) {
+          throw new Error("تعذر العثور على حركة الخزينة المرتبطة أو سبق إلغاؤها.");
+        }
+        return;
+      }
+
+      const deleted = await deleteMockExpenseDurable(id);
+      if (!deleted) throw new Error("تعذر حذف سجل المصروفات.");
     },
     onSuccess: () => {
-      toast.success("تم حذف السجل وتحديث رصيد الصندوق");
+      toast.success("تم تحديث سجل المصروفات وتسوية حركة الخزينة المرتبطة.");
       void qc.invalidateQueries({ queryKey: ["expenses"] });
       void qc.invalidateQueries({ queryKey: ["pos-shift"] });
       void qc.invalidateQueries({ queryKey: ["financial-report"] });
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : "تعذر تحديث سجل المصروفات.");
     },
   });
 
@@ -370,7 +391,7 @@ function ExpenseDialog({
       const val = Number(amount);
       if (!title.trim()) throw new Error("أدخل بيان المصروف أو الإيداع");
       if (!Number.isFinite(val) || val <= 0) throw new Error("أدخل مبلغاً صحيحاً أكبر من صفر");
-      addMockExpense({
+      await addMockExpenseDurable({
         title: title.trim(),
         category,
         amount: val,
