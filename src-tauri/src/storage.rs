@@ -880,10 +880,15 @@ mod tests {
         let manager = DesktopStorageManager::new(dir.clone())
             .expect("primary database startup should not depend on external backup media");
         let mut snapshot = HashMap::new();
-        snapshot.insert("liv:startup-test".to_string(), "database-available".to_string());
+        snapshot.insert(
+            "liv:startup-test".to_string(),
+            "database-available".to_string(),
+        );
         assert!(manager.save_store_data(snapshot.clone()).ok);
         assert_eq!(
-            manager.load_store_data().expect("primary database should load"),
+            manager
+                .load_store_data()
+                .expect("primary database should load"),
             snapshot
         );
         assert!(manager.get_backup_dir().is_err());
