@@ -305,6 +305,7 @@ function InvoicesPage() {
                   <TableHead>رقم الإيصال</TableHead>
                   <TableHead>نوع العملية</TableHead>
                   <TableHead>الحساب</TableHead>
+                  <TableHead>الكاشير</TableHead>
                   <TableHead>المبلغ</TableHead>
                   <TableHead>العمولة</TableHead>
                   <TableHead>ملاحظة</TableHead>
@@ -321,6 +322,7 @@ function InvoicesPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
                     </TableCell>
+                    <TableCell className="text-xs">{ev.cashierName || "—"}</TableCell>
                     <TableCell className="num font-bold">
                       <Money value={ev.amount} />
                     </TableCell>
@@ -562,7 +564,7 @@ function InvoicesPage() {
                         <TableCell className="text-xs font-medium">
                           {ev.note || (KIND_LABEL[ev.kind] ?? ev.kind)}
                         </TableCell>
-                        {isManager && <TableCell className="text-muted-foreground">—</TableCell>}
+                        {isManager && <TableCell className="text-xs">{ev.cashierName || "—"}</TableCell>}
                         <TableCell className="text-xs font-semibold">
                           {KIND_LABEL[ev.kind] ?? ev.kind}
                         </TableCell>
