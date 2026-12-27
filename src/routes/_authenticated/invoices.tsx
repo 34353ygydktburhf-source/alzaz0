@@ -1,4 +1,4 @@
-import { deleteTreasuryEvent, getTreasuryEvents, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
+import { getTreasuryEvents, voidTreasuryEvent, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
@@ -174,7 +174,7 @@ function InvoicesPage() {
       method === "all"
         ? treasuryEvents.filter((ev) => {
             if (!qNorm) return true;
-            const hay = `${KIND_LABEL[ev.kind] ?? ev.kind} ${TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source} ${ev.note ?? ""} ${ev.amount}`.toLowerCase();
+            const hay = `${ev.receiptNo ?? ""} ${KIND_LABEL[ev.kind] ?? ev.kind} ${TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source} ${ev.note ?? ""} ${ev.amount}`.toLowerCase();
             return hay.includes(qNorm);
           })
         : [];
@@ -287,18 +287,21 @@ function InvoicesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>رقم الإيصال</TableHead>
                   <TableHead>نوع العملية</TableHead>
                   <TableHead>الحساب</TableHead>
                   <TableHead>المبلغ</TableHead>
                   <TableHead>العمولة</TableHead>
                   <TableHead>ملاحظة</TableHead>
                   <TableHead>التوقيت</TableHead>
-                  <TableHead className="text-center">تراجع</TableHead>
+                  <TableHead>الحالة</TableHead>
+                  <TableHead className="text-center">إجراء</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {treasuryEvents.map((ev) => (
-                  <TableRow key={ev.id}>
+                  <TableRow key={ev.id} className={ev.voided_at ? "opacity-65" : undefined}>
+                    <TableCell className="font-mono text-xs font-bold num">{ev.receiptNo ?? "—"}</TableCell>
                     <TableCell className="font-bold text-xs">{KIND_LABEL[ev.kind] ?? ev.kind}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
@@ -313,17 +316,30 @@ function InvoicesPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {formatDateTime(ev.created_at)}
                     </TableCell>
+                    <TableCell className="text-xs">
+                      {ev.voided_at ? (
+                        <span className="font-bold text-destructive">ملغاة</span>
+                      ) : (
+                        <span className="font-semibold text-success">سارية</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-center">
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        title="التراجع عن العملية وحذفها"
-                        aria-label="التراجع عن العملية وحذفها"
-                        className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                        onClick={() => setDeletingTreasury(ev)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                      {!ev.voided_at && !["expense", "deposit"].includes(ev.kind) ? (
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          title="إلغاء الحركة مع الاحتفاظ بسجلها"
+                          aria-label="إلغاء الحركة مع الاحتفاظ بسجلها"
+                          className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                          onClick={() => setDeletingTreasury(ev)}
+                        >
+                          <Undo2 className="size-4" />
+                        </Button>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground">
+                          {["expense", "deposit"].includes(ev.kind) ? "راجع سجل المصروفات" : "—"}
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -467,8 +483,8 @@ function InvoicesPage() {
                     return (
                       <TableRow key={`tre-${ev.id}`} className="bg-muted/20 hover:bg-muted/35">
                         <TableCell className="whitespace-nowrap">
-                          <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-bold text-foreground">
-                            {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
+                          <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-mono font-bold text-foreground">
+                            {ev.receiptNo ?? "—"}
                           </span>
                         </TableCell>
                         <TableCell className="num whitespace-nowrap">
@@ -493,23 +509,25 @@ function InvoicesPage() {
                         </TableCell>
                         <TableCell className="text-muted-foreground">—</TableCell>
                         <TableCell>
-                          <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground whitespace-nowrap">
-                            حذف فقط (بدون مرتجع)
+                          <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">
+                            {ev.voided_at ? "ملغاة" : "سارية"}
                           </span>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1">
+                          {!ev.voided_at && !["expense", "deposit"].includes(ev.kind) ? (
                             <Button
                               size="icon-sm"
                               variant="ghost"
-                              title="التراجع عن العملية وحذفها"
-                              aria-label="التراجع عن العملية وحذفها"
+                              title="إلغاء الحركة مع الاحتفاظ بسجلها"
+                              aria-label="إلغاء الحركة مع الاحتفاظ بسجلها"
                               className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
                               onClick={() => setDeletingTreasury(ev)}
                             >
-                              <Trash2 className="size-4" />
+                              <Undo2 className="size-4" />
                             </Button>
-                          </div>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -619,23 +637,27 @@ function InvoicesPage() {
       <ConfirmDialog
         open={Boolean(deletingTreasury)}
         onOpenChange={(open) => !open && setDeletingTreasury(null)}
-        title="التراجع عن عملية المحفظة / المكنة؟"
+        title="إلغاء الحركة مع الاحتفاظ بسجلها؟"
         description={
           deletingTreasury
-            ? `سيتم حذف عملية "${KIND_LABEL[deletingTreasury.kind] ?? deletingTreasury.kind}" بمبلغ ${formatNumber(deletingTreasury.amount)} ج.م وعكس تأثيرها على رصيد الدرج والمحفظة والمكنة والتقارير فوراً.`
+            ? `سيتم تعليم الإيصال ${deletingTreasury.receiptNo ?? ""} كملغى مع الاحتفاظ بتفاصيله في السجل، واستبعاد أثره من رصيد الوردية والتقارير. لن يُمحى الإيصال الأصلي.`
             : ""
         }
-        confirmLabel="نعم، تراجع واحذف"
+        confirmLabel="تأكيد الإلغاء"
         tone="danger"
         onConfirm={() => {
           if (!deletingTreasury) return;
-          const ok = deleteTreasuryEvent(deletingTreasury.id);
+          const ok = voidTreasuryEvent(
+            deletingTreasury.id,
+            "إلغاء من سجل حركات الخزينة",
+            staff?.fullName ?? "إدارة النظام",
+          );
           if (ok) {
             setTreasuryVersion((v) => v + 1);
             void qc.invalidateQueries();
-            toast.success("تم التراجع عن العملية وحذفها وتحديث الأرصدة");
+            toast.success(`تم إلغاء الإيصال ${deletingTreasury.receiptNo ?? ""} مع الاحتفاظ بسجله`);
           } else {
-            toast.error("تعذر العثور على العملية");
+            toast.error("تعذر إلغاء الحركة؛ ربما أُلغيت بالفعل");
           }
           setDeletingTreasury(null);
         }}
