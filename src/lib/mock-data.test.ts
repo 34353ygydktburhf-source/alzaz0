@@ -4,6 +4,8 @@ import {
   addMockProduct,
   addMockReturn,
   addMockSupplier,
+  addMockShiftSale,
+  getAllMockSales,
   deleteMockInvoiceCompletely,
   deleteMockReturn,
   getMockProducts,
@@ -165,6 +167,36 @@ describe("local invoice returns", () => {
     expect(getMockInvoices()[0]?.items[0]?.returned_quantity).toBe(0);
     expect(getMockInvoices()[0]?.refunded).toBe(0);
     expect(getMockReturns()).toHaveLength(0);
+  });
+
+  it("archives legacy shift sales that do not have full invoice line details", () => {
+    addMockShiftSale("legacy-shift", {
+      id: "legacy-sale-9104",
+      invoice_no: 9104,
+      payment_method: "cash",
+      total: 75,
+      created_at: "2026-12-20T10:00:00.000Z",
+    });
+
+    const result = deleteMockInvoiceCompletely(
+      "legacy-sale-9104",
+      "مدير المحل",
+      "مراجعة فاتورة قديمة",
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.invoiceNo).toBe(9104);
+    expect(getAllMockSales()).toHaveLength(0);
+    expect(getMockCancelledInvoices()).toHaveLength(1);
+    expect(getMockCancelledInvoices()[0]).toMatchObject({
+      id: "legacy-sale-9104",
+      cancelledBy: "مدير المحل",
+      reason: "مراجعة فاتورة قديمة",
+      invoice: {
+        sale: { invoice_no: 9104, total: 75 },
+        items: [],
+      },
+    });
   });
 
   it("preserves a cancelled return as an audit record before reversing the original return", () => {
