@@ -340,10 +340,23 @@ function DashboardPage() {
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-muted-foreground">
-                  {openShift
-                    ? "الرصيد الفعلي في الدرج الآن (نقدي فقط)"
-                    : "النقدي المسجل اليوم (الدرج)"}
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground">
+                  <span>
+                    {openShift
+                      ? "الرصيد الفعلي في الدرج الآن (نقدي فقط)"
+                      : "النقدي المسجل اليوم (الدرج)"}
+                  </span>
+                  <MetricInfo
+                    title="رصيد الدرج النقدي"
+                    summary="المبلغ النقدي المتوقع وجوده فعليًا في درج المحل، وليس رصيد المحفظة أو المكنة."
+                    formula="رصيد الدرج = رصيد بداية الوردية + مبيعات الكاش + التحصيلات النقدية − المرتجعات والمصروفات والمدفوعات النقدية + أثر عمليات المحفظة والمكنة النقدي."
+                    details={[
+                      "المحفظة الإلكترونية ورصيد المكنة لا يدخلان ضمن هذا الرقم.",
+                      "حركات تحويل المحفظة والمكنة تؤثر فقط بالجزء النقدي الذي دخل الدرج أو خرج منه.",
+                      "عند عدم وجود وردية مفتوحة، يعرض المؤشر صافي مبيعات الكاش المسجل اليوم.",
+                    ]}
+                    note="هذا رصيد متوقع من الحركات المسجلة؛ المطابقة النهائية تتطلب عدّ النقد الفعلي عند إغلاق الوردية."
+                  />
                 </span>
                 {openShift && (
                   <Badge variant="success" className="text-[10px] px-2 py-0">
@@ -365,8 +378,19 @@ function DashboardPage() {
               className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-end"
               {...livEntityProps("statistic", "today-net-profit")}
             >
-              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">
-                إجمالي ربح اليوم (كل القنوات)
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span>إجمالي ربح اليوم (كل القنوات)</span>
+                <MetricInfo
+                  title="إجمالي ربح اليوم"
+                  summary="صافي الربح التقديري من جميع قنوات الدفع خلال اليوم، وليس النقد الموجود في الدرج."
+                  formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسائر الهالك + عمولات المحفظة والمكنة."
+                  details={[
+                    "قيمة خدمة الشحن أو التحويل ليست ربحًا؛ العمولة فقط تُضاف للربح.",
+                    "المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.",
+                    "تختلف دقة التكلفة بين الوضع المحلي ومسار Supabase عند عدم وجود تكلفة تاريخية محفوظة.",
+                  ]}
+                  note="رقم تقديري يعتمد على تسجيل تكلفة الشراء والمصروفات والهالك بصورة صحيحة."
+                />
               </span>
               <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 num">
                 <Money value={todayReport?.netProfit ?? 0} />
@@ -432,8 +456,20 @@ function DashboardPage() {
                           <Icon className="size-4" />
                         </span>
                         <div>
-                          <span className={cn("text-xs font-extrabold block", st.textClass)}>
-                            {ch.label}
+                          <span className="inline-flex items-center gap-1">
+                            <span className={cn("text-xs font-extrabold", st.textClass)}>
+                              {ch.label}
+                            </span>
+                            <MetricInfo
+                              title={`حساب قناة ${ch.label}`}
+                              summary="صافي قيمة المبيعات المحصلة من وسيلة الدفع هذه، والربح الإجمالي المقدر المرتبط بفواتيرها."
+                              formula="الدخل = فواتير هذه الوسيلة − مرتجعاتها. الربح = صافي الدخل − تكلفة بضاعة فواتيرها + تكلفة المرتجعات السليمة المستردة."
+                              details={[
+                                "هذا ربح إجمالي حسب قناة الدفع قبل توزيع المصروفات العامة وخسائر الهالك وعمولات الخدمات المنفصلة.",
+                                "عدد العمليات يعبر عن فواتير البيع، وليس عدد التحويلات البنكية أو حركات الخزينة.",
+                              ]}
+                              example="دخل صافٍ 1,000 جنيه − تكلفة 700 جنيه + تكلفة مرتجع سليم 50 جنيهًا = ربح قناة 350 جنيهًا."
+                            />
                           </span>
                           <span className="text-[10px] text-muted-foreground num">
                             {ch.count} عملية
