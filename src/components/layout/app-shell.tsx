@@ -85,10 +85,11 @@ export function AppShell({ children }: { children: ReactNode }) {
       () => {
         const currentSig = getSnapshotSig();
         if (!currentSig || currentSig === lastBackupSig) return;
-        lastBackupSig = currentSig;
-        void triggerDesktopBackup("periodic");
+        void triggerDesktopBackup("periodic").then((result) => {
+          if (result.ok) lastBackupSig = currentSig;
+        });
       },
-      30 * 60 * 1000,
+      35 * 60 * 1000,
     );
     const onUnload = () => {
       syncSnapshotToDesktopDiskSync();
