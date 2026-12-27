@@ -5,6 +5,7 @@ import {
   computeShiftTreasurySummary,
   getTreasuryEvents,
   validateTreasuryEvent,
+  voidTreasuryEvent,
 } from "./treasury";
 
 const balances = { cash: 100, wallet: 60, machine: 250 };
@@ -182,5 +183,34 @@ describe("treasury service receipts and profit ledger", () => {
       receiptNo: "TX-000001",
     });
     expect(getTreasuryEvents()[0]?.receiptNo).toBe("TX-000001");
+  });
+
+  it("voids a treasury event without deleting its receipt or applying its balance effects", () => {
+    const event = addTreasuryEvent({
+      shiftId: "shift-void",
+      kind: "machine_tx",
+      source: "machine",
+      amount: 100,
+      fee: 5,
+      serviceType: "airtime",
+      note: "حركة اختبار",
+    });
+
+    expect(voidTreasuryEvent(event.id, "خطأ في القيمة", "مدير المحل")).toBe(true);
+    const archived = getTreasuryEvents().find((entry) => entry.id === event.id);
+    expect(archived).toMatchObject({
+      id: event.id,
+      receiptNo: "TX-000001",
+      voided_by: "مدير المحل",
+      void_reason: "خطأ في القيمة",
+    });
+    expect(archived?.voided_at).toBeTruthy();
+    expect(computeShiftTreasurySummary("shift-void")).toMatchObject({
+      machineDelta: 0,
+      opsCashDelta: 0,
+      machineFeeProfit: 0,
+      eventCount: 0,
+    });
+    expect(voidTreasuryEvent(event.id)).toBe(false);
   });
 });
