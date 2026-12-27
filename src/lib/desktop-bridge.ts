@@ -12,7 +12,8 @@ export interface LivDesktopApi {
   platform: string;
   loadStoreData: () => Promise<Record<string, string> | null>;
   saveStoreData: (snapshot: Record<string, string>) => Promise<{ ok: boolean }>;
-  saveStoreDataSync?: (snapshot: Record<string, string>) => { ok: boolean };
+  completeAppClose: () => Promise<void>;
+  cancelAppClose: () => Promise<void>;
   saveBackup: (
     snapshot: Record<string, string>,
     reason: BackupReason,
@@ -60,11 +61,8 @@ export function initTauriDesktopBridge(): void {
     platform: "win32",
     loadStoreData: () => invoke<Record<string, string> | null>("load_store_data"),
     saveStoreData: (snapshot) => invoke<{ ok: boolean }>("save_store_data", { snapshot }),
-    // Intentional non-blocking write to avoid freezing the Windows UI thread during unload.
-    saveStoreDataSync: (snapshot) => {
-      void invoke<{ ok: boolean }>("save_store_data", { snapshot });
-      return { ok: true };
-    },
+    completeAppClose: () => invoke<void>("complete_app_close"),
+    cancelAppClose: () => invoke<void>("cancel_app_close"),
     saveBackup: (snapshot, reason) =>
       invoke<{ ok: boolean; filePath?: string; backupDir?: string }>("save_backup", {
         snapshot,
@@ -87,6 +85,33 @@ export function initTauriDesktopBridge(): void {
     openExternal: (appUrl, webUrl) =>
       invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
   };
+
+  // Rust blocks the native close request until this listener has flushed the latest
+  // local snapshot and confirmed a valid backup on disk.
+  window.addEventListener("liv:prepare-close", () => {
+    void prepareDesktopAppClose();
+  });
+}
+
+async function prepareDesktopAppClose(): Promise<void> {
+  const desktop = typeof window === "undefined" ? undefined : window.livDesktop;
+  if (!desktop) return;
+
+  try {
+    const backup = await triggerDesktopBackup("manual");
+    if (!backup.ok) {
+      throw new Error("تعذر حفظ البيانات أو التحقق من النسخة الاحتياطية على القرص.");
+    }
+    await desktop.completeAppClose();
+  } catch (error) {
+    try {
+      await desktop.cancelAppClose();
+    } catch {
+      // The native close guard remains active; the user can retry the close request.
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    window.alert(`لم يتم إغلاق LIV Cashier حفاظًا على بياناتك.\\n${message}`);
+  }
 }
 
 export function isDesktopApp(): boolean {
@@ -192,21 +217,6 @@ export function syncSnapshotToDesktopDisk(): Promise<boolean> {
       );
     }, 300);
   });
-}
-
-/** Persists all local data asynchronously to prevent UI freezes during window unload. */
-export function syncSnapshotToDesktopDiskSync(): boolean {
-  if (!isDesktopApp() || !window.livDesktop) return false;
-  try {
-    const snapshot = collectLocalStoreSnapshot();
-    if (window.livDesktop.saveStoreDataSync) {
-      return window.livDesktop.saveStoreDataSync(snapshot).ok;
-    }
-    void window.livDesktop.saveStoreData(snapshot);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Triggers a timestamped backup file inside the "النسخة الاحتياطية" folder on Windows disk. */
