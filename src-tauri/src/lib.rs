@@ -205,10 +205,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .expect("failed to resolve app data directory");
+            let app_data_dir = app.path().app_data_dir().map_err(|error| {
+                std::io::Error::other(format!(
+                    "تعذر تحديد مجلد بيانات LIV Cashier: {error}"
+                ))
+            })?;
 
             let storage = Arc::new(
                 DesktopStorageManager::new(app_data_dir).map_err(|error| {
