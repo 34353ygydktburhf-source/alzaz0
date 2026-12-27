@@ -51,6 +51,7 @@ jobs:
           src/lib/treasury.ts
           src/lib/treasury.test.ts
           src/routes/_authenticated/dashboard.tsx
+          src/routes/_authenticated/expenses.tsx
           src/routes/_authenticated/invoices.tsx
           src/routes/_authenticated/pos.tsx
           src/routes/_authenticated/reports.tsx
