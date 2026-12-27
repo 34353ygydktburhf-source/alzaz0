@@ -1,6 +1,6 @@
 import { deductBatchesAfterSale, restoreBatchQuantity } from "@/lib/stock-batches";
 import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
-import { addDamagedGood, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, getDamagedGoods, isDefectReason } from "@/lib/damaged-goods";
+import { addDamagedGood, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
 import { round2, type PaymentMethod } from "./pos";
@@ -888,6 +888,12 @@ export function deleteMockReturn(returnId: string): {
     reversedItems++;
   }
 
+  // Remove inventory movement records that were created specifically for this return.
+  const returnMarker = `مرتجع #${targetReturn.return_no} لفاتورة #${invoice.sale.invoice_no}`;
+  const movements = getMockMovements();
+  const keptMovements = movements.filter((move) => !move.reason.includes(returnMarker));
+  if (keptMovements.length !== movements.length) saveMockMovements(keptMovements);
+
   // Remove this return's defective-goods entry. Legacy entries without returnId
   // are deliberately preserved here because they cannot be safely attributed.
   deleteDamagedGoodsForReturn(returnId);
@@ -1396,18 +1402,13 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
   // 5. Remove related inventory movements ("مبيعات فاتورة #X")
   if (targetNo !== undefined) {
     const moves = getMockMovements();
-    const escapedNo = String(targetNo).replace(/[.*+?^${}()|[\]\\]/g, "\\    const moves = getMockMovements();
-    const tag = `#${targetNo}`;
-    const nextMoves = moves.filter(
-      (m) => !(m.reason && m.reason.includes("فاتورة") && m.reason.includes(tag)),
-    );
-    if (nextMoves.length !== moves.length) {
-      saveMockMovements(nextMoves);
-    }");
-    const invoiceTag = new RegExp(`(?:^|\\D)#${escapedNo}(?!\\d)`);
-    const nextMoves = moves.filter(
-      (m) => !(m.reason && m.reason.includes("فاتورة") && invoiceTag.test(m.reason)),
-    );
+    const moves = getMockMovements();
+    const targetNoText = String(targetNo);
+    const nextMoves = moves.filter((move) => {
+      if (!move.reason || !move.reason.includes("فاتورة")) return true;
+      const match = move.reason.match(/فاتورة\s+#(\d+)/);
+      return match?.[1] !== targetNoText;
+    });
     if (nextMoves.length !== moves.length) {
       saveMockMovements(nextMoves);
     }
