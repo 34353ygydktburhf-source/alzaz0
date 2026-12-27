@@ -19,11 +19,11 @@ struct AppState {
 #[tauri::command]
 async fn load_store_data(
     state: State<'_, AppState>,
-) -> Result<Option<HashMap<String, String>>, String> {
+) -> Result<HashMap<String, String>, String> {
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.load_store_data())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -176,7 +176,14 @@ pub fn run() {
                 .app_data_dir()
                 .expect("failed to resolve app data directory");
 
-            let storage = Arc::new(DesktopStorageManager::new(app_data_dir));
+            let storage = Arc::new(
+                DesktopStorageManager::new(app_data_dir).map_err(|error| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        format!("تعذر تهيئة قاعدة بيانات LIV Cashier: {error}"),
+                    )
+                })?,
+            );
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
             let allow_close_after_backup = Arc::new(AtomicBool::new(false));
 
@@ -226,7 +233,20 @@ pub fn run() {
                 std::thread::spawn(move || {
                     // Allow any debounced frontend-to-disk write already in flight to finish.
                     thread::sleep(Duration::from_millis(750));
-                    let latest = storage.load_store_data().unwrap_or_default();
+                    let latest = match storage.load_store_data() {
+                        Ok(snapshot) => snapshot,
+                        Err(error) => {
+                            closing_window
+                                .app_handle()
+                                .dialog()
+                                .message(format!("تعذرت قراءة بيانات البرنامج؛ لم يتم إغلاقه أو إنشاء نسخة احتياطية فارغة. التفاصيل: {error}"))
+                                .title("تعذر حفظ بيانات التطبيق")
+                                .kind(MessageDialogKind::Error)
+                                .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                                .show(|_| {});
+                            return;
+                        }
+                    };
                     let backup = storage.save_backup(latest, "manual".to_string());
 
                     if backup.ok {
