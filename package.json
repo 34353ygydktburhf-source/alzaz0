@@ -20,7 +20,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "pretauri:build": "node scripts/sync-tauri-version.mjs",
-    "desktop:pack": "npm run tauri:build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-tauri-windows-archives.ps1"
+    "desktop:pack": "npm run tauri:build && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-tauri-windows-archives.ps1",
+    "sync:version": "node scripts/sync-tauri-version.mjs"
   },
   "overrides": {
     "rolldown": "1.2.1",
