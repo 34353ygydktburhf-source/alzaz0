@@ -1425,15 +1425,30 @@ export function deleteMockInvoiceCompletely(
       d.sale.id === invoiceIdOrNo ||
       (typeof invoiceIdOrNo === "number" && d.sale.invoice_no === invoiceIdOrNo),
   );
-  const targetId = target?.sale.id ?? (typeof invoiceIdOrNo === "string" ? invoiceIdOrNo : "");
-  const targetNo = target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
+  // Older local sales may exist only in the shift-sales map, without full invoice lines.
+  const legacySale = target
+    ? undefined
+    : getAllMockSales().find(
+        (sale) =>
+          sale.id === invoiceIdOrNo ||
+          (typeof invoiceIdOrNo === "number" && sale.invoice_no === invoiceIdOrNo),
+      );
+  const archivedInvoice = target ?? (legacySale ? getMockInvoiceByNo(legacySale.invoice_no) : null);
+  const targetId =
+    target?.sale.id ??
+    legacySale?.id ??
+    (typeof invoiceIdOrNo === "string" ? invoiceIdOrNo : "");
+  const targetNo =
+    target?.sale.invoice_no ??
+    legacySale?.invoice_no ??
+    (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
 
-  if (target) {
+  if (archivedInvoice && targetId) {
     const archived = getMockCancelledInvoices();
-    if (!archived.some((entry) => entry.id === target.sale.id)) {
+    if (!archived.some((entry) => entry.id === targetId)) {
       const auditEntry: MockCancelledInvoice = {
-        id: target.sale.id,
-        invoice: target,
+        id: targetId,
+        invoice: archivedInvoice,
         cancelledAt: new Date().toISOString(),
         cancelledBy,
         reason: reason.trim() || "إلغاء إداري للفاتورة",
@@ -1442,6 +1457,9 @@ export function deleteMockInvoiceCompletely(
         return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
       }
     }
+  } else if (targetId || targetNo !== undefined) {
+    // An active sales record must never be removed if its audit snapshot cannot be reconstructed.
+    return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
   }
 
   let restoredItems = 0;
@@ -1534,6 +1552,8 @@ export function resetAllMockInvoices(
 ): { clearedInvoices: number; failedInvoices: number } {
   if (typeof window === "undefined") return { clearedInvoices: 0, failedInvoices: 0 };
   const invoices = getMockInvoices();
+  const knownSaleIds = new Set(invoices.map((invoice) => invoice.sale.id));
+  const legacySales = getAllMockSales().filter((sale) => !knownSaleIds.has(sale.id));
   let clearedInvoices = 0;
   let failedInvoices = 0;
 
@@ -1541,13 +1561,23 @@ export function resetAllMockInvoices(
     const result = deleteMockInvoiceCompletely(
       invoice.sale.id,
       cancelledBy,
-      "تصفير جماعي من شاشة الفواتير",
+      "إلغاء جماعي من شاشة الفواتير",
     );
     if (result.ok) clearedInvoices += 1;
     else failedInvoices += 1;
   }
 
-  // Only clean orphaned legacy records after every invoice has been safely archived.
+  for (const sale of legacySales) {
+    const result = deleteMockInvoiceCompletely(
+      sale.id,
+      cancelledBy,
+      "إلغاء جماعي لسجل بيع قديم",
+    );
+    if (result.ok) clearedInvoices += 1;
+    else failedInvoices += 1;
+  }
+
+  // Only clean orphaned legacy records after every invoice and old sales record has been archived.
   if (failedInvoices === 0) {
     resetAllMockSales();
     saveMockReturns([]);
