@@ -18,8 +18,7 @@ fn ensure_kiosk_printing_argument(existing: &str) -> String {
 fn main() {
     #[cfg(target_os = "windows")]
     {
-        let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
-            .unwrap_or_default();
+        let existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
         let next = ensure_kiosk_printing_argument(&existing);
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next);
     }
