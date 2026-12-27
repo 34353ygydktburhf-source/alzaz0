@@ -257,9 +257,6 @@ export const financialReportQuery = (range: DateRange) =>
           periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
         );
         const netSales = round2(totalCollected - refunds);
-        const periodExpenses = round2(
-          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
-        );
 
         // Compute real COGS & real top products from actual invoice line items
         let totalCost = 0;
@@ -281,11 +278,7 @@ export const financialReportQuery = (range: DateRange) =>
                   : 0;
             const unitPrice = Number(item.unit_price ?? 0);
             const itemCost = round2(unitCost * netQty);
-            const itemRevenue = round2(
-              qty > 0 && returnedQty > 0
-                ? unitPrice * netQty
-                : Number(item.line_total ?? unitPrice * netQty),
-            );
+            const itemRevenue = round2(Number(item.line_total ?? unitPrice * netQty));
 
             saleCost += itemCost;
             totalCost += itemCost;
