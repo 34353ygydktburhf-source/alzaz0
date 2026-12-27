@@ -206,6 +206,15 @@ export const financialReportQuery = (range: DateRange) =>
         const periodExpensesList = getMockExpenses().filter(
           (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
         );
+        // Machine-account expenses are stored in the treasury ledger only (not mirrored to mockExpenses).
+        const periodMachineExpensesList = getTreasuryEvents().filter(
+          (event) =>
+            event.kind === "expense" &&
+            event.source === "machine" &&
+            !event.voided_at &&
+            event.created_at >= fromIso &&
+            event.created_at < toIso,
+        );
         const periodDamagedList = getDamagedGoods().filter(
           (d) =>
             d.source === "stock_damage" &&
@@ -229,7 +238,8 @@ export const financialReportQuery = (range: DateRange) =>
           periodTreasuryList.reduce((sum, e) => sum + (Number(e.fee) || 0), 0),
         );
         const periodExpenses = round2(
-          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
+          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0) +
+            periodMachineExpensesList.reduce((acc, event) => acc + Number(event.amount), 0),
         );
         const periodReturnCostRecovery = round2(
           periodReturnDetails.reduce((sum, entry) => sum + entry.costRecovery, 0),
@@ -409,7 +419,7 @@ export const financialReportQuery = (range: DateRange) =>
             returnCostRecovery: round2(prev.returnCostRecovery + entry.costRecovery),
           });
         }
-        for (const e of periodExpensesList) {
+        for (const e of [...periodExpensesList, ...periodMachineExpensesList]) {
           const day = localDay(new Date(e.created_at));
           const prev = getDay(day);
           dayAgg.set(day, {
@@ -578,8 +588,18 @@ export const financialReportQuery = (range: DateRange) =>
           entry.created_at >= fromIso &&
           entry.created_at < toIso,
       );
+      // Machine-account expenses are kept only in the local treasury ledger.
+      const periodMachineExpensesList = getTreasuryEvents().filter(
+        (entry) =>
+          entry.kind === "expense" &&
+          entry.source === "machine" &&
+          !entry.voided_at &&
+          entry.created_at >= fromIso &&
+          entry.created_at < toIso,
+      );
       const periodExpenses = round2(
-        periodExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0),
+        periodExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0) +
+          periodMachineExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0),
       );
       const periodDamagedList = getDamagedGoods().filter(
         (entry) =>
@@ -595,6 +615,7 @@ export const financialReportQuery = (range: DateRange) =>
           entry.created_at >= fromIso &&
           entry.created_at < toIso &&
           Number(entry.fee) > 0 &&
+          !entry.voided_at &&
           (entry.kind === "machine_tx" ||
             entry.kind === "wallet_withdraw" ||
             entry.kind === "wallet_deposit"),
