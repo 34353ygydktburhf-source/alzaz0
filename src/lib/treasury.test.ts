@@ -155,9 +155,57 @@ describe("durable treasury operation wrappers", () => {
       kind: "expense",
       amount: 12,
     }));
-    expect(JSON.parse(localStorage.getItem("liv:mock-expenses") || "[]")).toContainEqual(
-      expect.objectContaining({ title: "شراء مستلزمات اختبار", amount: 12 }),
+    expect(getMockExpenses()).toContainEqual(
+      expect.objectContaining({
+        title: "شراء مستلزمات اختبار",
+        amount: 12,
+        treasury_event_id: event.id,
+      }),
     );
+  });
+
+  it("voids a linked POS expense and treasury event as one audited operation", async () => {
+    const event = await addTreasuryEventDurable(
+      {
+        shiftId: "shift-linked-void",
+        kind: "expense",
+        source: "cash",
+        amount: 9,
+        fee: 0,
+        note: "مصروف مرتبط",
+      },
+      {
+        kind: "expense",
+        category: "supplies",
+        title: "مصروف مرتبط",
+        amount: 9,
+        method: "cash",
+        note: "[الدرج النقدي (كاش)]",
+        created_by: "المالك",
+      },
+    );
+    const expense = getMockExpenses().find((entry) => entry.treasury_event_id === event.id);
+    expect(expense).toBeTruthy();
+
+    expect(
+      await voidTreasuryEventAndExpenseDurable(
+        event.id,
+        expense!.id,
+        "خطأ في التسجيل",
+        "المالك",
+      ),
+    ).toBe(true);
+
+    expect(getMockExpenses().some((entry) => entry.id === expense!.id)).toBe(false);
+    expect(getTreasuryEvents().find((entry) => entry.id === event.id)).toMatchObject({
+      void_reason: "خطأ في التسجيل",
+      voided_by: "المالك",
+    });
+    expect(computeShiftTreasurySummary("shift-linked-void")).toMatchObject({
+      cashDelta: 0,
+      opsCashDelta: 0,
+      eventCount: 0,
+    });
   });
 });
 
