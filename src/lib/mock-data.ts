@@ -585,6 +585,29 @@ export function restoreMockSalesRecordMap(map: Record<string, ShiftSale[]>): voi
 const STORAGE_MOCK_INVOICES_KEY = "liv:mock-invoices";
 const STORAGE_MOCK_RETURNS_KEY = "liv:mock-returns";
 const STORAGE_CANCELLED_INVOICES_KEY = "liv:mock-cancelled-invoices";
+const STORAGE_CANCELLED_RETURNS_KEY = "liv:mock-cancelled-returns";
+
+export interface MockCancelledReturn {
+  id: string;
+  invoiceNo: number;
+  returnNo: number;
+  cancelledAt: string;
+  cancelledBy: string;
+  reason: string;
+  invoice: InvoiceDetails;
+}
+
+export function getMockCancelledReturns(): MockCancelledReturn[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_CANCELLED_RETURNS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed as MockCancelledReturn[] : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface MockCancelledInvoice {
   id: string;
@@ -860,7 +883,10 @@ export function addMockReturn(
  * Removes one local return and reverses only the effects created by that return.
  * The original sale remains intact; normal returned stock is taken back out of stock.
  */
-export function deleteMockReturn(returnId: string): {
+export function deleteMockReturn(
+  returnId: string,
+  cancelledBy = "إدارة النظام",
+): {
   ok: boolean;
   invoiceNo?: number;
   returnNo?: number;
@@ -879,6 +905,27 @@ export function deleteMockReturn(returnId: string): {
   const invoice = invoices[invoiceIndex]!;
   const targetReturn = (invoice.returns ?? []).find((item) => item.id === returnId);
   if (!targetReturn) return { ok: false, reversedItems: 0 };
+
+  const archivedReturns = getMockCancelledReturns();
+  if (!archivedReturns.some((entry) => entry.id === returnId)) {
+    const auditEntry: MockCancelledReturn = {
+      id: returnId,
+      invoiceNo: invoice.sale.invoice_no,
+      returnNo: targetReturn.return_no,
+      cancelledAt: new Date().toISOString(),
+      cancelledBy,
+      reason: "إلغاء إداري للمرتجع",
+      invoice,
+    };
+    if (!safeWriteStorage(STORAGE_CANCELLED_RETURNS_KEY, JSON.stringify([auditEntry, ...archivedReturns]))) {
+      return {
+        ok: false,
+        invoiceNo: invoice.sale.invoice_no,
+        returnNo: targetReturn.return_no,
+        reversedItems: 0,
+      };
+    }
+  }
 
   const isDefect = isDefectReason(targetReturn.reason ?? "");
   const reversedLines: Array<{ productId: string; quantity: number; batchId?: string | null }> = [];
