@@ -65,6 +65,7 @@ import {
 } from "@/lib/ai/lens-settings";
 import type { AiSemanticType } from "@/lib/ai/types";
 import { APP_NAME, pageMeta } from "@/lib/seo";
+import { APP_VERSION } from "@/lib/app-version";
 import {
   DEFAULT_STORE_PROFILE,
   getStoreProfileSettings,
@@ -1103,10 +1104,10 @@ function SettingsPage() {
             <div className="flex items-center justify-between bg-slate-900 px-6 py-4 text-white">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-white/90">
                 <ShieldCheck className="size-4 text-emerald-400" />
-                نسخة أصلية
+                الإصدار الحالي
               </span>
               <span dir="ltr" className="text-xs font-semibold text-white/70">
-                {APP_NAME} v1.0.4
+                {APP_NAME} v{APP_VERSION}
               </span>
             </div>
 
