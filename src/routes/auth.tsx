@@ -157,7 +157,7 @@ export function AuthPage() {
         </div>
         <h1 className="text-display">تسجيل الدخول للنظام</h1>
         <p className="text-body text-muted-foreground">
-          سجّل الدخول بحسابك أو أنشئ حساباً جديداً محمياً بكلمة مرور تُحفظ محلياً على جهازك.
+          sجّل الدخول إلى حساب محفوظ على هذا الجهاز. عند الإعداد الأول، أنشئ حساب المالك الرئيسي.
         </p>
       </div>
 
@@ -167,13 +167,15 @@ export function AuthPage() {
         className="mt-6"
         dir="rtl"
       >
-        <TabsList className="grid h-11 w-full grid-cols-2 rounded-xl bg-surface-subtle p-1">
+        <TabsList className={`grid h-11 w-full ${savedAccounts.length === 0 ? "grid-cols-2" : "grid-cols-1"} rounded-xl bg-surface-subtle p-1`}>
           <TabsTrigger value="login" className="rounded-lg text-sm font-semibold">
             تسجيل الدخول
           </TabsTrigger>
-          <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
-            إنشاء حساب جديد
-          </TabsTrigger>
+          {savedAccounts.length === 0 && (
+            <TabsTrigger value="register" className="rounded-lg text-sm font-semibold">
+              إنشاء حساب المالك
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="login" className="mt-5">
@@ -276,7 +278,7 @@ export function AuthPage() {
           </form>
         </TabsContent>
 
-        <TabsContent value="register" className="mt-5">
+        {savedAccounts.length === 0 && <TabsContent value="register" className="mt-5">
           <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
             <FormField id="reg-name" label="الاسم الكامل">
               <Input
@@ -309,7 +311,7 @@ export function AuthPage() {
                     type={showRegPassword ? "text" : "password"}
                     dir="ltr"
                     className="pl-11 pr-3 text-right"
-                    placeholder="4 أحرف على الأقل"
+                    placeholder="8 أحرف على الأقل"
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     required
@@ -350,7 +352,8 @@ export function AuthPage() {
                   const active = selectedRole === role;
                   const count = getRoleAccountCounts()[role] ?? 0;
                   const limit = ROLE_ACCOUNT_LIMITS[role];
-                  const isFull = limit !== null && count >= limit;
+                  const ownerSetupRequired = savedAccounts.length === 0 && role !== "admin";
+                  const isFull = ownerSetupRequired || (limit !== null && count >= limit);
                   return (
                     <button
                       key={role}
@@ -367,7 +370,11 @@ export function AuthPage() {
                       <span className="text-xs font-bold">{profile.label}</span>
                       {limit !== null && (
                         <span className="text-[10px] font-semibold num opacity-80">
-                          {isFull ? `مكتمل (${count}/${limit})` : `${count}/${limit}`}
+                          {ownerSetupRequired
+                            ? "حساب المالك أولًا"
+                            : limit !== null && isFull
+                              ? `مكتمل (${count}/${limit})`
+                              : `${count}/${limit}`}
                         </span>
                       )}
                     </button>
@@ -382,7 +389,7 @@ export function AuthPage() {
               <ArrowLeft className="size-4" />
             </Button>
           </form>
-        </TabsContent>
+        </TabsContent>}
       </Tabs>
     </AuthLayout>
   );

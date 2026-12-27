@@ -212,4 +212,40 @@ describe("desktop disk snapshot persistence", () => {
     expect(saved[1]?.["liv:atomic-value"]).toBe("before");
   });
 
+  it("keeps ordinary snapshot syncs behind an in-flight local transaction commit", async () => {
+    const commit = deferred<{ ok: boolean }>();
+    const started = deferred<void>();
+    const saved: Record<string, string>[] = [];
+
+    localStorage.setItem("liv:transaction-race", "before");
+    window.livDesktop = {
+      ...window.livDesktop!,
+      saveStoreData: async (snapshot) => {
+        saved.push({ ...snapshot });
+        started.resolve();
+        return commit.promise;
+      },
+    };
+
+    const transaction = runLocalStoreTransaction(() => {
+      localStorage.setItem("liv:transaction-race", "after");
+      return true;
+    });
+
+    await started.promise;
+    const ordinarySync = syncSnapshotToDesktopDisk();
+    let ordinarySyncSettled = false;
+    void ordinarySync.then(() => {
+      ordinarySyncSettled = true;
+    });
+
+    expect(ordinarySyncSettled).toBe(false);
+    expect(saved).toHaveLength(1);
+
+    commit.resolve({ ok: true });
+    await expect(transaction).resolves.toBe(true);
+    await expect(ordinarySync).resolves.toBe(true);
+    expect(saved).toHaveLength(1);
+  });
+
 });

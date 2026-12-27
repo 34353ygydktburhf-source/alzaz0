@@ -263,38 +263,60 @@ export function runLocalStoreTransaction<T>(operation: () => T): Promise<T> {
 }
 
 async function performLocalStoreTransaction<T>(operation: () => T): Promise<T> {
-
   const before = collectLocalStoreSnapshot();
   localStoreTransactionDepth = 1;
+
   let result: T;
   try {
     result = operation();
   } catch (error) {
-    localStoreTransactionDepth = 0;
-    applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
-    resolveLocalStoreTransactionWaiters(false);
+    try {
+      applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
+    } catch (rollbackError) {
+      localStoreTransactionDepth = 0;
+      resolveLocalStoreTransactionWaiters(false);
+      throw new Error("فشلت العملية وتعذر استعادة بيانات الجهاز محليًا.", { cause: rollbackError });
+    }
+
     if (isDesktopApp() && window.livDesktop) {
       const rollbackSaved = await runDiskSyncNow(before);
+      localStoreTransactionDepth = 0;
+      resolveLocalStoreTransactionWaiters(false);
       if (!rollbackSaved) {
         throw new Error("فشلت العملية وتعذر تأكيد استعادة البيانات السابقة على قاعدة البيانات.");
       }
+    } else {
+      localStoreTransactionDepth = 0;
+      resolveLocalStoreTransactionWaiters(false);
     }
     throw error;
   }
-  localStoreTransactionDepth = 0;
 
   if (!isDesktopApp() || !window.livDesktop) {
+    localStoreTransactionDepth = 0;
     resolveLocalStoreTransactionWaiters(true);
     return result;
   }
 
   const committedSnapshot = collectLocalStoreSnapshot();
   const persisted = await runDiskSyncNow(committedSnapshot);
-  resolveLocalStoreTransactionWaiters(persisted);
-  if (persisted) return result;
+  if (persisted) {
+    localStoreTransactionDepth = 0;
+    resolveLocalStoreTransactionWaiters(true);
+    return result;
+  }
 
-  applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
+  try {
+    applyLocalStoreSnapshot(before, { includeDeviceAccounts: true, replaceDeviceAccounts: true });
+  } catch (rollbackError) {
+    localStoreTransactionDepth = 0;
+    resolveLocalStoreTransactionWaiters(false);
+    throw new Error("فشل حفظ العملية وتعذر استعادة البيانات السابقة محليًا.", { cause: rollbackError });
+  }
+
   const rollbackSaved = await runDiskSyncNow(before);
+  localStoreTransactionDepth = 0;
+  resolveLocalStoreTransactionWaiters(false);
   if (!rollbackSaved) {
     throw new Error("فشل حفظ العملية وتعذر تأكيد استعادة البيانات السابقة. أوقف استخدام النظام وراجع قاعدة البيانات.");
   }
