@@ -1088,9 +1088,9 @@ export function getMockExpenses(): ExpenseRecord[] {
   }
 }
 
-export function saveMockExpenses(list: ExpenseRecord[]): void {
-  if (typeof window === "undefined") return;
-  safeWriteStorage(STORAGE_EXPENSES_KEY, JSON.stringify(list));
+export function saveMockExpenses(list: ExpenseRecord[]): boolean {
+  if (typeof window === "undefined") return false;
+  return safeWriteStorage(STORAGE_EXPENSES_KEY, JSON.stringify(list));
 }
 
 export function addMockExpense(input: Omit<ExpenseRecord, "id" | "created_at">): ExpenseRecord {
@@ -1108,12 +1108,14 @@ export function addMockExpense(input: Omit<ExpenseRecord, "id" | "created_at">):
     id: "exp-" + Date.now(),
     created_at: new Date().toISOString(),
   };
-  saveMockExpenses([item, ...current]);
+  if (!saveMockExpenses([item, ...current])) {
+    throw new Error("تعذر حفظ المصروف أو الإيداع. لم يتم اعتماد الحركة.");
+  }
   return item;
 }
 
-export function deleteMockExpense(id: string): void {
-  saveMockExpenses(getMockExpenses().filter((e) => e.id !== id));
+export function deleteMockExpense(id: string): boolean {
+  return saveMockExpenses(getMockExpenses().filter((e) => e.id !== id));
 }
 
 /* ---------------------------------------------------------------- Mock Customer & Supplier Ledgers */
