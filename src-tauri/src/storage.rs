@@ -182,7 +182,9 @@ impl DesktopStorageManager {
             match fs::rename(&temp_path, file_path) {
                 Ok(()) => {
                     if had_previous_file {
-                        fs::remove_file(&rollback_path)?;
+                        // The new file is already committed. A stale rollback file is
+                        // harmless and safer than reporting failure after replacing it.
+                        let _ = fs::remove_file(&rollback_path);
                     }
                     Ok(())
                 }
@@ -640,7 +642,7 @@ mod tests {
     }
 
     #[test]
-    fn atomic_json_write_preserves_existing_file_when_serialization_or_write_fails() {
+    fn atomic_json_write_replaces_existing_file_with_valid_json() {
         let dir = test_dir("atomic-write");
         fs::create_dir_all(&dir).expect("test directory should be created");
         let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
