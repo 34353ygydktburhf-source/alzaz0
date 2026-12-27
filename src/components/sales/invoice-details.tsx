@@ -129,9 +129,9 @@ export function InvoiceDetailsDialog({
         )}
 
         {data && (
-          <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto overscroll-contain pe-1 scrollbar-thin">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pe-1 scrollbar-thin">
             {/* Top Summary Metadata Grid */}
-            <div className="rounded-xl border border-border bg-surface-subtle/40 p-3.5 space-y-3">
+            <div className="shrink-0 rounded-xl border border-border bg-surface-subtle/40 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <PaymentBadge method={data.sale.payment_method} />
@@ -161,7 +161,7 @@ export function InvoiceDetailsDialog({
               </div>
             </div>
 
-            <div className="rounded-xl border border-border overflow-hidden">
+            <div className="shrink-0 rounded-xl border border-border overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow className="bg-surface-subtle/50">
@@ -194,7 +194,7 @@ export function InvoiceDetailsDialog({
               </Table>
             </div>
 
-            <dl className="ms-auto grid w-full max-w-xs gap-1.5 rounded-xl border border-border bg-surface-subtle/30 p-3.5 text-sm">
+            <dl className="shrink-0 ms-auto grid w-full max-w-xs gap-1.5 rounded-xl border border-border bg-surface-subtle/30 p-3.5 text-sm">
               <div className="flex justify-between">
                 <dt className="text-muted-foreground">المجموع</dt>
                 <dd>
@@ -234,7 +234,7 @@ export function InvoiceDetailsDialog({
             </dl>
 
             {data.returns.length > 0 && (
-              <div className="grid gap-2">
+              <div className="shrink-0 grid gap-2">
                 <h3 className="font-bold">المرتجعات على هذه الفاتورة</h3>
                 <ul className="grid gap-2">
                   {data.returns.map((r) => (

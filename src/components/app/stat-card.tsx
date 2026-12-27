@@ -17,6 +17,7 @@ const toneStyles = {
 
 interface StatCardProps {
   label: string;
+  info?: ReactNode | undefined;
   value: ReactNode;
   icon: LucideIcon;
   tone?: keyof typeof toneStyles | undefined;
@@ -28,6 +29,7 @@ interface StatCardProps {
 
 export function StatCard({
   label,
+  info,
   value,
   icon: Icon,
   tone = "primary",
@@ -39,7 +41,10 @@ export function StatCard({
     <Card className="p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-caption font-medium text-muted-foreground">{label}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-caption font-medium text-muted-foreground">{label}</p>
+            {info}
+          </div>
           <div className="mt-2 text-title md:text-[1.625rem]">
             {loading ? <Skeleton className="h-8 w-28" /> : value}
           </div>

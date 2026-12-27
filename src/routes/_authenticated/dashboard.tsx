@@ -1,6 +1,8 @@
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
+import { livEntityProps } from "@/lib/ai/lens";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -36,6 +38,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { MetricInfo } from "@/components/app/metric-info";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
 import { StatCard } from "@/components/app/stat-card";
@@ -107,7 +110,7 @@ function DashboardPage() {
           return;
         }
         const ageDays = (Date.now() - new Date(latest.createdAt).getTime()) / (1000 * 60 * 60 * 24);
-        if (ageDays>= 7) {
+        if (ageDays >= 7) {
           setBackupReminder(
             `مرّ ${Math.floor(ageDays)} يوماً على آخر نسخة احتياطية. يُفضّل حفظ نسخة جديدة لحماية بيانات المتجر.`,
           );
@@ -161,6 +164,11 @@ function DashboardPage() {
   });
   const [balanceExpanded, setBalanceExpanded] = useState(false);
 
+  useRegisterAiContext({
+    module: "dashboard",
+    pageTitle: "لوحة التحكم",
+    filters: { balanceExpanded, openShiftId: openShift?.id ?? null },
+  });
 
   const drawerCashSales = round2(
     shiftSales.filter((s) => s.payment_method === "cash").reduce((acc, s) => acc + s.total, 0),
@@ -218,10 +226,23 @@ function DashboardPage() {
             ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.72fr)]"
             : "lg:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]",
         )}
->
-        <div>
+      >
+        <div {...livEntityProps("statistic", "today-sales", "مبيعات اليوم")}>
           <StatCard
             label="مبيعات اليوم"
+            info={
+              <MetricInfo
+                title="مبيعات اليوم"
+                description="مجموع كل الفواتير اللي اتباعت النهاردة (نقدي، فيزا، محفظة، إنستا باي أو آجل) قبل أي مصروفات."
+                formula="مجموع إجمالي فواتير اليوم"
+                details={[
+                  today?.count
+                    ? `عدد فواتير اليوم: ${formatNumber(today.count)} فاتورة.`
+                    : "لسه مفيش فواتير مسجلة النهاردة.",
+                  "مش شامل الفواتير اللي اتحذفت.",
+                ]}
+              />
+            }
             value={<Money value={today?.total ?? 0} />}
             icon={TrendingUp}
             loading={todayLoading}
@@ -231,9 +252,22 @@ function DashboardPage() {
           />
         </div>
         {canViewReports && (
-          <div>
+          <div {...livEntityProps("statistic", "today-profit", "صافي ربح اليوم")}>
             <StatCard
               label="صافي ربح اليوم (تقديري)"
+              info={
+                <MetricInfo
+                  title="صافي ربح اليوم"
+                  description="الفلوس اللي فضلتلك كمكسب فعلي النهاردة بعد ما تشيل سعر شراء البضاعة اللي اتباعت، والخصومات، والمرتجعات."
+                  formula="صافي المبيعات − تكلفة البضاعة − المرتجعات (مع إضافة عمولات المحفظة والمكنة)"
+                  details={[
+                    todayReport?.profitMargin
+                      ? `هامش الربح الحالي: ${todayReport.profitMargin}% من المبيعات.`
+                      : "بيتحسب تلقائياً حسب سعر التكلفة المسجل لكل منتج.",
+                    "لو في منتج سعر تكلفته صفر، الربح بتاعه بيبان مساوي لسعر البيع.",
+                  ]}
+                />
+              }
               value={<Money value={todayReport?.netProfit ?? 0} />}
               icon={DollarSign}
               tone="success"
@@ -261,7 +295,7 @@ function DashboardPage() {
               <Link
                 to="/invoices"
                 className="text-[11px] font-bold text-primary hover:underline shrink-0"
->
+              >
                 الفواتير
               </Link>
             </Card>
@@ -285,7 +319,7 @@ function DashboardPage() {
               <Link
                 to="/inventory"
                 className="text-[11px] font-bold text-primary hover:underline shrink-0"
->
+              >
                 المخزون
               </Link>
             )}
@@ -307,6 +341,11 @@ function DashboardPage() {
                     ? "الرصيد الفعلي في الدرج الآن (نقدي فقط)"
                     : "النقدي المسجل اليوم (الدرج)"}
                 </span>
+                <MetricInfo
+                  title="الرصيد الفعلي في الدرج"
+                  description="المبلغ الكاش المفروض يكون موجود جوه الدرج دلوقتي بالظبط — ملوش علاقة بفيزا أو إنستا باي أو فودافون كاش."
+                  formula="عهدة البداية + المبيعات الكاش − المرتجعات الكاش + صافي حركات الخزنة الكاش"
+                />
                 {openShift && (
                   <Badge variant="success" className="text-[10px] px-2 py-0">
                     وردية مفتوحة
@@ -325,9 +364,15 @@ function DashboardPage() {
           <div className="flex flex-wrap items-center gap-3">
             <div
               className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-end"
->
-              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">
-                إجمالي ربح اليوم (كل القنوات)
+              {...livEntityProps("statistic", "today-net-profit")}
+            >
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span>إجمالي ربح اليوم (كل القنوات)</span>
+                <MetricInfo
+                  title="إجمالي ربح اليوم (كل القنوات)"
+                  description="مجموع مكسبك من كل طرق الدفع (كاش، فيزا، محفظة، إنستا باي، تحويل، وآجل) مضافاً إليه عمولات خدمات المحفظة والمكنة."
+                  formula="صافي المبيعات − تكلفة البضاعة + عمولات الخدمات"
+                />
               </span>
               <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 num">
                 <Money value={todayReport?.netProfit ?? 0} />
@@ -339,7 +384,7 @@ function DashboardPage() {
               size="sm"
               onClick={() => setBalanceExpanded((v) => !v)}
               className="gap-1.5 font-bold"
->
+            >
               <Wallet className="size-4 text-primary" />
               <span>
                 {balanceExpanded ? "إخفاء تقسيم القنوات والأرباح" : "تفاصيل الحسابات والأرباح"}
@@ -381,7 +426,7 @@ function DashboardPage() {
                   <div
                     key={ch.method}
                     className={cn("rounded-xl border p-3.5 transition-colors", st.cardClass)}
->
+                  >
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2">
                         <span
@@ -389,7 +434,7 @@ function DashboardPage() {
                             "flex size-8 items-center justify-center rounded-lg",
                             st.iconBgClass,
                           )}
->
+                        >
                           <Icon className="size-4" />
                         </span>
                         <div>
@@ -403,7 +448,7 @@ function DashboardPage() {
                       </div>
                       <Badge
                         className={cn("text-[9px] px-1.5 py-0 border-0 font-black", st.badgeClass)}
->
+                      >
                         {st.code}
                       </Badge>
                     </div>
@@ -457,7 +502,7 @@ function DashboardPage() {
               <AreaChart
                 data={weekReport?.dailySeries ?? []}
                 margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
->
+              >
                 <defs>
                   <linearGradient id="dash-sales-grad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.3} />
@@ -489,7 +534,7 @@ function DashboardPage() {
                       <div
                         className="rounded-xl border border-border bg-surface/95 backdrop-blur-md p-2.5 shadow-lg text-xs space-y-1"
                         dir="rtl"
->
+                      >
                         <p className="font-bold text-foreground border-b border-border pb-1">
                           {label}
                         </p>
@@ -497,7 +542,7 @@ function DashboardPage() {
                           <div
                             key={entry.dataKey}
                             className="flex items-center justify-between gap-4"
->
+                          >
                             <span className="text-muted-foreground">
                               {entry.dataKey === "sales" ? "المبيعات:" : "الأرباح:"}
                             </span>
@@ -561,14 +606,14 @@ function DashboardPage() {
                     <div
                       key={p.id}
                       className="flex items-center justify-between rounded-xl border border-border bg-surface-subtle/40 px-3 py-2 text-xs"
->
+                    >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <div
                           className={cn(
                             "flex size-7 items-center justify-center rounded-lg border shrink-0",
                             iconMeta.bgClass,
                           )}
->
+                        >
                           {iconMeta.render("size-4.5")}
                         </div>
                         <span className="font-bold text-foreground truncate">{p.name}</span>
@@ -576,7 +621,7 @@ function DashboardPage() {
                       <Badge
                         variant={isOut ? "danger" : "warning"}
                         className="shrink-0 text-[10px] num"
->
+                      >
                         {isOut ? "نفد" : `متبقي ${formatNumber(p.stock)}`}
                       </Badge>
                     </div>
@@ -602,7 +647,7 @@ function DashboardPage() {
                 key={q.to}
                 to={q.to}
                 className="group flex min-h-24 flex-col justify-between rounded-xl border border-border bg-surface p-4 transition-colors hover:border-primary/40 hover:bg-primary-soft"
->
+              >
                 <span className="flex items-center justify-between">
                   <q.icon className="size-6 text-primary" aria-hidden />
                   {"hint" in q && (
@@ -640,7 +685,7 @@ function DashboardPage() {
                   <div
                     key={inv.id}
                     className="flex items-center justify-between rounded-xl border border-border/70 bg-surface-subtle/30 px-3 py-2 text-xs"
->
+                  >
                     <div>
                       <span className="font-mono font-bold text-foreground block">
                         فاتورة #{inv.invoice_no}
