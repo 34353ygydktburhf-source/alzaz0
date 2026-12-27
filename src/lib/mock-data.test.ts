@@ -192,6 +192,7 @@ describe("local invoice returns", () => {
       id: "legacy-sale-9104",
       cancelledBy: "مدير المحل",
       reason: "مراجعة فاتورة قديمة",
+      status: "cancelled",
       invoice: {
         sale: { invoice_no: 9104, total: 75 },
         items: [],
@@ -227,6 +228,7 @@ describe("local invoice returns", () => {
       invoiceNo: 9103,
       returnNo: returned.return_no,
       cancelledBy: "مدير المحل",
+      status: "cancelled",
       invoice: { sale: { invoice_no: 9103 } },
     });
     expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(4);
