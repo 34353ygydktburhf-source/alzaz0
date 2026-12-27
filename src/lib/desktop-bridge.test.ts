@@ -71,4 +71,24 @@ describe("desktop disk snapshot persistence", () => {
     expect(writes).toHaveLength(2);
     expect(writes[1]?.["liv:test-value"]).toBe("latest");
   });
+
+  it("resolves every caller when several changes share one debounce window", async () => {
+    localStorage.setItem("liv:test-value", "first");
+    const firstSave = syncSnapshotToDesktopDisk();
+
+    await vi.advanceTimersByTimeAsync(150);
+    localStorage.setItem("liv:test-value", "coalesced-latest");
+    const secondSave = syncSnapshotToDesktopDisk();
+
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.resolve();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.["liv:test-value"]).toBe("coalesced-latest");
+
+    releaseFirstWrite.resolve({ ok: true });
+    await expect(firstSave).resolves.toBe(true);
+    await expect(secondSave).resolves.toBe(true);
+    expect(writes).toHaveLength(1);
+  });
 });
