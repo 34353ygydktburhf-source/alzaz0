@@ -7,6 +7,8 @@ import { round2, type PaymentMethod } from "./pos";
 import { paymentError, purchaseDraftError, returnLineRefund } from "./sales";
 import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
+const round3 = (value: number) => Math.round(value * 1000) / 1000;
+
 export const MOCK_CATEGORIES: Category[] = [
   { id: "cat-1", name: "ألبان وأجبان" },
   { id: "cat-2", name: "بقالة جافة" },
@@ -911,10 +913,13 @@ export function deleteMockReturn(returnId: string): {
 
   const returnedBySaleItem = new Map<string, number>();
   for (const line of targetReturn.items ?? []) {
-    if (!line.sale_item_id) continue;
+    const saleItem =
+      invoice.items.find((item) => item.id === line.sale_item_id) ??
+      invoice.items.find((item) => item.product_name === line.product_name);
+    if (!saleItem) continue;
     returnedBySaleItem.set(
-      line.sale_item_id,
-      (returnedBySaleItem.get(line.sale_item_id) ?? 0) + (Number(line.quantity) || 0),
+      saleItem.id,
+      (returnedBySaleItem.get(saleItem.id) ?? 0) + (Number(line.quantity) || 0),
     );
   }
 
