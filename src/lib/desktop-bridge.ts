@@ -42,6 +42,14 @@ declare global {
     __TAURI_INTERNALS__?: {
       invoke: TauriInvoke;
     };
+    __TAURI__?: {
+      event?: {
+        listen: (
+          eventName: string,
+          handler: (event: { payload: unknown }) => void,
+        ) => Promise<() => void>;
+      };
+    };
   }
 }
 
@@ -54,7 +62,7 @@ function getTauriInvoke(): TauriInvoke | null {
 }
 
 /** Installs the window.livDesktop bridge backed by Tauri v2 Rust commands when running inside Tauri. */
-export function initTauriDesktopBridge(): void {
+export async function initTauriDesktopBridge(): Promise<void> {
   if (typeof window === "undefined" || window.livDesktop) return;
   const invoke = getTauriInvoke();
   if (!invoke) return;
@@ -90,9 +98,13 @@ export function initTauriDesktopBridge(): void {
       invoke<{ ok: boolean }>("open_external", { appUrl, webUrl }),
   };
 
-  // Rust blocks the native close request until this listener has flushed the latest
-  // local snapshot and confirmed a valid backup on disk.
-  window.addEventListener("liv:prepare-close", () => {
+  // Register the Tauri event listener before SQLite hydration is marked ready.
+  // Rust emits this event when Windows requests a close.
+  const eventApi = window.__TAURI__?.event;
+  if (!eventApi?.listen) {
+    throw new Error("تعذر تهيئة مستمع أحداث Tauri اللازم لحفظ البيانات قبل الإغلاق.");
+  }
+  await eventApi.listen("liv:prepare-close", () => {
     void prepareDesktopAppClose();
   });
 }
