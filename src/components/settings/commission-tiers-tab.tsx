@@ -10,8 +10,8 @@ import {
   DEFAULT_WALLET_TIERS,
   getMachineTiers,
   getWalletTiers,
-  saveMachineTiers,
-  saveWalletTiers,
+  saveMachineTiersDurable,
+  saveWalletTiersDurable,
   type CommissionTier,
 } from "@/lib/treasury";
 
@@ -154,13 +154,18 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setWalletTiers}
         onSave={() => {
-          saveWalletTiers(walletTiers);
-          toast.success("تم حفظ شرائح عمولة المحافظ");
+          void saveWalletTiersDurable(walletTiers)
+            .then(() => toast.success("تم حفظ شرائح عمولة المحافظ على القرص"))
+            .catch((error) => toast.error(error instanceof Error ? error.message : "تعذر حفظ شرائح المحافظ."));
         }}
         onReset={() => {
           setWalletTiers(DEFAULT_WALLET_TIERS);
-          saveWalletTiers(DEFAULT_WALLET_TIERS);
-          toast.success("تمت استعادة الشرائح الافتراضية للمحافظ");
+          void saveWalletTiersDurable(DEFAULT_WALLET_TIERS)
+            .then(() => toast.success("تمت استعادة الشرائح الافتراضية للمحافظ"))
+            .catch((error) => {
+              setWalletTiers(getWalletTiers());
+              toast.error(error instanceof Error ? error.message : "تعذر استعادة شرائح المحافظ.");
+            });
         }}
       />
       <TierTableCard
@@ -170,13 +175,18 @@ export function CommissionTiersTab({ isAdmin }: { isAdmin: boolean }) {
         disabled={!isAdmin}
         onChange={setMachineTiers}
         onSave={() => {
-          saveMachineTiers(machineTiers);
-          toast.success("تم حفظ شرائح عمولة المكنة");
+          void saveMachineTiersDurable(machineTiers)
+            .then(() => toast.success("تم حفظ شرائح عمولة المكنة على القرص"))
+            .catch((error) => toast.error(error instanceof Error ? error.message : "تعذر حفظ شرائح المكنة."));
         }}
         onReset={() => {
           setMachineTiers(DEFAULT_MACHINE_TIERS);
-          saveMachineTiers(DEFAULT_MACHINE_TIERS);
-          toast.success("تمت استعادة الشرائح الافتراضية للمكنة");
+          void saveMachineTiersDurable(DEFAULT_MACHINE_TIERS)
+            .then(() => toast.success("تمت استعادة الشرائح الافتراضية للمكنة"))
+            .catch((error) => {
+              setMachineTiers(getMachineTiers());
+              toast.error(error instanceof Error ? error.message : "تعذر استعادة شرائح المكنة.");
+            });
         }}
       />
     </div>
