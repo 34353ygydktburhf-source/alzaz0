@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  syncSnapshotToDesktopDisk,
+  type LivDesktopApi,
+} from "./desktop-bridge";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("desktop disk snapshot persistence", () => {
+  let writes: Record<string, string>[];
+  let releaseFirstWrite: ReturnType<typeof deferred<{ ok: boolean }>>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+    writes = [];
+    releaseFirstWrite = deferred<{ ok: boolean }>();
+
+    const desktopApi: Partial<LivDesktopApi> = {
+      platform: "win32",
+      loadStoreData: async () => ({}),
+      saveStoreData: async (snapshot) => {
+        writes.push({ ...snapshot });
+        if (writes.length === 1) return releaseFirstWrite.promise;
+        return { ok: true };
+      },
+      saveBackup: async () => ({ ok: true }),
+      getBackupDir: async () => "C:\\LIV\\Backups",
+      chooseBackupDir: async () => null,
+      listBackups: async () => [],
+      restoreBackup: async () => null,
+      setPendingExitState: () => undefined,
+    };
+    window.livDesktop = desktopApi as LivDesktopApi;
+  });
+
+  afterEach(() => {
+    delete window.livDesktop;
+    vi.useRealTimers();
+  });
+
+  it("waits for the latest snapshot write when an earlier disk write is still running", async () => {
+    localStorage.setItem("liv:test-value", "first");
+
+    const firstSave = syncSnapshotToDesktopDisk();
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.resolve();
+
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.["liv:test-value"]).toBe("first");
+
+    localStorage.setItem("liv:test-value", "latest");
+    const latestSave = syncSnapshotToDesktopDisk();
+    await vi.advanceTimersByTimeAsync(300);
+    await Promise.resolve();
+
+    // The second save is queued behind the in-flight write, not reported as complete.
+    expect(writes).toHaveLength(1);
+
+    releaseFirstWrite.resolve({ ok: true });
+    await expect(firstSave).resolves.toBe(true);
+    await expect(latestSave).resolves.toBe(true);
+
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.["liv:test-value"]).toBe("latest");
+  });
+});
