@@ -4,7 +4,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { isDesktopApp, syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
+import {
+  applyLocalStoreSnapshot,
+  collectLocalStoreSnapshot,
+  isDesktopApp,
+  syncSnapshotToDesktopDisk,
+  triggerDesktopBackup,
+} from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCustomer,
@@ -341,8 +347,44 @@ export async function completeSale(input: {
 }): Promise<SaleResult> {
   const mockUser = getStoredMockUser();
   if (mockUser) {
-    const subtotal = input.lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const total = Math.max(0, subtotal - input.discount);
+    if (!input.lines.length) throw new Error("لا يمكن اعتماد فاتورة فارغة.");
+    if (input.lines.some((line) =>
+      !Number.isFinite(Number(line.quantity)) ||
+      Number(line.quantity) <= 0 ||
+      !Number.isFinite(Number(line.price)) ||
+      Number(line.price) < 0
+    )) {
+      throw new Error("يوجد صنف بكمية أو سعر غير صالح داخل الفاتورة.");
+    }
+
+    const subtotal = round2(input.lines.reduce((sum, line) => sum + line.price * line.quantity, 0));
+    if (!Number.isFinite(input.discount) || input.discount < 0 || input.discount > subtotal) {
+      throw new Error("قيمة الخصم غير صالحة.");
+    }
+    if (!Number.isFinite(input.paid) || input.paid < 0) {
+      throw new Error("المبلغ المدفوع غير صالح.");
+    }
+
+    const requestedByProduct = new Map<string, number>();
+    for (const line of input.lines) {
+      if (line.productId.startsWith("custom-") || line.productId.startsWith("service-")) continue;
+      requestedByProduct.set(
+        line.productId,
+        round2((requestedByProduct.get(line.productId) ?? 0) + Number(line.quantity)),
+      );
+    }
+    const currentProducts = getMockProducts();
+    for (const [productId, quantity] of requestedByProduct) {
+      const product = currentProducts.find((entry) => entry.id === productId);
+      if (!product) throw new Error("أحد المنتجات المحددة لم يعد موجودًا. حدّث شاشة البيع وحاول مرة أخرى.");
+      if (quantity > Number(product.stock) + 0.0001) {
+        throw new Error(
+          `الكمية المتاحة من "${product.name}" هي ${product.stock} فقط، بينما المطلوب ${quantity}.`,
+        );
+      }
+    }
+
+    const total = Math.max(0, round2(subtotal - input.discount));
     const invoiceNo = nextMockInvoiceNo();
     const saleResult: SaleResult = {
       sale_id: "mock-sale-" + Date.now(),
@@ -355,6 +397,8 @@ export async function completeSale(input: {
     };
 
     if (typeof window !== "undefined") {
+      const beforeSnapshot = collectLocalStoreSnapshot();
+      try {
       const nowIso = new Date().toISOString();
       const shiftKey = `liv:mock-shift-${mockUser.id}`;
       const storedShift = localStorage.getItem(shiftKey);
@@ -435,7 +479,20 @@ export async function completeSale(input: {
         returns: [],
         refunded: 0,
       });
-      void syncSnapshotToDesktopDisk();
+      if (isDesktopApp()) {
+        const persisted = await syncSnapshotToDesktopDisk();
+        if (!persisted) {
+          throw new Error("تعذر حفظ الفاتورة والمخزون على قرص الجهاز. تم إلغاء العملية محليًا؛ أعد المحاولة بعد التأكد من مساحة القرص.");
+        }
+      }
+      } catch (error) {
+        // Roll back every local key touched by the sale if any step or disk commit fails.
+        applyLocalStoreSnapshot(beforeSnapshot);
+        if (isDesktopApp()) {
+          await syncSnapshotToDesktopDisk();
+        }
+        throw error;
+      }
     }
 
     return saleResult;
