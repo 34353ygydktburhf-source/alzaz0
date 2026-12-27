@@ -191,13 +191,15 @@ export const MOCK_SUPPLIERS: MockSupplier[] = [
 ];
 
 
-function safeWriteStorage(key: string, value: string): void {
-  if (typeof window === "undefined") return;
+function safeWriteStorage(key: string, value: string): boolean {
+  if (typeof window === "undefined") return false;
   try {
     localStorage.setItem(key, value);
     void syncSnapshotToDesktopDisk();
+    return true;
   } catch (err) {
     console.warn("Storage write failed:", key, err);
+    return false;
   }
 }
 
@@ -582,6 +584,27 @@ export function restoreMockSalesRecordMap(map: Record<string, ShiftSale[]>): voi
 
 const STORAGE_MOCK_INVOICES_KEY = "liv:mock-invoices";
 const STORAGE_MOCK_RETURNS_KEY = "liv:mock-returns";
+const STORAGE_CANCELLED_INVOICES_KEY = "liv:mock-cancelled-invoices";
+
+export interface MockCancelledInvoice {
+  id: string;
+  invoice: InvoiceDetails;
+  cancelledAt: string;
+  cancelledBy: string;
+  reason: string;
+}
+
+export function getMockCancelledInvoices(): MockCancelledInvoice[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_CANCELLED_INVOICES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed as MockCancelledInvoice[] : [];
+  } catch {
+    return [];
+  }
+}
 
 export function getMockInvoices(): InvoiceDetails[] {
   if (typeof window === "undefined") return [];
@@ -1339,7 +1362,11 @@ export function recordMockSupplierPayment(
 
 /** Completely removes an invoice and all related records (shift sale, returns, movements)
  *  and restores the unreturned sold quantities back to product stock. */
-export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
+export function deleteMockInvoiceCompletely(
+  invoiceIdOrNo: string | number,
+  cancelledBy = "إدارة النظام",
+  reason = "إلغاء إداري للفاتورة",
+): {
   ok: boolean;
   invoiceNo?: number;
   restoredItems: number;
@@ -1353,6 +1380,22 @@ export function deleteMockInvoiceCompletely(invoiceIdOrNo: string | number): {
   );
   const targetId = target?.sale.id ?? (typeof invoiceIdOrNo === "string" ? invoiceIdOrNo : "");
   const targetNo = target?.sale.invoice_no ?? (typeof invoiceIdOrNo === "number" ? invoiceIdOrNo : undefined);
+
+  if (target) {
+    const archived = getMockCancelledInvoices();
+    if (!archived.some((entry) => entry.id === target.sale.id)) {
+      const auditEntry: MockCancelledInvoice = {
+        id: target.sale.id,
+        invoice: target,
+        cancelledAt: new Date().toISOString(),
+        cancelledBy,
+        reason: reason.trim() || "إلغاء إداري للفاتورة",
+      };
+      if (!safeWriteStorage(STORAGE_CANCELLED_INVOICES_KEY, JSON.stringify([auditEntry, ...archived]))) {
+        return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
+      }
+    }
+  }
 
   let restoredItems = 0;
   // Quantities from normal returns are already back in stock. Defective returns
