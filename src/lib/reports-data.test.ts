@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { loginAsMockRole } from "./mock-auth";
 import { financialReportQuery } from "./reports-data";
-import { addTreasuryEvent } from "./treasury";
+import { addTreasuryEvent, voidTreasuryEvent } from "./treasury";
 import { saveMockInvoices, saveMockReturns } from "./mock-data";
 import type { InvoiceDetails } from "./sales-data";
 
@@ -155,5 +155,68 @@ describe("financial report service fees", () => {
     expect(report.netSales).toBe(100);
     expect(report.netProfit).toBe(35);
     expect(report.dailySeries.find((point) => point.date === day)?.profit).toBe(35);
+  });
+
+  it("includes machine-account expenses and ignores voided service commissions", async () => {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const invoice: InvoiceDetails = {
+      sale: {
+        id: "report-sale-machine-expense",
+        invoice_no: 9003,
+        created_at: nowIso,
+        payment_method: "cash",
+        subtotal: 100,
+        discount: 0,
+        total: 100,
+        paid_amount: 100,
+        change_amount: 0,
+        cashier_name: "الكاشير",
+        customer_id: null,
+        customer_name: null,
+        customer_phone: null,
+      },
+      items: [{
+        id: "report-machine-expense-item",
+        product_id: null,
+        product_name: "صنف اختبار",
+        unit: "قطعة",
+        unit_price: 100,
+        unit_cost: 80,
+        quantity: 1,
+        line_total: 100,
+        returned_quantity: 0,
+      }],
+      returns: [],
+      refunded: 0,
+    };
+    saveMockInvoices([invoice]);
+
+    addTreasuryEvent({
+      shiftId: "report-machine-expense",
+      kind: "expense",
+      source: "machine",
+      amount: 8,
+      fee: 0,
+      note: "مصروف من رصيد المكنة",
+    });
+    const voidedFee = addTreasuryEvent({
+      shiftId: "report-machine-expense",
+      kind: "machine_tx",
+      source: "machine",
+      amount: 50,
+      fee: 20,
+      serviceType: "airtime",
+      note: "عملية أُلغيت",
+    });
+    expect(voidTreasuryEvent(voidedFee.id, "إلغاء اختبار", "المالك")).toBe(true);
+
+    const day = localDayForTest(now);
+    const report = await new QueryClient().fetchQuery(
+      financialReportQuery({ from: day, to: day }),
+    );
+
+    expect(report.netProfit).toBe(12);
+    expect(report.dailySeries.find((point) => point.date === day)?.profit).toBe(12);
   });
 });
