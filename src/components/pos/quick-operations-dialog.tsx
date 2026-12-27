@@ -53,6 +53,7 @@ export function QuickOperationsDialog({
   canManageExpenses = true,
 }: QuickOperationsDialogProps) {
   const [tab, setTab] = useState<QuickOperationTab>(initialTab);
+  const [saving, setSaving] = useState(false);
 
   // Quick item state
   const [itemKind, setItemKind] = useState<"item" | "service">("item");
@@ -176,6 +177,8 @@ export function QuickOperationsDialog({
       toast.error(validationError);
       return;
     }
+    if (saving) return;
+    setSaving(true);
     try {
       const event = await addTreasuryEventDurable({
         shiftId,
@@ -194,6 +197,8 @@ export function QuickOperationsDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -239,6 +244,8 @@ export function QuickOperationsDialog({
           }
         : undefined;
 
+    if (saving) return;
+    setSaving(true);
     try {
       const event = await addTreasuryEventDurable(
         {
@@ -254,6 +261,8 @@ export function QuickOperationsDialog({
       onOpenChange(false);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
+    } finally {
+      setSaving(false);
     }
   };
 
