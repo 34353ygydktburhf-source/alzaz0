@@ -43,6 +43,7 @@ jobs:
           src/lib/mock-data.ts
           src/lib/mock-data.test.ts
           src/lib/pos-data.ts
+          src/lib/pos-data.test.ts
           src/lib/reports-data.ts
           src/lib/reports-data.test.ts
           src/lib/stock-locations.ts
