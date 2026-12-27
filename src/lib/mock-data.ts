@@ -1529,20 +1529,33 @@ export function deleteMockInvoiceCompletely(
 }
 
 /** Owner-only: clears ALL invoices, shift sales, returns, and invoice-related movements. */
-export function resetAllMockInvoices(): { clearedInvoices: number } {
-  if (typeof window === "undefined") return { clearedInvoices: 0 };
+export function resetAllMockInvoices(
+  cancelledBy = "إدارة النظام",
+): { clearedInvoices: number; failedInvoices: number } {
+  if (typeof window === "undefined") return { clearedInvoices: 0, failedInvoices: 0 };
   const invoices = getMockInvoices();
-  const count = invoices.length;
+  let clearedInvoices = 0;
+  let failedInvoices = 0;
+
   for (const invoice of invoices) {
-    deleteMockInvoiceCompletely(invoice.sale.id);
+    const result = deleteMockInvoiceCompletely(
+      invoice.sale.id,
+      cancelledBy,
+      "تصفير جماعي من شاشة الفواتير",
+    );
+    if (result.ok) clearedInvoices += 1;
+    else failedInvoices += 1;
   }
-  resetAllMockSales();
-  saveMockReturns([]);
-  const moves = getMockMovements();
-  const nextMoves = moves.filter((m) => !(m.reason && m.reason.includes("فاتورة")));
-  if (nextMoves.length !== moves.length) {
-    saveMockMovements(nextMoves);
+
+  // Only clean orphaned legacy records after every invoice has been safely archived.
+  if (failedInvoices === 0) {
+    resetAllMockSales();
+    saveMockReturns([]);
+    const moves = getMockMovements();
+    const nextMoves = moves.filter((move) => !(move.reason && move.reason.includes("فاتورة")));
+    if (nextMoves.length !== moves.length) saveMockMovements(nextMoves);
+    clearDefectReturnDamage();
   }
-  clearDefectReturnDamage();
-  return { clearedInvoices: count };
+
+  return { clearedInvoices, failedInvoices };
 }
