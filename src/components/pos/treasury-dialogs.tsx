@@ -13,10 +13,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
-import { addMockExpense } from "@/lib/mock-data";
 import { round2 } from "@/lib/pos";
 import {
-  addTreasuryEvent,
+  addTreasuryEventDurable,
   calcTierFee,
   getMachineTiers,
   getWalletTiers,
@@ -78,7 +77,7 @@ export function WalletTransferDialog({
   const insufficientWallet = mode === "deposit" && amount > 0 && nextWallet < 0;
   const walletBlocked = insufficientCash || insufficientWallet;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -111,19 +110,23 @@ export function WalletTransferDialog({
       toast.error(validationError);
       return;
     }
-    const event = addTreasuryEvent({
-      shiftId,
-      ...eventDraft,
-      cashierName: cashierName ?? "الكاشير",
-      note:
-        note.trim() ||
-        (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
-    });
-    toast.success(
-      `${mode === "withdraw" ? "تم تسجيل سحب" : "تم تسجيل تحويل"} ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
-    );
-    onSaved();
-    onOpenChange(false);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        note:
+          note.trim() ||
+          (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+      });
+      toast.success(
+        `${mode === "withdraw" ? "تم تسجيل سحب" : "تم تسجيل تحويل"} ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    }
   };
 
   return (
@@ -325,18 +328,22 @@ export function MachineTransactionDialog({
       toast.error(validationError);
       return;
     }
-    const event = addTreasuryEvent({
-      shiftId,
-      ...eventDraft,
-      cashierName: cashierName ?? "الكاشير",
-      serviceType: serviceObj.id,
-      note: note.trim() || serviceObj.label,
-    });
-    toast.success(
-      `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
-    );
-    onSaved();
-    onOpenChange(false);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        serviceType: serviceObj.id,
+        note: note.trim() || serviceObj.label,
+      });
+      toast.success(
+        `تم تسجيل حركة ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)}) · إيصال ${event.receiptNo}. تأكد من تنفيذ الخدمة لدى مزود الماكينة.`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الماكينة.");
+    }
   };
 
   return (
@@ -508,31 +515,35 @@ export function QuickTreasuryEntryDialog({
       return;
     }
 
-    const event = addTreasuryEvent({
-      shiftId,
-      ...eventDraft,
-      cashierName: cashierName ?? "الكاشير",
-      note: label,
-    });
+    const mirroredExpense =
+      (kind === "expense" || kind === "deposit") && source !== "machine"
+        ? {
+            kind,
+            category: kind === "deposit" ? ("other" as const) : ("supplies" as const),
+            title: label,
+            amount,
+            method: source === "wallet" ? ("wallet" as const) : ("cash" as const),
+            note: `[${TREASURY_ACCOUNT_LABEL[source]}]`,
+            created_by: "نقطة البيع",
+          }
+        : undefined;
 
-    if (kind === "expense" || kind === "deposit") {
-      const expenseMethod = source === "wallet" ? "wallet" : "cash";
-      if (source !== "machine") {
-        addMockExpense({
-          kind,
-          category: kind === "deposit" ? "other" : "supplies",
-          title: label,
-          amount,
-          method: expenseMethod,
-          note: `[${TREASURY_ACCOUNT_LABEL[source]}]`,
-          created_by: "نقطة البيع",
-        });
-      }
+    try {
+      const event = await addTreasuryEventDurable(
+        {
+          shiftId,
+          ...eventDraft,
+          cashierName: cashierName ?? "الكاشير",
+          note: label,
+        },
+        mirroredExpense,
+      );
+      toast.success(`تم حفظ الحركة على القرص · إيصال ${event.receiptNo}`);
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
     }
-
-    toast.success(`تم تسجيل الحركة وإيصالها رقم ${event.receiptNo}`);
-    onSaved();
-    onOpenChange(false);
   };
 
   return (
