@@ -85,8 +85,13 @@ impl DesktopStorageManager {
         manager.recover_atomic_files(manager.data_dir.parent().unwrap_or(&manager.data_dir))?;
         manager.recover_atomic_files(&manager.data_dir)?;
         manager.init_and_migrate_db()?;
-        let backup_dir = PathBuf::from(manager.get_backup_dir()?);
-        manager.recover_atomic_files(&backup_dir)?;
+
+        // The primary SQLite database remains usable when an optional external
+        // backup drive is disconnected. Keep its configured path unchanged and
+        // report backup errors through the backup commands/UI instead.
+        if let Ok(backup_dir) = manager.get_backup_dir() {
+            manager.recover_atomic_files(Path::new(&backup_dir))?;
+        }
         Ok(manager)
     }
 
@@ -853,6 +858,37 @@ mod tests {
             r#"{"backupDir":"current"}"#
         );
         assert!(rollback.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn unavailable_external_backup_directory_does_not_block_primary_database_startup() {
+        let dir = test_dir("backup-drive-disconnected");
+        let data_dir = dir.join("data");
+        fs::create_dir_all(&data_dir).expect("data directory should be created");
+        let blocked_path = dir.join("external-drive-is-unavailable");
+        fs::write(&blocked_path, "not a directory").expect("blocking file should be created");
+        fs::write(
+            dir.join("desktop-config.json"),
+            serde_json::to_vec(&DesktopConfig {
+                backup_dir: Some(blocked_path.to_string_lossy().to_string()),
+            })
+            .expect("backup config should serialize"),
+        )
+        .expect("backup config should be written");
+
+        let manager = DesktopStorageManager::new(dir.clone())
+            .expect("primary database startup should not depend on external backup media");
+        let mut snapshot = HashMap::new();
+        snapshot.insert("liv:startup-test".to_string(), "database-available".to_string());
+        assert!(manager.save_store_data(snapshot.clone()).ok);
+        assert_eq!(
+            manager.load_store_data().expect("primary database should load"),
+            snapshot
+        );
+        assert!(manager.get_backup_dir().is_err());
+        assert!(manager.list_backups().is_err());
+
         let _ = fs::remove_dir_all(dir);
     }
 
