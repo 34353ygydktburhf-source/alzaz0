@@ -102,8 +102,12 @@ impl DesktopStorageManager {
             return Ok(());
         }
 
-        let entries = fs::read_dir(directory)
-            .map_err(|error| format!("تعذر فحص ملفات الاسترداد في {}: {error}", directory.display()))?;
+        let entries = fs::read_dir(directory).map_err(|error| {
+            format!(
+                "تعذر فحص ملفات الاسترداد في {}: {error}",
+                directory.display()
+            )
+        })?;
         let mut rollbacks: Vec<(PathBuf, PathBuf, SystemTime)> = Vec::new();
 
         for entry in entries {
