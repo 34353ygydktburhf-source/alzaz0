@@ -21,6 +21,17 @@ describe("local account authentication", () => {
     expect(getStoredMockUser()).toBeNull();
   });
 
+  it("fails closed when the local account store contains corrupt JSON", () => {
+    localStorage.setItem("liv:local-accounts-v1", "{not-json");
+    expect(() => getLocalAccounts()).toThrow("بيانات حسابات الدخول تالفة");
+    expect(() => getStoredMockUser()).toThrow("بيانات حسابات الدخول تالفة");
+  });
+
+  it("fails closed when the account store contains an invalid record", () => {
+    localStorage.setItem("liv:local-accounts-v1", JSON.stringify([{ id: "owner", role: "admin" }]));
+    expect(() => getLocalAccounts()).toThrow("سجل حسابات الدخول غير صالح");
+  });
+
   it("requires the first local account to be the owner", async () => {
     await expect(registerLocalAccount({ fullName: "Cashier", email: "cashier@test.local", password: "StrongPass123", role: "cashier" })).rejects.toThrow("يجب أن يكون حساب المالك");
     expect(getLocalAccounts()).toHaveLength(0);

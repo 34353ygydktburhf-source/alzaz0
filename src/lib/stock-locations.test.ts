@@ -24,6 +24,18 @@ describe("Dual-Stock (Display vs Warehouse) & Backorder Rules", () => {
     localStorage.clear();
   });
 
+  it("fails closed when stock-location JSON is corrupted", () => {
+    localStorage.setItem("liv:stock-locations-v1", "{not-json");
+    expect(() => getProductStockSplit(coffee)).toThrow("بيانات توزيع المخزون تالفة");
+  });
+
+  it("fails closed when a stock split contains a negative quantity", () => {
+    localStorage.setItem("liv:stock-locations-v1", JSON.stringify({
+      "p-coffee": { displayStock: -1, warehouseStock: 4 },
+    }));
+    expect(() => getProductStockSplit(coffee)).toThrow("غير صالحة");
+  });
+
   it("sets distinct Display and Warehouse stock and transfers between them", () => {
     setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
     const split = getProductStockSplit(coffee);

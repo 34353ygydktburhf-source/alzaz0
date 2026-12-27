@@ -24,13 +24,42 @@ export const STOCK_BATCHES_EVENT = "liv:stock-batches-updated";
 
 function readAll(): StockBatch[] {
   if (typeof window === "undefined") return [];
+
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? (parsed as StockBatch[]) : [];
-  } catch {
-    return [];
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة سجل دفعات المخزون المحلي.", { cause: error });
   }
+  if (raw === null) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("بيانات دفعات المخزون تالفة. تم إيقاف عمليات الدفعات حتى تُستعاد بيانات سليمة.", { cause: error });
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("تنسيق سجل دفعات المخزون غير صالح؛ لن يتم التعامل معه كسجل فارغ.");
+  }
+
+  const valid = parsed.every((entry): entry is StockBatch => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const batch = entry as Record<string, unknown>;
+    return (
+      typeof batch.id === "string" && batch.id.length > 0 &&
+      typeof batch.productId === "string" && batch.productId.length > 0 &&
+      typeof batch.label === "string" &&
+      typeof batch.createdAt === "string" && batch.createdAt.length > 0 &&
+      typeof batch.quantity === "number" && Number.isFinite(batch.quantity) && batch.quantity >= 0 &&
+      typeof batch.sellPrice === "number" && Number.isFinite(batch.sellPrice) && batch.sellPrice >= 0 &&
+      typeof batch.costPrice === "number" && Number.isFinite(batch.costPrice) && batch.costPrice >= 0
+    );
+  });
+  if (!valid) {
+    throw new Error("يوجد سجل دفعة مخزون غير صالح. أوقِفنا تعديل الدفعات بدل تجاهلها أو فقد بياناتها.");
+  }
+  return parsed;
 }
 
 function writeAll(list: StockBatch[]): void {

@@ -149,12 +149,45 @@ async function verifyPassword(password: string, salt: string, storedHash: string
 
 function readAccountsRaw(): StoredLocalAccount[] {
   if (typeof window === "undefined") return [];
+
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY);
-    return raw ? (JSON.parse(raw) as StoredLocalAccount[]) : [];
-  } catch {
-    return [];
+    raw = localStorage.getItem(ACCOUNTS_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة حسابات الدخول المحلية؛ تم إيقاف تسجيل الدخول والتسجيل الجديد لحماية الحسابات.", { cause: error });
   }
+  if (raw === null) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("بيانات حسابات الدخول تالفة أو غير مكتملة. لا تنشئ حسابًا جديدًا؛ استعد نسخة سليمة أو اطلب فحص قاعدة البيانات.", { cause: error });
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new Error("تنسيق سجل حسابات الدخول غير صالح. تم إيقاف التسجيل والدخول لحماية بيانات الحسابات.");
+  }
+
+  const valid = parsed.every((entry): entry is StoredLocalAccount => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const account = entry as Record<string, unknown>;
+    return (
+      typeof account.id === "string" && account.id.trim().length > 0 &&
+      typeof account.fullName === "string" && account.fullName.trim().length > 0 &&
+      typeof account.email === "string" && account.email.trim().length > 0 &&
+      (account.role === "admin" || account.role === "manager" || account.role === "cashier") &&
+      typeof account.createdAt === "string" && account.createdAt.length > 0 &&
+      typeof account.salt === "string" && account.salt.length > 0 &&
+      typeof account.passwordHash === "string" && account.passwordHash.length > 0 &&
+      (account.isActive === undefined || typeof account.isActive === "boolean")
+    );
+  });
+
+  if (!valid) {
+    throw new Error("أحد سجلات حسابات الدخول غير صالح. تم إيقاف الدخول والتسجيل بدل تجاهل الحسابات أو استبدالها.");
+  }
+  return parsed;
 }
 
 function writeAccountsRaw(list: StoredLocalAccount[]) {
@@ -470,26 +503,55 @@ export function getStoredMockUser(): MockUser | null {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch {
-    return null;
+    throw new Error("تعذر تنظيف جلسة الدخول القديمة من التخزين المحلي.");
   }
-  const stored = sessionStorage.getItem(STORAGE_KEY);
-  if (!stored) return null;
+
+  let stored: string | null;
   try {
-    const parsed = JSON.parse(stored) as Partial<MockUser>;
-    if (typeof parsed.id !== "string" || typeof parsed.email !== "string" || typeof parsed.fullName !== "string" || (parsed.role !== "admin" && parsed.role !== "manager" && parsed.role !== "cashier")) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      return null;
-    }
-    const account = readAccountsRaw().find((entry) => entry.id === parsed.id);
-    if (!account || account.isActive === false || account.email !== parsed.email || account.fullName !== parsed.fullName || account.role !== parsed.role) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      return null;
-    }
-    return { id: account.id, email: account.email, fullName: account.fullName, role: account.role };
+    stored = sessionStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة جلسة الدخول الحالية.", { cause: error });
+  }
+  if (!stored) return null;
+
+  let parsed: Partial<MockUser>;
+  try {
+    parsed = JSON.parse(stored) as Partial<MockUser>;
   } catch {
     sessionStorage.removeItem(STORAGE_KEY);
     return null;
   }
+
+  if (
+    typeof parsed.id !== "string" ||
+    typeof parsed.email !== "string" ||
+    typeof parsed.fullName !== "string" ||
+    (parsed.role !== "admin" && parsed.role !== "manager" && parsed.role !== "cashier")
+  ) {
+    sessionStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+
+  // Do not swallow an invalid/corrupt account store as an absent session:
+  // doing so could re-enable first-owner registration or hide account loss.
+  const account = readAccountsRaw().find((entry) => entry.id === parsed.id);
+  if (
+    !account ||
+    account.isActive === false ||
+    account.email !== parsed.email ||
+    account.fullName !== parsed.fullName ||
+    account.role !== parsed.role
+  ) {
+    sessionStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+
+  return {
+    id: account.id,
+    email: account.email,
+    fullName: account.fullName,
+    role: account.role,
+  };
 }
 
 export function setStoredMockUser(user: MockUser | null, _remember = false) {

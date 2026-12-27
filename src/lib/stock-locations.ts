@@ -39,12 +39,48 @@ type StoredSplitMap = Record<string, StoredProductSplit>;
 
 function readMap(): StoredSplitMap {
   if (typeof window === "undefined") return {};
+
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as StoredSplitMap) : {};
-  } catch {
-    return {};
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة توزيع مخزون المعروض والمخزن.", { cause: error });
   }
+  if (raw === null) return {};
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("بيانات توزيع المخزون تالفة. تم إيقاف عمليات التحويل والبيع المرتبطة بالتوزيع حتى تُستعاد بيانات سليمة.", { cause: error });
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("تنسيق توزيع المخزون غير صالح؛ لن يتم اعتباره مخزنًا فارغًا.");
+  }
+
+  for (const [productId, value] of Object.entries(parsed)) {
+    if (!productId || !value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("يوجد سجل توزيع مخزون غير صالح.");
+    }
+    const split = value as Record<string, unknown>;
+    const requiredValid =
+      typeof split.displayStock === "number" &&
+      Number.isFinite(split.displayStock) &&
+      split.displayStock >= 0 &&
+      typeof split.warehouseStock === "number" &&
+      Number.isFinite(split.warehouseStock) &&
+      split.warehouseStock >= 0;
+    const optionalValid = ["expectedTotalStock", "previousObservedStock"].every((key) => {
+      const candidate = split[key];
+      return candidate === undefined ||
+        (typeof candidate === "number" && Number.isFinite(candidate) && candidate >= 0);
+    });
+    if (!requiredValid || !optionalValid) {
+      throw new Error(`بيانات توزيع المخزون للمنتج ${productId} غير صالحة.`);
+    }
+  }
+
+  return parsed as StoredSplitMap;
 }
 
 function writeMap(map: StoredSplitMap) {
