@@ -1,5 +1,6 @@
 import { round2 } from "@/lib/pos";
-import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
+import { addMockExpense, type ExpenseRecord } from "@/lib/mock-data";
+import { isDesktopApp, syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 
 export type TreasuryAccount = "cash" | "wallet" | "machine";
 
@@ -118,6 +119,19 @@ export function saveWalletTiers(tiers: CommissionTier[]): void {
   writeJson(WALLET_TIERS_KEY, tiers);
 }
 
+export async function saveWalletTiersDurable(tiers: CommissionTier[]): Promise<void> {
+  const error = validateCommissionTiers(tiers);
+  if (error) throw new Error(error);
+  const previous = localStorage.getItem(WALLET_TIERS_KEY);
+  saveWalletTiers(tiers);
+  if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return;
+  restoreStorageValue(WALLET_TIERS_KEY, previous);
+  if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+    throw new Error("تعذر حفظ إعدادات العمولات أو تأكيد استعادة الإعدادات السابقة.");
+  }
+  throw new Error("تعذر حفظ شرائح عمولة المحافظ على القرص.");
+}
+
 export function getMachineTiers(): CommissionTier[] {
   const saved = readJson<CommissionTier[]>(MACHINE_TIERS_KEY, []);
   return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_MACHINE_TIERS;
@@ -125,6 +139,56 @@ export function getMachineTiers(): CommissionTier[] {
 
 export function saveMachineTiers(tiers: CommissionTier[]): void {
   writeJson(MACHINE_TIERS_KEY, tiers);
+}
+
+export async function saveMachineTiersDurable(tiers: CommissionTier[]): Promise<void> {
+  const error = validateCommissionTiers(tiers);
+  if (error) throw new Error(error);
+  const previous = localStorage.getItem(MACHINE_TIERS_KEY);
+  saveMachineTiers(tiers);
+  if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return;
+  restoreStorageValue(MACHINE_TIERS_KEY, previous);
+  if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+    throw new Error("تعذر حفظ إعدادات المكنة أو تأكيد استعادة الإعدادات السابقة.");
+  }
+  throw new Error("تعذر حفظ شرائح عمولة المكنة على القرص.");
+}
+
+/** Validates that commission bands are ordered, contiguous, and have usable integer bounds. */
+export function validateCommissionTiers(tiers: CommissionTier[]): string | null {
+  if (!Array.isArray(tiers) || tiers.length === 0) {
+    return "يجب إضافة شريحة عمولة واحدة على الأقل.";
+  }
+
+  const sorted = [...tiers].sort((left, right) => left.minAmount - right.minAmount);
+  const ids = new Set<string>();
+  for (let index = 0; index < sorted.length; index += 1) {
+    const tier = sorted[index];
+    if (!tier.id || ids.has(tier.id)) return "معرّف شريحة العمولة مكرر أو غير صالح.";
+    ids.add(tier.id);
+
+    if (
+      !Number.isFinite(tier.minAmount) ||
+      !Number.isFinite(tier.maxAmount) ||
+      !Number.isFinite(tier.fee) ||
+      !Number.isInteger(tier.minAmount) ||
+      !Number.isInteger(tier.maxAmount) ||
+      tier.minAmount < 1 ||
+      tier.maxAmount < tier.minAmount ||
+      tier.fee < 0
+    ) {
+      return "راجع حدود المبالغ والعمولة؛ يجب أن تكون الحدود أرقامًا صحيحة والعمولة صفرًا أو أكثر.";
+    }
+
+    if (index === 0 && tier.minAmount !== 1) {
+      return "يجب أن تبدأ أول شريحة من مبلغ 1 جنيه.";
+    }
+    if (index > 0 && tier.minAmount !== sorted[index - 1].maxAmount + 1) {
+      return "شرائح العمولات بها تداخل أو فجوة بين حدود المبالغ.";
+    }
+  }
+
+  return null;
 }
 
 export function calcTierFee(amount: number, tiers: CommissionTier[]): number {
@@ -225,6 +289,54 @@ export function validateTreasuryEvent(
   return null;
 }
 
+type MirroredExpenseInput = Omit<ExpenseRecord, "id" | "created_at">;
+
+function restoreStorageValue(key: string, previousValue: string | null): void {
+  if (typeof window === "undefined") return;
+  if (previousValue === null) localStorage.removeItem(key);
+  else localStorage.setItem(key, previousValue);
+}
+
+/**
+ * Commits one treasury event and its optional expense-page mirror as one durable
+ * operation. The UI receives success only after the complete SQLite snapshot is saved.
+ */
+export async function addTreasuryEventDurable(
+  input: Omit<TreasuryEvent, "id" | "created_at" | "receiptNo"> & { receiptNo?: string },
+  mirroredExpense?: MirroredExpenseInput,
+): Promise<TreasuryEvent> {
+  if (typeof window === "undefined") {
+    throw new Error("لا يمكن تسجيل حركة خزينة خارج نافذة التطبيق.");
+  }
+
+  const previousEvents = localStorage.getItem(EVENTS_KEY);
+  const previousSequence = localStorage.getItem(RECEIPT_SEQUENCE_KEY);
+  const previousExpenses = mirroredExpense
+    ? localStorage.getItem("liv:mock-expenses")
+    : null;
+
+  try {
+    const event = addTreasuryEvent(input);
+    if (mirroredExpense) addMockExpense(mirroredExpense);
+
+    if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+      throw new Error("تعذر تأكيد حفظ حركة الخزينة على قاعدة البيانات المحلية.");
+    }
+    return event;
+  } catch (error) {
+    restoreStorageValue(EVENTS_KEY, previousEvents);
+    restoreStorageValue(RECEIPT_SEQUENCE_KEY, previousSequence);
+    if (mirroredExpense) restoreStorageValue("liv:mock-expenses", previousExpenses);
+
+    if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+      throw new Error(
+        "فشل حفظ الحركة، كما تعذر تأكيد استعادة الحالة السابقة على القرص. أوقف العمليات وراجع النسخة الاحتياطية فورًا.",
+      );
+    }
+    throw error instanceof Error ? error : new Error("تعذر حفظ حركة الخزينة.");
+  }
+}
+
 export function addTreasuryEvent(
   input: Omit<TreasuryEvent, "id" | "created_at" | "receiptNo"> & { receiptNo?: string },
 ): TreasuryEvent {
@@ -274,6 +386,26 @@ export function voidTreasuryEvent(
       : event,
   );
   return writeJson(EVENTS_KEY, next);
+}
+
+/** Voids an event only after the audit record is durably saved to the desktop database. */
+export async function voidTreasuryEventDurable(
+  id: string,
+  reason = "إلغاء من سجل الحركات",
+  actor = "إدارة النظام",
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const previousEvents = localStorage.getItem(EVENTS_KEY);
+  if (!voidTreasuryEvent(id, reason, actor)) return false;
+
+  if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return true;
+
+  restoreStorageValue(EVENTS_KEY, previousEvents);
+  const rollbackSaved = await syncSnapshotToDesktopDisk();
+  if (!rollbackSaved) {
+    throw new Error("تعذر حفظ الإلغاء أو تأكيد استعادة الحركة السابقة على القرص.");
+  }
+  throw new Error("تعذر حفظ إلغاء الحركة على قاعدة البيانات المحلية؛ لم يتم اعتماد الإلغاء.");
 }
 
 /** Backward-compatible name; this now creates an auditable void instead of erasing history. */
