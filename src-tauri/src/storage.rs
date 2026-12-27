@@ -109,34 +109,37 @@ impl DesktopStorageManager {
             .map_err(|e| format!("تعذر فحص قاعدة بيانات التطبيق قبل ترحيل البيانات: {e}"))?;
 
         if count == 0 && self.legacy_store_file.exists() {
-            if let Ok(raw) = fs::read_to_string(&self.legacy_store_file) {
-                if let Ok(snapshot) = serde_json::from_str::<HashMap<String, String>>(&raw) {
-                    if !snapshot.is_empty() {
-                        let now = Utc::now().to_rfc3339();
-                        let tx = conn.transaction().map_err(|e| e.to_string())?;
-                        {
-                            let mut stmt = tx
-                                .prepare(
-                                    "INSERT INTO kv_store (key, value, updated_at)
-                                     VALUES (?1, ?2, ?3)
-                                     ON CONFLICT(key) DO UPDATE SET
-                                       value = excluded.value,
-                                       updated_at = excluded.updated_at",
-                                )
-                                .map_err(|e| e.to_string())?;
-                            for (key, value) in &snapshot {
-                                stmt.execute(params![key, value, now])
-                                    .map_err(|e| e.to_string())?;
-                            }
-                        }
-                        tx.commit().map_err(|e| e.to_string())?;
+            // Never silently continue with an empty database when legacy user data exists
+            // but cannot be read or parsed; that would make the next backup look valid but empty.
+            let raw = fs::read_to_string(&self.legacy_store_file)
+                .map_err(|e| format!("تعذر قراءة ملف بيانات التطبيق القديم: {e}"))?;
+            let snapshot = serde_json::from_str::<HashMap<String, String>>(&raw)
+                .map_err(|e| format!("ملف بيانات التطبيق القديم تالف أو غير صالح: {e}"))?;
 
-                        // Keep legacy JSON safely as a backup copy after successful migration.
-                        let migrated_path = self.data_dir.join("store-data.json.migrated");
-                        if !migrated_path.exists() {
-                            let _ = fs::rename(&self.legacy_store_file, migrated_path);
-                        }
+            if !snapshot.is_empty() {
+                let now = Utc::now().to_rfc3339();
+                let tx = conn.transaction().map_err(|e| e.to_string())?;
+                {
+                    let mut stmt = tx
+                        .prepare(
+                            "INSERT INTO kv_store (key, value, updated_at)
+                             VALUES (?1, ?2, ?3)
+                             ON CONFLICT(key) DO UPDATE SET
+                               value = excluded.value,
+                               updated_at = excluded.updated_at",
+                        )
+                        .map_err(|e| e.to_string())?;
+                    for (key, value) in &snapshot {
+                        stmt.execute(params![key, value, now])
+                            .map_err(|e| e.to_string())?;
                     }
+                }
+                tx.commit().map_err(|e| e.to_string())?;
+
+                // Keep legacy JSON safely as a backup copy after successful migration.
+                let migrated_path = self.data_dir.join("store-data.json.migrated");
+                if !migrated_path.exists() {
+                    let _ = fs::rename(&self.legacy_store_file, migrated_path);
                 }
             }
         }
