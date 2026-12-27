@@ -32,6 +32,12 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Run Rust storage tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
 
