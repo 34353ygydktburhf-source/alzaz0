@@ -826,6 +826,28 @@ mod tests {
     }
 
     #[test]
+    fn inaccessible_configured_backup_directory_returns_an_error() {
+        let dir = test_dir("backup-dir-unavailable");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let blocked_path = dir.join("backup-path-is-a-file");
+        fs::write(&blocked_path, "not a directory")
+            .expect("blocking file should be created");
+
+        manager
+            .atomic_write_json(
+                &manager.config_file,
+                &DesktopConfig {
+                    backup_dir: Some(blocked_path.to_string_lossy().to_string()),
+                },
+            )
+            .expect("backup config should be written");
+
+        assert!(manager.get_backup_dir().is_err());
+        assert!(manager.list_backups().is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn backup_delete_rejects_files_outside_the_configured_directory() {
         let dir = test_dir("backup-delete-guard");
         let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
