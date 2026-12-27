@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import {
   type ReactNode,
   Suspense,
@@ -77,11 +78,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         .listBackups()
         .then((list) => {
           if (list.length === 0) {
-            void triggerDesktopBackup("periodic");
+            void triggerDesktopBackup("periodic").then((result) => {
+              if (!result.ok) {
+                toast.error("تعذر إنشاء النسخة الاحتياطية الأولى. راجع مجلد النسخ الاحتياطي.");
+              }
+            });
           }
         })
-        .catch(() => {
-          // ignore
+        .catch((error) => {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "تعذر الوصول إلى مجلد النسخ الاحتياطي المحدد.",
+          );
         });
     }
     const getSnapshotSig = () => {
@@ -97,7 +106,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         const currentSig = getSnapshotSig();
         if (!currentSig || currentSig === lastBackupSig) return;
         void triggerDesktopBackup("periodic").then((result) => {
-          if (result.ok) lastBackupSig = currentSig;
+          if (result.ok) {
+            lastBackupSig = currentSig;
+          } else {
+            toast.error("تعذر إنشاء النسخة الاحتياطية الدورية. راجع مجلد النسخ الاحتياطي.");
+          }
         });
       },
       35 * 60 * 1000,
