@@ -1,19 +1,27 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { loginAsMockRole } from "@/lib/mock-auth";
+import { getStoredMockUser, registerLocalAccount } from "@/lib/mock-auth";
 import { addMockShiftSale } from "@/lib/mock-data";
 import { addTreasuryEvent } from "@/lib/treasury";
 
 import { closeShift, getMockClosedShifts } from "./pos-data";
 
 describe("local shift close reconciliation", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
-    loginAsMockRole("admin", "المالك", "owner@test.local");
+    sessionStorage.clear();
+    await registerLocalAccount({
+      fullName: "المالك",
+      email: "owner@test.local",
+      password: "StrongPass123",
+      role: "admin",
+    });
   });
 
   it("reconciles cash, wallet and machine and stores a closed-shift audit", async () => {
-    const user = loginAsMockRole("admin", "المالك", "owner@test.local");
+    const user = getStoredMockUser();
+    if (!user) throw new Error("Owner test account did not establish a session");
+
     const openedAt = new Date(Date.now() - 60_000).toISOString();
     const shift = {
       id: "shift-close-reconcile",

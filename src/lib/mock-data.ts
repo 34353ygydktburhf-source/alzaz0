@@ -1565,10 +1565,10 @@ export function deleteMockInvoiceCompletely(
       if (restoreQty > 0) {
         adjustMockStock(item.product_id, restoreQty);
         restoreBatchQuantity(item.product_id, restoreQty, item.batch_id, {
-          label: `إلغاء فاتورة #${invoice.sale.invoice_no}`,
+          label: `إلغاء فاتورة #${target.sale.invoice_no}`,
           sellPrice: Number(item.unit_price),
           costPrice: Number(item.unit_cost ?? 0),
-          createdAt: invoice.sale.created_at,
+          createdAt: target.sale.created_at,
         });
         restoredItems++;
       }

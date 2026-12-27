@@ -52,8 +52,8 @@ function writeMap(map: StoredSplitMap) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
     void syncSnapshotToDesktopDisk();
-  } catch {
-    // ignore storage errors
+  } catch (error) {
+    throw new Error("تعذر حفظ توزيع مخزون المعروض والمخزن.", { cause: error });
   }
   window.dispatchEvent(new CustomEvent(STOCK_LOCATIONS_EVENT));
 }

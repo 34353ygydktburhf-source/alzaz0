@@ -383,7 +383,8 @@ impl DesktopStorageManager {
         self.load_store_data_unlocked()
     }
 
-    fn load_store_data_unlocked(&self) -> Result<HashMap<String, String>, String> {let conn = self
+    fn load_store_data_unlocked(&self) -> Result<HashMap<String, String>, String> {
+        let conn = self
             .open_db()
             .map_err(|e| format!("تعذر فتح قاعدة بيانات التطبيق: {e}"))?;
         let mut stmt = conn
@@ -414,7 +415,8 @@ impl DesktopStorageManager {
         self.save_store_data_unlocked(snapshot)
     }
 
-    fn save_store_data_unlocked(&self, snapshot: HashMap<String, String>) -> SaveResult {let result = (|| -> rusqlite::Result<()> {
+    fn save_store_data_unlocked(&self, snapshot: HashMap<String, String>) -> SaveResult {
+        let result = (|| -> rusqlite::Result<()> {
             let mut conn = self.open_db()?;
             let now = Utc::now().to_rfc3339();
             let tx = conn.transaction()?;
@@ -693,7 +695,11 @@ impl DesktopStorageManager {
         }
 
         let saved = self.save_store_data_unlocked(snapshot.clone());
-        if saved.ok { Some(snapshot) } else { None }
+        if saved.ok {
+            Some(snapshot)
+        } else {
+            None
+        }
     }
 
     pub fn delete_backup(&self, file_path: String) -> bool {
@@ -1001,9 +1007,15 @@ mod tests {
 
         let mut current = HashMap::new();
         current.insert("liv:business-data".to_string(), "current".to_string());
-        current.insert("liv:local-accounts-v1".to_string(), "device-owner-hash".to_string());
+        current.insert(
+            "liv:local-accounts-v1".to_string(),
+            "device-owner-hash".to_string(),
+        );
         current.insert("liv:mock-auth-user".to_string(), "old-session".to_string());
-        current.insert("liv:remembered-login-v1".to_string(), "remembered-email".to_string());
+        current.insert(
+            "liv:remembered-login-v1".to_string(),
+            "remembered-email".to_string(),
+        );
         assert!(manager.save_store_data(current).ok);
 
         let mut portable = HashMap::new();
@@ -1015,7 +1027,10 @@ mod tests {
         let payload: BackupPayload =
             serde_json::from_str(&contents).expect("backup payload should be valid");
         assert_eq!(
-            payload.snapshot.get("liv:business-data").map(String::as_str),
+            payload
+                .snapshot
+                .get("liv:business-data")
+                .map(String::as_str),
             Some("portable")
         );
         assert!(!payload.snapshot.contains_key("liv:local-accounts-v1"));
@@ -1032,7 +1047,9 @@ mod tests {
         assert!(!restored.contains_key("liv:mock-auth-user"));
         assert!(!restored.contains_key("liv:remembered-login-v1"));
         assert_eq!(
-            manager.load_store_data().expect("restored database should load"),
+            manager
+                .load_store_data()
+                .expect("restored database should load"),
             restored
         );
 

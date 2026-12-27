@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { loginAsMockRole } from "./mock-auth";
+import { registerLocalAccount } from "./mock-auth";
 import { financialReportQuery } from "./reports-data";
 import { addTreasuryEvent, voidTreasuryEvent } from "./treasury";
 import { saveMockInvoices, saveMockReturns } from "./mock-data";
@@ -15,9 +15,15 @@ const localDayForTest = (date: Date) => {
 };
 
 describe("financial report service fees", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     localStorage.clear();
-    loginAsMockRole("admin", "المالك", "owner@test.local");
+    sessionStorage.clear();
+    await registerLocalAccount({
+      fullName: "المالك",
+      email: "owner@test.local",
+      password: "StrongPass123",
+      role: "admin",
+    });
   });
 
   it("records a normal return's refund and cost recovery on the return date", async () => {

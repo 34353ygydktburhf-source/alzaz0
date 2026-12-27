@@ -40,6 +40,12 @@ jobs:
           src/lib/app-version.ts
           src/lib/desktop-bridge.ts
           src/lib/desktop-bridge.test.ts
+          src/lib/mock-auth.ts
+          src/lib/mock-auth.test.ts
+          src/lib/new-features.test.ts
+          src/lib/sales-data.ts
+          src/lib/stock-batches.ts
+          src/lib/stock-batches.test.ts
           src/lib/mock-data.ts
           src/lib/mock-data.test.ts
           src/lib/pos-data.ts
@@ -50,9 +56,19 @@ jobs:
           src/lib/stock-locations.test.ts
           src/lib/treasury.ts
           src/lib/treasury.test.ts
+          src/routes/__root.tsx
+          src/routes/index.tsx
+          src/routes/auth.tsx
+          src/components/sales/invoice-details.tsx
+          src/routes/_authenticated/customers.tsx
           src/routes/_authenticated/dashboard.tsx
+          src/routes/_authenticated/employees.tsx
           src/routes/_authenticated/expenses.tsx
+          src/routes/_authenticated/inventory.tsx
           src/routes/_authenticated/invoices.tsx
+          src/routes/_authenticated/products.tsx
+          src/routes/_authenticated/roles.tsx
+          src/routes/_authenticated/suppliers.tsx
           src/routes/_authenticated/pos.tsx
           src/routes/_authenticated/reports.tsx
           src/routes/_authenticated/returns.tsx

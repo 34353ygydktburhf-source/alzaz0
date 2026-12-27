@@ -393,7 +393,7 @@ function DashboardPage() {
                 />
               </span>
               <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 num">
-                <Money value={todayReport?.netProfit ?? 0} />
+                {todayReport?.costHistoryComplete === false ? "غير مكتمل" : <Money value={todayReport?.netProfit ?? 0} />}
               </span>
             </div>
             <Button

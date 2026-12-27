@@ -71,4 +71,4 @@ describe("local account authentication", () => {
     setStoredMockUser(null);
     await expect(loginLocalAccount("cashier@test.local", "CashierPass123")).rejects.toThrow("هذا الحساب موقوف");
   });
-}
+});

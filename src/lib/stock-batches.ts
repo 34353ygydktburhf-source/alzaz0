@@ -145,7 +145,7 @@ export function allocateFromBatchesLIFO(
 
 /**
  * Deducts sold quantities from specific batches (or LIFO if batchId is not specified).
- * Empty batches are automatically removed from the active list.
+ * Empty batches remain as historical records with zero quantity.
  */
 export function deductBatchesAfterSale(
   items: { productId: string; quantity: number; batchId?: string | null }[],
@@ -188,29 +188,43 @@ export function deductBatchesAfterSale(
   }
 
   if (changed) {
-    writeAll(next.filter((b) => b.quantity > 0.0001));
+    writeAll(next);
   }
 }
 
-/** Restores returned/deleted invoice quantity back to its original batch (or newest active batch). */
+/** Restores returned/deleted invoice quantity to its original historical batch. */
 export function restoreBatchQuantity(
   productId: string,
   quantity: number,
   batchId?: string | null,
+  metadata: { label?: string; sellPrice?: number; costPrice?: number; createdAt?: string } = {},
 ): void {
   const qty = round3(Math.max(0, quantity));
   if (!productId || qty <= 0) return;
-  const all = readAll();
-  if (all.length === 0) return;
 
-  const next = all.map((b) => ({ ...b }));
-  let target = batchId ? next.find((b) => b.id === batchId) : undefined;
+  const next = readAll().map((batch) => ({ ...batch }));
+  let target = batchId ? next.find((batch) => batch.id === batchId) : undefined;
+
+  if (!target && batchId) {
+    target = {
+      id: batchId,
+      productId,
+      label: metadata.label?.trim() || `دفعة مستعادة ${batchId.slice(-8)}`,
+      quantity: 0,
+      sellPrice: Math.max(0, round2(Number(metadata.sellPrice) || 0)),
+      costPrice: Math.max(0, round2(Number(metadata.costPrice) || 0)),
+      createdAt: metadata.createdAt || new Date().toISOString(),
+    };
+    next.push(target);
+  }
+
   if (!target) {
     target = next
-      .filter((b) => b.productId === productId)
+      .filter((batch) => batch.productId === productId && batch.quantity > 0.0001)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0))[0];
   }
   if (!target) return;
+
   target.quantity = round3(target.quantity + qty);
   writeAll(next);
 }
