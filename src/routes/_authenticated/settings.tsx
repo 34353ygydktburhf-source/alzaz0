@@ -54,16 +54,6 @@ import {
   type LocalAccountPublic,
 } from "@/lib/mock-auth";
 import { storeSettingsQuery } from "@/lib/pos-data";
-import {
-  getLensSettings,
-  LENS_ENTITY_LABELS,
-  resetLensSettings,
-  saveLensSettings,
-  type LensHighlightColor,
-  type LensInspectionDepth,
-  type LivLensSettings,
-} from "@/lib/ai/lens-settings";
-import type { AiSemanticType } from "@/lib/ai/types";
 import { APP_NAME, pageMeta } from "@/lib/seo";
 import {
   DEFAULT_STORE_PROFILE,
@@ -111,7 +101,6 @@ function SettingsPage() {
 
   const [pct, setPct] = useState(String(settings.cashierMaxDiscountPercent));
   const [profile, setProfile] = useState(() => getStoreProfileSettings());
-  const [lensCfg, setLensCfg] = useState<LivLensSettings>(() => getLensSettings());
   const [desktopBackupDir, setDesktopBackupDir] = useState<string>("");
   const [desktopBackups, setDesktopBackups] = useState<DesktopBackupInfo[]>([]);
   const [restoreTarget, setRestoreTarget] = useState<DesktopBackupInfo | null>(null);
@@ -129,12 +118,6 @@ function SettingsPage() {
     void window.livDesktop.getBackupDir().then(setDesktopBackupDir);
     void window.livDesktop.listBackups().then(setDesktopBackups);
   }, []);
-
-  const updateLensCfg = (next: LivLensSettings, msg?: string) => {
-    const saved = saveLensSettings(next);
-    setLensCfg(saved);
-    if (msg) toast.success(msg);
-  };
 
   const saveDiscount = useMutation({
     mutationFn: async () => {

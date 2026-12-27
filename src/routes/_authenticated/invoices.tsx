@@ -22,7 +22,6 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Field } from "@/components/app/field";
@@ -101,13 +100,6 @@ function InvoicesPage() {
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
   const [resetAllOpen, setResetAllOpen] = useState(false);
 
-  useRegisterAiContext({
-    module: "invoices",
-    pageTitle: "الفواتير",
-    selectedInvoiceNo: open,
-    filters: { search, method, status, cashier },
-    dateRange: { from: range.from, to: range.to },
-  });
 
   const cashiers = useMemo(() => {
     const m = new Map<string, string>();
@@ -195,12 +187,12 @@ function InvoicesPage() {
       | { type: "invoice"; created_at: string; data: (typeof filtered)[number] }
       | { type: "treasury"; created_at: string; data: TreasuryEvent }
       | { type: "shift"; created_at: string; data: ShiftReport }
-    > = [
+> = [
       ...filtered.map((data) => ({ type: "invoice" as const, created_at: data.created_at, data })),
       ...matchingTreasury.map((data) => ({ type: "treasury" as const, created_at: data.created_at, data })),
       ...matchingShifts.map((data) => ({ type: "shift" as const, created_at: data.closedAt, data })),
     ];
-    items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+    items.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at> b.created_at ? -1 : 0));
     return items;
   }, [filtered, treasuryEvents, shiftReports, q, method]);
   const KIND_LABEL: Record<TreasuryEventKind, string> = {
@@ -235,19 +227,19 @@ function InvoicesPage() {
               }}
               className="gap-1.5 font-semibold"
               title="إعادة تحميل أحدث الفواتير فوراً"
-            >
+>
               <RefreshCw className={`size-3.5 ${isFetching ? "animate-spin text-primary" : ""}`} />
               <span>تحديث</span>
             </Button>
 
-            {isOwner && getStoredMockUser() && invoices.length > 0 && (
+            {isOwner && getStoredMockUser() && invoices.length> 0 && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setResetAllOpen(true)}
                 className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
                 title="تصفير جميع الفواتير (للمالك فقط)"
-              >
+>
                 <Trash2 className="size-3.5" />
                 <span>تصفير جميع الفواتير</span>
               </Button>
@@ -259,7 +251,7 @@ function InvoicesPage() {
               onClick={handleExport}
               disabled={!filtered.length}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span>تصدير Excel</span>
             </Button>
@@ -276,7 +268,7 @@ function InvoicesPage() {
               ? "bg-background text-foreground shadow-sm border border-border/60"
               : "text-muted-foreground hover:text-foreground"
           }`}
-        >
+>
           فواتير المبيعات ({invoices.length})
         </button>
         <button
@@ -287,7 +279,7 @@ function InvoicesPage() {
               ? "bg-background text-foreground shadow-sm border border-border/60"
               : "text-muted-foreground hover:text-foreground"
           }`}
-        >
+>
           عمليات المحفظة والمكنة ({treasuryEvents.length})
         </button>
         <button
@@ -298,7 +290,7 @@ function InvoicesPage() {
               ? "bg-background text-foreground shadow-sm border border-border/60"
               : "text-muted-foreground hover:text-foreground"
           }`}
-        >
+>
           تقارير الورديات ({shiftReports.length})
         </button>
       </div>
@@ -350,7 +342,7 @@ function InvoicesPage() {
                                 ? "bg-destructive/15 text-destructive"
                                 : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                           }`}
-                        >
+>
                           {exact ? "مطابق" : short ? `عجز ${formatNumber(Math.abs(sr.difference))}` : `زيادة ${formatNumber(sr.difference)}`}
                         </span>
                       </TableCell>
@@ -361,7 +353,7 @@ function InvoicesPage() {
                             variant="ghost"
                             title="عرض ملخص الوردية"
                             onClick={() => setOpenShiftReport(sr)}
-                          >
+>
                             <Eye className="size-4" />
                           </Button>
                           {isManager && (
@@ -371,7 +363,7 @@ function InvoicesPage() {
                               title="حذف تقرير الوردية"
                               className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
                               onClick={() => setDeletingShiftReport(sr)}
-                            >
+>
                               <Trash2 className="size-4" />
                             </Button>
                           )}
@@ -428,7 +420,7 @@ function InvoicesPage() {
                         aria-label="التراجع عن العملية وحذفها"
                         className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
                         onClick={() => setDeletingTreasury(ev)}
-                      >
+>
                         <Trash2 className="size-4" />
                       </Button>
                     </TableCell>
@@ -515,7 +507,7 @@ function InvoicesPage() {
               </SelectContent>
             </Select>
           </Field>
-          {isManager && cashiers.length > 1 && (
+          {isManager && cashiers.length> 1 && (
             <Field label="الكاشير">
               <Select value={cashier} onValueChange={setCashier}>
                 <SelectTrigger>
@@ -578,7 +570,7 @@ function InvoicesPage() {
                         key={`sr-${sr.id}`}
                         className="cursor-pointer bg-primary/5 hover:bg-primary/10"
                         onClick={() => setOpenShiftReport(sr)}
-                      >
+>
                         <TableCell className="whitespace-nowrap">
                           <span className="inline-flex items-center rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
                             تقفيل وردية #{sr.reportNo}
@@ -607,7 +599,7 @@ function InvoicesPage() {
                                   ? "bg-destructive/15 text-destructive"
                                   : "bg-amber-500/15 text-amber-700 dark:text-amber-300"
                             }`}
-                          >
+>
                             {exact ? "مطابق" : short ? `عجز ${formatNumber(Math.abs(sr.difference))}` : `زيادة ${formatNumber(sr.difference)}`}
                           </span>
                         </TableCell>
@@ -621,7 +613,7 @@ function InvoicesPage() {
                                 e.stopPropagation();
                                 setOpenShiftReport(sr);
                               }}
-                            >
+>
                               <Eye className="size-4" />
                             </Button>
                             {isManager && (
@@ -634,7 +626,7 @@ function InvoicesPage() {
                                   e.stopPropagation();
                                   setDeletingShiftReport(sr);
                                 }}
-                              >
+>
                                 <Trash2 className="size-4" />
                               </Button>
                             )}
@@ -665,7 +657,7 @@ function InvoicesPage() {
                         <TableCell className="font-black text-primary whitespace-nowrap">
                           <div className="flex flex-col leading-tight">
                             <Money value={ev.amount} />
-                            {ev.fee > 0 && (
+                            {ev.fee> 0 && (
                               <span className="text-[10px] font-semibold text-success">
                                 + عمولة <Money value={ev.fee} />
                               </span>
@@ -687,7 +679,7 @@ function InvoicesPage() {
                               aria-label="التراجع عن العملية وحذفها"
                               className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
                               onClick={() => setDeletingTreasury(ev)}
-                            >
+>
                               <Trash2 className="size-4" />
                             </Button>
                           </div>
@@ -701,7 +693,7 @@ function InvoicesPage() {
                     key={i.id}
                     className="cursor-pointer hover:bg-surface-subtle/60"
                     onClick={() => setOpen(i.invoice_no)}
-                  >
+>
                     <TableCell className="num font-bold" dir="ltr">
                       <div className="inline-flex items-center gap-1.5">
                         <span>#{i.invoice_no}</span>
@@ -714,7 +706,7 @@ function InvoicesPage() {
                           }}
                           title="نسخ رقم الفاتورة"
                           className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
-                        >
+>
                           <Copy className="size-3.5" />
                         </button>
                       </div>
@@ -733,7 +725,7 @@ function InvoicesPage() {
                       <Money value={i.total} />
                     </TableCell>
                     <TableCell>
-                      {i.refunded > 0 ? (
+                      {i.refunded> 0 ? (
                         <Money value={i.refunded} className="font-bold text-warning" />
                       ) : (
                         "—"
@@ -753,7 +745,7 @@ function InvoicesPage() {
                           title="مرتجع / استبدال"
                           asChild
                           onClick={(e) => e.stopPropagation()}
-                        >
+>
                           <Link to="/returns" search={{ invoice: i.invoice_no }}>
                             <RotateCcw className="size-3.5 text-warning" />
                           </Link>
@@ -766,7 +758,7 @@ function InvoicesPage() {
                             e.stopPropagation();
                             setOpen(i.invoice_no);
                           }}
-                        >
+>
                           <Eye className="size-4" />
                         </Button>
                         {isManager && getStoredMockUser() && (
@@ -779,7 +771,7 @@ function InvoicesPage() {
                               e.stopPropagation();
                               setDeletingInvoice(i);
                             }}
-                          >
+>
                             <Trash2 className="size-3.5 text-destructive" />
                           </Button>
                         )}

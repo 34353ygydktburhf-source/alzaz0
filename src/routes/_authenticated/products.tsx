@@ -2,8 +2,6 @@ import { shortUnit } from "@/lib/format";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import {
   AlertTriangle,
   Boxes,
@@ -154,12 +152,6 @@ function ProductsPage() {
   const [importOpen, setImportOpen] = useState(false);
   const [snapshotTick, setSnapshotTick] = useState(0);
 
-  useRegisterAiContext({
-    module: "products",
-    pageTitle: "المنتجات",
-    selectedProductId: editing && editing !== "new" ? editing.id : null,
-    filters: { search, category, statusFilter, viewMode },
-  });
 
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
 
@@ -336,21 +328,21 @@ function ProductsPage() {
                 onClick={handleUndoProducts}
                 className="gap-1.5 font-bold bg-warning/15 text-warning hover:bg-warning/25 border border-warning/30"
                 title={`تراجع واستعادة (${savedSnapshot.label})`}
-              >
+>
                 <Undo2 className="size-3.5" />
                 <span>تراجع واستعادة</span>
               </Button>
             )}
 
             {/* Section Reset Button */}
-            {canEdit && products.length > 0 && (
+            {canEdit && products.length> 0 && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setResetConfirmOpen(true)}
                 className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
                 title="تصفير المنتجات للبدء بقائمة جديدة مع حفظ نسخة احتياطية"
-              >
+>
                 <Trash2 className="size-3.5" />
                 <span>تصفير المنتجات</span>
               </Button>
@@ -365,7 +357,7 @@ function ProductsPage() {
               }}
               title="حفظ نسخة احتياطية JSON"
               className="gap-1.5 text-muted-foreground hover:text-foreground"
-            >
+>
               <Download className="size-3.5" />
             </Button>
 
@@ -376,7 +368,7 @@ function ProductsPage() {
                 onClick={() => setImportOpen(true)}
                 className="gap-1.5 font-bold"
                 title="استيراد منتجات من ملف JSON (دمج وجمع الكميات أو استبدال الكل)"
-              >
+>
                 <Upload className="size-4 text-primary" />
                 <span className="hidden sm:inline">استيراد JSON</span>
               </Button>
@@ -387,7 +379,7 @@ function ProductsPage() {
               size="sm"
               onClick={handleExportCsv}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span className="hidden sm:inline">تصدير</span>
             </Button>
@@ -413,7 +405,7 @@ function ProductsPage() {
           value={<span className="num">{formatNumber(stats.total)}</span>}
           icon={Boxes}
           hint={
-            stats.inactiveCount > 0 ? `${stats.inactiveCount} موقوف عن البيع` : "كل الأصناف نشطة"
+            stats.inactiveCount> 0 ? `${stats.inactiveCount} موقوف عن البيع` : "كل الأصناف نشطة"
           }
         />
         <StatCard
@@ -483,7 +475,7 @@ function ProductsPage() {
                       ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                       : "bg-surface-subtle text-muted-foreground border-border hover:text-foreground",
                   )}
-                >
+>
                   {s.label}
                 </button>
               ))}
@@ -501,7 +493,7 @@ function ProductsPage() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
                 title="عرض جدول"
-              >
+>
                 <List className="size-4" />
               </button>
               <button
@@ -514,7 +506,7 @@ function ProductsPage() {
                     : "text-muted-foreground hover:text-foreground",
                 )}
                 title="عرض بطاقات"
-              >
+>
                 <LayoutGrid className="size-4" />
               </button>
             </div>
@@ -544,7 +536,7 @@ function ProductsPage() {
             {filtered.map((p) => {
               const s = stockStatus(p.stock, p.min_stock);
               const iconMeta = resolveProductIcon(p.name, p.id);
-              const margin = p.price > 0 ? round2(((p.price - p.cost) / p.price) * 100) : 0;
+              const margin = p.price> 0 ? round2(((p.price - p.cost) / p.price) * 100) : 0;
               return (
                 <div
                   key={p.id}
@@ -554,14 +546,14 @@ function ProductsPage() {
                       ? "opacity-60 bg-surface-subtle/50 border-border"
                       : "bg-surface border-border-strong/60",
                   )}
-                >
+>
                   <div className="flex items-start justify-between gap-2">
                     <div
                       className={cn(
                         "flex size-11 items-center justify-center rounded-xl border shrink-0",
                         iconMeta.bgClass,
                       )}
-                    >
+>
                       {iconMeta.render("size-7")}
                     </div>
                     <Badge variant={!p.is_active ? "outline" : statusVariant[s]}>
@@ -600,7 +592,7 @@ function ProductsPage() {
                             variant="ghost"
                             onClick={() => toggleActive.mutate(p)}
                             title={p.is_active ? "إيقاف عن البيع" : "تفعيل للبيع"}
-                          >
+>
                             {p.is_active ? (
                               <Eye className="size-4 text-success" />
                             ) : (
@@ -637,19 +629,18 @@ function ProductsPage() {
               {filtered.map((p) => {
                 const s = stockStatus(p.stock, p.min_stock);
                 const iconMeta = resolveProductIcon(p.name, p.id);
-                const margin = p.price > 0 ? round2(((p.price - p.cost) / p.price) * 100) : 0;
+                const margin = p.price> 0 ? round2(((p.price - p.cost) / p.price) * 100) : 0;
                 const isLoss = p.price < p.cost;
                 return (
                   <TableRow
                     key={p.id}
                     className={cn(!p.is_active && "opacity-60")}
-                    {...livEntityProps("product", p.id)}
-                  >
+>
                     <TableCell className="font-semibold">
                       <div className="flex items-center gap-2.5">
                         <div
                           className={`flex size-9 items-center justify-center rounded-xl border shrink-0 ${iconMeta.bgClass}`}
-                        >
+>
                           {iconMeta.render("size-6")}
                         </div>
                         <div className="flex items-center gap-1.5 min-w-0">
@@ -660,7 +651,7 @@ function ProductsPage() {
                             <Badge
                               variant="info"
                               className="text-[9px] px-1.5 py-0 gap-0.5 shrink-0"
-                            >
+>
                               <Scale className="size-2.5" />
                               بالكيلو
                             </Badge>
@@ -712,7 +703,7 @@ function ProductsPage() {
                           "text-xs font-bold num",
                           isLoss ? "text-destructive" : "text-success",
                         )}
-                      >
+>
                         {margin}%
                       </span>
                     </TableCell>
@@ -744,7 +735,7 @@ function ProductsPage() {
                             variant="ghost"
                             aria-label={`تعديل ${p.name}`}
                             onClick={() => setEditing(p)}
-                          >
+>
                             <Pencil className="size-4" />
                           </Button>
                           {isOwner && (
@@ -755,7 +746,7 @@ function ProductsPage() {
                               title="حذف المنتج نهائياً (للمالك)"
                               onClick={() => setDeleting(p)}
                               className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                            >
+>
                               <Trash2 className="size-4" />
                             </Button>
                           )}
@@ -797,7 +788,7 @@ function ProductsPage() {
           setSnapshotTick((t) => t + 1);
           saveMockProducts(nextProducts);
           void qc.invalidateQueries({ queryKey: ["products"] });
-          if (summary.createdCategoriesCount > 0) {
+          if (summary.createdCategoriesCount> 0) {
             void qc.invalidateQueries({ queryKey: ["categories"] });
           }
           if (summary.mode === "merge") {
@@ -898,11 +889,11 @@ function ProductDialog({
   const numCost = Number(form.cost) || 0;
   const numSalePrice = Number(salePrice) || 0;
   const effectivePrice =
-    discountEnabled && numSalePrice >= 0 && numSalePrice < numPrice ? numSalePrice : numPrice;
+    discountEnabled && numSalePrice>= 0 && numSalePrice < numPrice ? numSalePrice : numPrice;
   const discountDiff = round2(Math.max(0, numPrice - effectivePrice));
   const unitProfit = round2(effectivePrice - numCost);
-  const marginPct = effectivePrice > 0 ? round2((unitProfit / effectivePrice) * 100) : 0;
-  const isSellingAtLoss = effectivePrice > 0 && numCost > 0 && effectivePrice < numCost;
+  const marginPct = effectivePrice> 0 ? round2((unitProfit / effectivePrice) * 100) : 0;
+  const isSellingAtLoss = effectivePrice> 0 && numCost> 0 && effectivePrice < numCost;
 
   const generateBarcode = () => {
     const code = "622" + Math.floor(100000000 + Math.random() * 900000000);
@@ -970,7 +961,7 @@ function ProductDialog({
         if (isOwner && discountEnabled)
           setProductDiscountRule(data.id, { enabled: true, salePrice: numSalePrice });
         const opening = Number(form.opening);
-        if (opening > 0) {
+        if (opening> 0) {
           const { error: mErr } = await supabase.from("inventory_movements").insert({
             product_id: data.id,
             movement_type: "in",
@@ -1004,7 +995,7 @@ function ProductDialog({
               e.preventDefault();
               save.mutate();
             }}
-          >
+>
             <Field label="اسم المنتج" className="sm:col-span-2">
               <Input value={form.name} onChange={(e) => set("name")(e.target.value)} autoFocus />
               {(() => {
@@ -1026,7 +1017,7 @@ function ProductDialog({
                       variant="outline"
                       className="h-6 px-2 text-[10px] font-bold shrink-0"
                       onClick={() => onSwitchProduct(nameMatch)}
-                    >
+>
                       تعديله
                     </Button>
                   </div>
@@ -1071,7 +1062,7 @@ function ProductDialog({
                   size="icon"
                   onClick={generateBarcode}
                   title="توليد باركود تلقائي"
-                >
+>
                   <Wand2 className="size-4 text-primary" />
                 </Button>
               </div>
@@ -1086,7 +1077,7 @@ function ProductDialog({
                     variant="secondary"
                     className="h-6 px-2 text-[10px] font-bold shrink-0"
                     onClick={() => onSwitchProduct(scannedExisting)}
-                  >
+>
                     فتح للتعديل
                   </Button>
                 </div>
@@ -1129,7 +1120,7 @@ function ProductDialog({
             </Field>
 
             {/* Live Profit Margin Indicator */}
-            {(numPrice > 0 || numCost > 0) && (
+            {(numPrice> 0 || numCost> 0) && (
               <div
                 className={cn(
                   "sm:col-span-2 flex items-center justify-between rounded-xl border px-3.5 py-2 text-xs font-bold",
@@ -1137,7 +1128,7 @@ function ProductDialog({
                     ? "border-destructive/30 bg-destructive-soft/20 text-destructive"
                     : "border-success/30 bg-success-soft/20 text-success",
                 )}
-              >
+>
                 <div className="flex items-center gap-2">
                   {isSellingAtLoss ? (
                     <AlertTriangle className="size-4" />
@@ -1172,7 +1163,7 @@ function ProductDialog({
                     checked={discountEnabled}
                     onCheckedChange={(v) => {
                       setDiscountEnabled(v);
-                      if (v && !salePrice && numPrice > 0) setSalePrice(String(numPrice));
+                      if (v && !salePrice && numPrice> 0) setSalePrice(String(numPrice));
                     }}
                   />
                 </div>
@@ -1199,7 +1190,7 @@ function ProductDialog({
                         <span className="text-muted-foreground">الربح الصافي بعد الخصم:</span>
                         <Money
                           value={unitProfit}
-                          tone={unitProfit >= 0 ? "positive" : "negative"}
+                          tone={unitProfit>= 0 ? "positive" : "negative"}
                         />
                       </div>
                     </div>
@@ -1223,7 +1214,7 @@ function ProductDialog({
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-border bg-surface-subtle text-muted-foreground hover:text-foreground",
                       )}
-                    >
+>
                       {u}
                     </button>
                   ))}
@@ -1266,7 +1257,7 @@ function ProductDialog({
                 "flex items-center justify-between rounded-xl border border-border px-3 py-2",
                 !product ? "" : "sm:col-span-2",
               )}
-            >
+>
               <span className="text-xs font-bold text-foreground">متاح للبيع في الكاشير</span>
               <Switch checked={isActive} onCheckedChange={setIsActive} />
             </div>
@@ -1280,7 +1271,7 @@ function ProductDialog({
                       "flex size-11 items-center justify-center rounded-xl border shrink-0",
                       currentIconMeta.bgClass,
                     )}
-                  >
+>
                     {currentIconMeta.render("size-7")}
                   </div>
                   <div>
@@ -1298,7 +1289,7 @@ function ProductDialog({
                   size="sm"
                   onClick={() => setIconPickerOpen(true)}
                   className="gap-1.5 text-xs font-bold"
-                >
+>
                   <Sparkles className="size-3.5 text-primary" />
                   <span>اختيار من المكتبة</span>
                 </Button>
@@ -1391,7 +1382,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
             e.preventDefault();
             save.mutate();
           }}
-        >
+>
           <Field label="اسم التصنيف">
             <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </Field>
@@ -1407,7 +1398,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
               size="sm"
               variant="outline"
               onClick={() => setPickerOpen(true)}
-            >
+>
               {iconKey ? "تغيير الأيقونة" : "اختيار أيقونة"}
             </Button>
           </div>
@@ -1428,7 +1419,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
               size="sm"
               className="w-full justify-between text-xs font-bold"
               onClick={() => setShowList((v) => !v)}
-            >
+>
               <span>التصنيفات الموجودة ({categories.length})</span>
               <span className="text-muted-foreground">{showList ? "إخفاء" : "عرض وحذف"}</span>
             </Button>
@@ -1446,7 +1437,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
                       <div
                         key={c.id}
                         className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs"
-                      >
+>
                         <div className="min-w-0">
                           <p className="font-bold truncate">{c.name}</p>
                           <p className="text-[10px] text-muted-foreground">{count} منتج</p>
@@ -1460,7 +1451,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
                               className="h-6 px-2 text-[10px]"
                               loading={removeCat.isPending}
                               onClick={() => removeCat.mutate(c.id)}
-                            >
+>
                               تأكيد
                             </Button>
                             <Button
@@ -1469,7 +1460,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
                               variant="ghost"
                               className="h-6 px-2 text-[10px]"
                               onClick={() => setConfirmCatId(null)}
-                            >
+>
                               إلغاء
                             </Button>
                           </div>
@@ -1481,7 +1472,7 @@ function CategoryDialog({ open, onClose }: { open: boolean; onClose: () => void 
                             className="size-7 text-destructive hover:bg-destructive/10 shrink-0"
                             title="حذف التصنيف"
                             onClick={() => setConfirmCatId(c.id)}
-                          >
+>
                             <Trash2 className="size-3.5" />
                           </Button>
                         )}

@@ -19,9 +19,7 @@ import {
 import { useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -112,21 +110,15 @@ function CustomersPage() {
   const [editing, setEditing] = useState<CustomerSummary | "new" | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
 
-  useRegisterAiContext({
-    module: "customers",
-    pageTitle: "العملاء",
-    selectedCustomerId: viewing,
-    filters: { search, filter },
-  });
 
   const q = search.trim().toLowerCase();
   const filtered = customers.filter(
     (c) =>
       (!q || c.name.toLowerCase().includes(q) || (c.phone ?? "").includes(q)) &&
-      (filter === "all" || (filter === "due" && c.balance > 0)),
+      (filter === "all" || (filter === "due" && c.balance> 0)),
   );
   const totalDue = round2(customers.reduce((s, c) => s + Math.max(0, c.balance), 0));
-  const dueCount = customers.filter((c) => c.balance > 0).length;
+  const dueCount = customers.filter((c) => c.balance> 0).length;
   const current = viewing ? (customers.find((c) => c.id === viewing) ?? null) : null;
 
   const handleExport = () => {
@@ -161,7 +153,7 @@ function CustomersPage() {
               onClick={handleExport}
               disabled={!filtered.length}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span className="hidden sm:inline">تصدير Excel</span>
             </Button>
@@ -238,8 +230,7 @@ function CustomersPage() {
                     key={c.id}
                     className="cursor-pointer"
                     onClick={() => setViewing(c.id)}
-                    {...livEntityProps("customer", c.id)}
-                  >
+>
                     <TableCell className="font-bold text-foreground">
                       <div className="flex items-center gap-2.5">
                         <Avatar className="size-8 border border-border shrink-0">
@@ -273,7 +264,7 @@ function CustomersPage() {
                             }}
                             title="نسخ رقم الهاتف"
                             className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
-                          >
+>
                             <Copy className="size-3" />
                           </button>
                         </div>
@@ -286,7 +277,7 @@ function CustomersPage() {
                       <Money value={c.purchases_total} className="font-medium" />
                     </TableCell>
                     <TableCell>
-                      {c.balance > 0 ? (
+                      {c.balance> 0 ? (
                         <Money value={c.balance} tone="negative" />
                       ) : (
                         <Badge variant="success">لا يوجد</Badge>
@@ -303,7 +294,7 @@ function CustomersPage() {
                           e.stopPropagation();
                           setViewing(c.id);
                         }}
-                      >
+>
                         البروفايل
                       </Button>
                     </TableCell>
@@ -400,7 +391,7 @@ function CustomerDialog({
             e.preventDefault();
             save.mutate();
           }}
-        >
+>
           {/* Avatar + Guarantee Image Row */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-dashed border-border bg-surface-subtle/40 p-3 flex items-center gap-3">
@@ -436,7 +427,7 @@ function CustomerDialog({
                       size="icon-sm"
                       className="size-6 text-destructive"
                       onClick={() => setExtra((p) => ({ ...p, avatarDataUrl: "" }))}
-                    >
+>
                       <Trash2 className="size-3" />
                     </Button>
                   )}
@@ -476,7 +467,7 @@ function CustomerDialog({
                       size="icon-sm"
                       className="size-6 text-destructive"
                       onClick={() => setExtra((p) => ({ ...p, guaranteeImageDataUrl: "" }))}
-                    >
+>
                       <Trash2 className="size-3" />
                     </Button>
                   )}
@@ -553,7 +544,7 @@ function CustomerDialog({
             form="customer-form"
             loading={save.isPending}
             disabled={!form.name.trim()}
-          >
+>
             {customer ? "حفظ التعديلات" : "إضافة العميل"}
           </Button>
         </DialogFooter>
@@ -656,7 +647,7 @@ function CustomerDetails({
                 <p className="text-xs text-muted-foreground">الرصيد الآجل</p>
                 <Money
                   value={customer.balance}
-                  tone={customer.balance > 0 ? "negative" : "default"}
+                  tone={customer.balance> 0 ? "negative" : "default"}
                   className="text-lg mt-0.5"
                 />
               </div>
@@ -685,7 +676,7 @@ function CustomerDetails({
                   variant="secondary"
                   onClick={() => setZoomGuarantee(true)}
                   className="gap-1 text-xs"
-                >
+>
                   <ZoomIn className="size-3.5" />
                   <span>تكبير</span>
                 </Button>
@@ -716,7 +707,7 @@ function CustomerDetails({
                           disabled={!no}
                           onClick={() => no && setInvoice(no)}
                           className="flex w-full items-center justify-between gap-3 rounded-xl border border-border p-3 text-start text-sm transition-colors enabled:hover:bg-surface-subtle"
-                        >
+>
                           <span className="flex items-center gap-3">
                             <Icon className="size-4 text-muted-foreground" aria-hidden />
                             <span>
@@ -757,10 +748,10 @@ function CustomerDetails({
               variant="outline"
               onClick={() => setRemindOpen(true)}
               className="gap-1.5 text-emerald-700 dark:text-emerald-300"
-            >
+>
               <span>تذكير واتساب</span>
             </Button>
-            {customer.balance > 0 && (
+            {customer.balance> 0 && (
               <Button onClick={() => setPaying(true)}>
                 <HandCoins /> تحصيل دفعة
               </Button>
@@ -779,7 +770,7 @@ function CustomerDetails({
           {
             label: "تذكير بسداد الآجل",
             body:
-              customer.balance > 0
+              customer.balance> 0
                 ? `مرحباً ${customer.name}، نود تذكيركم بلطف بوجود رصيد آجل مستحق بقيمة ${formatMoney(customer.balance)} لدى متجرنا. نشكركم لتعاونكم!`
                 : `مرحباً ${customer.name}، شكراً لتعاملكم الدائم معنا!`,
           },

@@ -20,8 +20,6 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Field } from "@/components/app/field";
@@ -127,7 +125,6 @@ interface InventorySnapshotData {
 function InventoryPage() {
   const qc = useQueryClient();
   const { data: products } = useSuspenseQuery(productsQuery);
-  useRegisterAiContext({ module: "inventory", pageTitle: "المخزون" });
   const { data: movements } = useSuspenseQuery(movementsQuery);
   const { data: staff } = useSuspenseQuery(currentStaffQuery);
   const canEdit = canManageCatalog(staff?.roles ?? []);
@@ -188,7 +185,7 @@ function InventoryPage() {
       void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
       toast.success("تم تصفير أرصدة وحركات المخزون مع الاحتفاظ بنسخة احتياطية للاستعادة");
     } else {
-      for (const p of products.filter((x) => x.stock > 0)) {
+      for (const p of products.filter((x) => x.stock> 0)) {
         await supabase.from("inventory_movements").insert({
           product_id: p.id,
           movement_type: "adjust",
@@ -382,21 +379,21 @@ function InventoryPage() {
                 onClick={handleUndoInventory}
                 className="gap-1.5 font-bold bg-warning/15 text-warning hover:bg-warning/25 border border-warning/30"
                 title={`تراجع واستعادة (${savedSnapshot.label})`}
-              >
+>
                 <Undo2 className="size-3.5" />
                 <span>تراجع واستعادة</span>
               </Button>
             )}
 
             {/* Section Reset Button */}
-            {canEdit && products.length > 0 && (
+            {canEdit && products.length> 0 && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setResetConfirmOpen(true)}
                 className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
                 title="تصفير أرصدة وحركات المخزون مع حفظ نسخة احتياطية"
-              >
+>
                 <Trash2 className="size-3.5" />
                 <span>تصفير المخزون</span>
               </Button>
@@ -411,7 +408,7 @@ function InventoryPage() {
               }}
               title="تنزيل نسخة احتياطية JSON"
               className="gap-1.5 text-muted-foreground hover:text-foreground"
-            >
+>
               <Download className="size-3.5" />
             </Button>
 
@@ -422,7 +419,7 @@ function InventoryPage() {
               onClick={handlePrintShortageSheet}
               className="gap-1.5 font-bold"
               title="طباعة ورقة مجدولة بالنواقص لتسليمها للمورد"
-            >
+>
               <Printer className="size-4" />
               <span>طباعة ورقة النواقص</span>
             </Button>
@@ -432,7 +429,7 @@ function InventoryPage() {
               size="sm"
               onClick={handleExportCsv}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span className="hidden sm:inline">تصدير الجرد</span>
             </Button>
@@ -492,7 +489,7 @@ function InventoryPage() {
                 variant={onlyAlerts ? "soft" : "secondary"}
                 onClick={() => setOnlyAlerts((v) => !v)}
                 className="gap-1.5 font-bold"
-              >
+>
                 <AlertTriangle className="size-4" /> التنبيهات فقط
               </Button>
             </div>
@@ -522,7 +519,7 @@ function InventoryPage() {
                     const s = stockStatus(split.totalStock, p.min_stock);
                     const iconMeta = resolveProductIcon(p.name, p.id);
                     return (
-                      <TableRow key={p.id} {...livEntityProps("stock-quantity", p.id)}>
+                      <TableRow key={p.id}>
                         <TableCell className="font-semibold">
                           <div className="flex items-center gap-2.5">
                             <div
@@ -530,7 +527,7 @@ function InventoryPage() {
                                 "flex size-9 items-center justify-center rounded-xl border shrink-0",
                                 iconMeta.bgClass,
                               )}
-                            >
+>
                               {iconMeta.render("size-6")}
                             </div>
                             <span className="font-bold text-foreground">{p.name}</span>
@@ -562,7 +559,7 @@ function InventoryPage() {
                                 variant="outline"
                                 onClick={() => setSplitTarget(p)}
                                 className="gap-1 font-bold"
-                              >
+>
                                 <ArrowLeftRight className="size-3.5" /> عرض / مخزن
                               </Button>
                               <Button
@@ -570,7 +567,7 @@ function InventoryPage() {
                                 variant="secondary"
                                 onClick={() => setTarget(p)}
                                 className="gap-1.5 font-bold"
-                              >
+>
                                 <SlidersHorizontal className="size-3.5" /> حركة / جرد
                               </Button>
                             </div>
@@ -612,7 +609,7 @@ function InventoryPage() {
                         ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                         : "bg-surface-subtle text-muted-foreground border-border hover:text-foreground",
                     )}
-                  >
+>
                     {t.label}
                   </button>
                 ))}
@@ -652,7 +649,7 @@ function InventoryPage() {
                                 "flex size-7 items-center justify-center rounded-lg border shrink-0",
                                 iconMeta.bgClass,
                               )}
-                            >
+>
                               {iconMeta.render("size-4.5")}
                             </div>
                             <span>{prod?.name ?? "—"}</span>
@@ -667,7 +664,7 @@ function InventoryPage() {
                                   ? "danger"
                                   : "info"
                             }
-                          >
+>
                             {movementLabel[m.movement_type]}
                           </Badge>
                         </TableCell>
@@ -680,7 +677,7 @@ function InventoryPage() {
                                 ? "text-destructive"
                                 : "text-primary",
                           )}
-                        >
+>
                           {m.movement_type === "adjust"
                             ? "= "
                             : m.movement_type === "in"
@@ -749,7 +746,7 @@ function MovementDialog({
   const [reason, setReason] = useState("");
 
   const n = Number(quantity);
-  const exceedsStock = type === "out" && !Number.isNaN(n) && n > product.stock;
+  const exceedsStock = type === "out" && !Number.isNaN(n) && n> product.stock;
 
   const save = useMutation({
     mutationFn: async () => {
@@ -814,7 +811,7 @@ function MovementDialog({
             e.preventDefault();
             save.mutate();
           }}
-        >
+>
           <Field label="نوع الحركة">
             <Select value={type} onValueChange={(v) => setType(v as MovementType)}>
               <SelectTrigger>
@@ -1001,7 +998,7 @@ function StockSplitDialog({ product, onClose }: { product: Product; onClose: () 
                 variant="secondary"
                 onClick={handleQuickTransfer}
                 className="gap-1.5"
-              >
+>
                 <ArrowLeftRight className="size-3.5" />
                 <span>تحويل للعرض</span>
               </Button>
@@ -1059,16 +1056,16 @@ function StockSplitDialog({ product, onClose }: { product: Product; onClose: () 
               variant="outline"
               onClick={handleAddBatch}
               className="w-full h-8 text-xs font-bold"
-            >
+>
               + إضافة دفعة جديدة للمخزن
             </Button>
-            {batches.length > 0 && (
+            {batches.length> 0 && (
               <div className="max-h-36 overflow-y-auto space-y-1.5 pt-1">
                 {batches.map((b, idx) => (
                   <div
                     key={b.id}
                     className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs"
-                  >
+>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold truncate">{b.label}</span>
@@ -1089,7 +1086,7 @@ function StockSplitDialog({ product, onClose }: { product: Product; onClose: () 
                       className="size-7 text-danger hover:bg-danger/10 shrink-0"
                       onClick={() => handleDeleteBatch(b.id)}
                       title="حذف الدفعة"
-                    >
+>
                       <Trash2 className="size-3.5" />
                     </Button>
                   </div>

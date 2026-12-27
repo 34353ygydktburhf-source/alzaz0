@@ -500,7 +500,7 @@ export const customerActivityQuery = (customerId: string) =>
             note: p.note,
           });
         }
-        return entries.sort((a, b) => b.created_at.localeCompare(a.created_at));
+        return entries.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
       }
       const { data, error } = await supabase.rpc("customer_activity", {
         p_customer_id: customerId,

@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import {
   Award,
   Banknote,
@@ -124,12 +123,6 @@ function ReportsPage() {
     return getPeriodRange(period);
   }, [period, customRange]);
 
-  useRegisterAiContext({
-    module: "reports",
-    pageTitle: "التقارير المالية",
-    filters: { period, viewMode, ledgerSearch },
-    dateRange: { from: activeRange.from, to: activeRange.to },
-  });
 
   const {
     data: report,
@@ -148,7 +141,7 @@ function ReportsPage() {
     if (!report) return null;
     const sorted = [...report.paymentBreakdown].sort((a, b) => b.amount - a.amount);
     const top = sorted[0];
-    return top && top.amount > 0 ? top : null;
+    return top && top.amount> 0 ? top : null;
   }, [report]);
 
   const handleRefresh = async () => {
@@ -227,7 +220,7 @@ function ReportsPage() {
               onClick={() => setAccountantOpen(true)}
               className="gap-1.5 font-bold bg-blue-600 text-white hover:bg-blue-700"
               title="ملخص مبسط لأرباحك ومبيعاتك ومصروفاتك وبضاعتك بكلام عادي"
-            >
+>
               <Calculator className="size-3.5" />
               <span>وضع المحاسب</span>
             </Button>
@@ -239,7 +232,7 @@ function ReportsPage() {
               disabled={isFetching}
               title="تحديث التقارير بأحدث العمليات"
               className="gap-1.5 font-semibold"
-            >
+>
               <RefreshCw className={cn("size-3.5", isFetching && "animate-spin text-primary")} />
               <span className="hidden sm:inline">تحديث</span>
             </Button>
@@ -252,7 +245,7 @@ function ReportsPage() {
                 onClick={handleUndoReset}
                 className="gap-1.5 font-bold bg-warning/15 text-warning hover:bg-warning/25 border border-warning/30"
                 title={`تراجع واستعادة (${savedSnapshot.label})`}
-              >
+>
                 <Undo2 className="size-3.5" />
                 <span>تراجع واستعادة</span>
               </Button>
@@ -265,7 +258,7 @@ function ReportsPage() {
               onClick={() => setResetConfirmOpen(true)}
               className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
               title="تصفير سجلات التقارير مع حفظ نسخة احتياطية"
-            >
+>
               <Trash2 className="size-3.5" />
               <span>تصفير</span>
             </Button>
@@ -280,7 +273,7 @@ function ReportsPage() {
                 }}
                 title="تنزيل نسخة احتياطية من التقرير الحالي"
                 className="gap-1.5 text-muted-foreground hover:text-foreground"
-              >
+>
                 <Download className="size-3.5" />
                 <span className="hidden lg:inline">نسخة احتياطية</span>
               </Button>
@@ -292,7 +285,7 @@ function ReportsPage() {
               onClick={handleExport}
               disabled={!report || isLoading}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span className="hidden sm:inline">تصدير Excel</span>
             </Button>
@@ -302,7 +295,7 @@ function ReportsPage() {
               onClick={() => window.print()}
               disabled={!report || isLoading}
               className="gap-1.5 font-bold"
-            >
+>
               <Printer className="size-4" />
               <span className="hidden sm:inline">طباعة</span>
             </Button>
@@ -325,7 +318,7 @@ function ReportsPage() {
                     ? "bg-primary text-primary-foreground shadow-xs"
                     : "bg-surface-subtle text-muted-foreground hover:bg-surface hover:text-foreground border border-border/60",
                 )}
-              >
+>
                 {opt.label}
               </button>
             ))}
@@ -361,7 +354,7 @@ function ReportsPage() {
                   ? "bg-surface text-primary shadow-2xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
-            >
+>
               <BarChart3 className="size-3.5" />
               <span>تقارير بيانية</span>
             </button>
@@ -374,7 +367,7 @@ function ReportsPage() {
                   ? "bg-surface text-primary shadow-2xs"
                   : "text-muted-foreground hover:text-foreground",
               )}
-            >
+>
               <ListOrdered className="size-3.5" />
               <span>سجل كامل (ملء الشاشة)</span>
             </button>
@@ -548,7 +541,7 @@ function ReportsPage() {
                                     "flex size-8 items-center justify-center rounded-lg border shrink-0",
                                     iconMeta.bgClass,
                                   )}
-                                >
+>
                                   {iconMeta.render("size-5")}
                                 </div>
                                 <span>{item.name}</span>
@@ -699,7 +692,7 @@ function ReportsPage() {
             </Card>
           </div>
 
-          {(report.productDiscounts > 0 || report.discounts > 0) && (
+          {(report.productDiscounts> 0 || report.discounts> 0) && (
             <Card className="p-4 border-violet-500/30 bg-violet-500/5">
               <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
                 <div>
@@ -728,7 +721,7 @@ function ReportsPage() {
                       className="text-sm font-black"
                     />
                   </div>
-                  {report.discounts > 0 && (
+                  {report.discounts> 0 && (
                     <div>
                       <span className="text-muted-foreground block text-[10px]">
                         خصومات الفواتير
@@ -750,7 +743,7 @@ function ReportsPage() {
                     </span>
                     <Money
                       value={report.netProfit}
-                      tone={report.netProfit >= 0 ? "positive" : "negative"}
+                      tone={report.netProfit>= 0 ? "positive" : "negative"}
                       className="text-sm font-black"
                     />
                   </div>
@@ -787,7 +780,7 @@ function ReportsPage() {
                   <div
                     className="flex h-full flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface-subtle/30 text-center text-xs text-muted-foreground"
                     dir="rtl"
-                  >
+>
                     <p className="font-bold text-foreground">لا توجد مبيعات مسجلة في هذه الفترة</p>
                     <p className="mt-1">سيظهر المنحنى التفاعلي تلقائياً بعد تسجيل أول عملية بيع.</p>
                   </div>
@@ -796,7 +789,7 @@ function ReportsPage() {
                     <AreaChart
                       data={report.dailySeries}
                       margin={{ top: 14, right: 16, left: 4, bottom: 4 }}
-                    >
+>
                       <defs>
                         <linearGradient id="rep-sales-grad" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="5%" stopColor="#3B82F6" stopOpacity={0.38} />
@@ -834,7 +827,7 @@ function ReportsPage() {
                             <div
                               className="rounded-xl border border-border bg-surface/95 backdrop-blur-md p-3 shadow-lg text-xs space-y-1.5"
                               dir="rtl"
-                            >
+>
                               <p className="font-bold text-foreground border-b border-border pb-1">
                                 {label}
                               </p>
@@ -842,7 +835,7 @@ function ReportsPage() {
                                 <div
                                   key={entry.dataKey}
                                   className="flex items-center justify-between gap-4"
-                                >
+>
                                   <span className="text-muted-foreground">
                                     {entry.dataKey === "sales" ? "المبيعات:" : "الأرباح:"}
                                   </span>
@@ -906,9 +899,9 @@ function ReportsPage() {
                     نسب التحصيل عبر وسائل الدفع المختلفة
                   </p>
                 </div>
-                {report.netSales > 0 && (
+                {report.netSales> 0 && (
                   <Badge variant="secondary" className="text-[11px] font-bold num">
-                    {report.paymentBreakdown.filter((p) => p.amount > 0).length} وسائل نشطة
+                    {report.paymentBreakdown.filter((p) => p.amount> 0).length} وسائل نشطة
                   </Badge>
                 )}
               </div>
@@ -923,7 +916,7 @@ function ReportsPage() {
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
-                          data={report.paymentBreakdown.filter((p) => p.amount > 0)}
+                          data={report.paymentBreakdown.filter((p) => p.amount> 0)}
                           dataKey="amount"
                           nameKey="label"
                           cx="50%"
@@ -934,9 +927,9 @@ function ReportsPage() {
                           minAngle={8}
                           cornerRadius={5}
                           animationDuration={550}
-                        >
+>
                           {report.paymentBreakdown
-                            .filter((p) => p.amount > 0)
+                            .filter((p) => p.amount> 0)
                             .map((entry) => (
                               <Cell
                                 key={entry.method}
@@ -963,7 +956,7 @@ function ReportsPage() {
                     <div
                       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center"
                       dir="rtl"
-                    >
+>
                       <span className="text-[10px] font-medium text-muted-foreground">
                         صافي التحصيل
                       </span>
@@ -980,9 +973,9 @@ function ReportsPage() {
                         key={p.method}
                         className={cn(
                           "flex items-center justify-between text-xs gap-2 rounded-lg px-1.5 py-1 transition-colors",
-                          p.amount > 0 ? "hover:bg-surface-subtle/60" : "opacity-50",
+                          p.amount> 0 ? "hover:bg-surface-subtle/60" : "opacity-50",
                         )}
-                      >
+>
                         <div className="flex items-center gap-2 min-w-0">
                           <span
                             className="size-2.5 rounded-full shrink-0 ring-2 ring-surface"
@@ -995,7 +988,7 @@ function ReportsPage() {
                                 ? "text-purple-700 dark:text-purple-300 font-bold"
                                 : "text-foreground",
                             )}
-                          >
+>
                             {p.label}
                           </span>
                           <span className="text-[10px] text-muted-foreground shrink-0 num">
@@ -1003,7 +996,7 @@ function ReportsPage() {
                           </span>
                         </div>
                         <div className="flex items-center gap-2.5 shrink-0">
-                          {p.amount > 0 && (
+                          {p.amount> 0 && (
                             <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5">
                               ربح +
                               <Money
@@ -1076,7 +1069,7 @@ function ReportsPage() {
                                       "flex size-7 items-center justify-center rounded-lg border shrink-0",
                                       iconMeta.bgClass,
                                     )}
-                                  >
+>
                                     {iconMeta.render("size-4.5")}
                                   </div>
                                   <span className="truncate max-w-[180px]">{item.name}</span>
@@ -1125,7 +1118,7 @@ function ReportsPage() {
                                         "flex size-7 items-center justify-center rounded-lg border shrink-0",
                                         iconMeta.bgClass,
                                       )}
-                                    >
+>
                                       {iconMeta.render("size-4")}
                                     </div>
                                     <span className="font-bold text-foreground truncate">
@@ -1191,7 +1184,7 @@ function ReportsPage() {
                             <Money value={c.totalSales} />
                           </TableCell>
                           <TableCell className="num text-muted-foreground">
-                            <Money value={c.invoiceCount > 0 ? c.totalSales / c.invoiceCount : 0} />
+                            <Money value={c.invoiceCount> 0 ? c.totalSales / c.invoiceCount : 0} />
                           </TableCell>
                         </TableRow>
                       ))}

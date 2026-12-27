@@ -18,7 +18,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -169,7 +168,7 @@ function SuppliersPage() {
               onClick={handleExport}
               disabled={!filtered.length}
               className="gap-1.5 font-bold"
-            >
+>
               <FileSpreadsheet className="size-4 text-success" />
               <span className="hidden sm:inline">تصدير Excel</span>
             </Button>
@@ -242,8 +241,7 @@ function SuppliersPage() {
                   key={s.id}
                   className="cursor-pointer"
                   onClick={() => setViewing(s.id)}
-                  {...livEntityProps("supplier", s.id, s.name)}
-                >
+>
                   <TableCell>
                     <span className="font-semibold">{s.name}</span>
                     {s.company && (
@@ -269,7 +267,7 @@ function SuppliersPage() {
                           }}
                           title="نسخ رقم الهاتف"
                           className="p-1 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
-                        >
+>
                           <Copy className="size-3" />
                         </button>
                       </div>
@@ -285,7 +283,7 @@ function SuppliersPage() {
                     <Money value={s.paid_total} className="font-medium text-muted-foreground" />
                   </TableCell>
                   <TableCell>
-                    {s.balance > 0 ? (
+                    {s.balance> 0 ? (
                       <Money value={s.balance} tone="negative" />
                     ) : (
                       <Badge variant="success">لا يوجد</Badge>
@@ -302,7 +300,7 @@ function SuppliersPage() {
                         e.stopPropagation();
                         setViewing(s.id);
                       }}
-                    >
+>
                       التفاصيل
                     </Button>
                   </TableCell>
@@ -382,7 +380,7 @@ function SupplierDialog({
             e.preventDefault();
             save.mutate();
           }}
-        >
+>
           <Field label="اسم المورد">
             <Input
               value={form.name}
@@ -497,7 +495,7 @@ function SupplierDetails({
               <p className="text-xs text-muted-foreground">المستحق للمورد</p>
               <Money
                 value={supplier.balance}
-                tone={supplier.balance > 0 ? "negative" : "default"}
+                tone={supplier.balance> 0 ? "negative" : "default"}
                 className="text-lg mt-0.5"
               />
             </div>
@@ -517,7 +515,7 @@ function SupplierDetails({
               <TabsContent
                 value="purchases"
                 className="max-h-[40vh] overflow-y-auto scrollbar-thin"
-              >
+>
                 {data.purchases.length === 0 ? (
                   <p className="p-3 text-sm text-muted-foreground">لا توجد فواتير شراء بعد.</p>
                 ) : (
@@ -596,7 +594,7 @@ function SupplierDetails({
             <Button variant="secondary" onClick={onEdit}>
               <Pencil /> تعديل البيانات
             </Button>
-            {supplier.balance > 0 && (
+            {supplier.balance> 0 && (
               <Button variant="secondary" onClick={() => setPaying(true)}>
                 <Wallet /> دفعة للمورد
               </Button>
@@ -709,7 +707,7 @@ function PurchaseDialog({
             e.preventDefault();
             if (!err) save.mutate();
           }}
-        >
+>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="المورد">
               <Select value={supplier} onValueChange={setSupplier}>
@@ -750,7 +748,7 @@ function PurchaseDialog({
                 barcode
                 placeholder="أضف منتجاً بالاسم أو الباركود…"
               />
-              {matches.length > 0 && (
+              {matches.length> 0 && (
                 <ul className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-xl border border-border bg-popover shadow-md">
                   {matches.map((p) => {
                     const iconMeta = resolveProductIcon(p.name, p.id);
@@ -760,14 +758,14 @@ function PurchaseDialog({
                           type="button"
                           onClick={() => add(p)}
                           className="flex w-full items-center justify-between gap-3 px-3 py-2 text-start text-sm hover:bg-surface-subtle"
-                        >
+>
                           <div className="flex items-center gap-2">
                             <div
                               className={cn(
                                 "flex size-7 items-center justify-center rounded-lg border shrink-0",
                                 iconMeta.bgClass,
                               )}
-                            >
+>
                               {iconMeta.render("size-4.5")}
                             </div>
                             <span className="font-semibold">{p.name}</span>
@@ -811,7 +809,7 @@ function PurchaseDialog({
                 toast.success(`تمت إضافة ${shortages.length} صنف من النواقص تلقائياً`);
               }}
               title="إضافة جميع المنتجات المنخفضة أو المنتهية تلقائياً"
-            >
+>
               <Sparkles className="size-3.5" />
               <span>تعبئة من النواقص تلقائياً</span>
             </Button>
@@ -877,7 +875,7 @@ function PurchaseDialog({
                         onClick={() =>
                           setLines((ls) => ls.filter((x) => x.product.id !== l.product.id))
                         }
-                      >
+>
                         <Trash2 />
                       </Button>
                     </TableCell>
@@ -903,7 +901,7 @@ function PurchaseDialog({
                 value={method}
                 onValueChange={(v) => setMethod(v as PaymentMethod)}
                 disabled={paidValue <= 0}
-              >
+>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -929,7 +927,7 @@ function PurchaseDialog({
                 type="button"
                 className="text-start text-xs font-semibold text-primary hover:underline"
                 onClick={() => setPaid(String(total))}
-              >
+>
                 دفع الإجمالي بالكامل
               </button>
             </div>
@@ -937,7 +935,7 @@ function PurchaseDialog({
           <Field label="ملاحظات (اختياري)">
             <Input value={notes} maxLength={300} onChange={(e) => setNotes(e.target.value)} />
           </Field>
-          {lines.length > 0 && err && (
+          {lines.length> 0 && err && (
             <p role="alert" className="text-sm text-destructive">
               {err}
             </p>
