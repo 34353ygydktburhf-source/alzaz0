@@ -85,9 +85,8 @@ impl DesktopStorageManager {
         manager.recover_atomic_files(manager.data_dir.parent().unwrap_or(&manager.data_dir))?;
         manager.recover_atomic_files(&manager.data_dir)?;
         manager.init_and_migrate_db()?;
-        if let Ok(backup_dir) = manager.get_backup_dir() {
-            manager.recover_atomic_files(Path::new(&backup_dir))?;
-        }
+        let backup_dir = PathBuf::from(manager.get_backup_dir()?);
+        manager.recover_atomic_files(&backup_dir)?;
         Ok(manager)
     }
 
@@ -322,9 +321,8 @@ impl DesktopStorageManager {
             .parent()
             .unwrap_or(&self.data_dir)
             .join(BACKUP_FOLDER_NAME);
-        fs::create_dir_all(&default_dir).map_err(|error| {
-            format!("تعذر إنشاء مجلد النسخ الاحتياطي الافتراضي: {error}")
-        })?;
+        fs::create_dir_all(&default_dir)
+            .map_err(|error| format!("تعذر إنشاء مجلد النسخ الاحتياطي الافتراضي: {error}"))?;
         let canonical = default_dir
             .canonicalize()
             .map_err(|error| format!("تعذر تحديد مجلد النسخ الاحتياطي الافتراضي: {error}"))?;
@@ -584,9 +582,8 @@ impl DesktopStorageManager {
 
         let mut list = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                format!("تعذر قراءة أحد ملفات النسخ الاحتياطي: {error}")
-            })?;
+            let entry =
+                entry.map_err(|error| format!("تعذر قراءة أحد ملفات النسخ الاحتياطي: {error}"))?;
             let path = entry.path();
             let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
@@ -595,9 +592,9 @@ impl DesktopStorageManager {
                 continue;
             }
 
-            let metadata = entry
-                .metadata()
-                .map_err(|error| format!("تعذر فحص ملف النسخ الاحتياطي {}: {error}", path.display()))?;
+            let metadata = entry.metadata().map_err(|error| {
+                format!("تعذر فحص ملف النسخ الاحتياطي {}: {error}", path.display())
+            })?;
             if !metadata.is_file() {
                 continue;
             }
@@ -671,10 +668,11 @@ impl DesktopStorageManager {
         if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
             return false;
         }
-        let configured_dir = match self
-            .get_backup_dir()
-            .and_then(|directory| PathBuf::from(directory).canonicalize().map_err(|error| error.to_string()))
-        {
+        let configured_dir = match self.get_backup_dir().and_then(|directory| {
+            PathBuf::from(directory)
+                .canonicalize()
+                .map_err(|error| error.to_string())
+        }) {
             Ok(path) => path,
             Err(_) => return false,
         };
@@ -776,7 +774,10 @@ mod tests {
         }
 
         assert_eq!(
-            manager.list_backups().expect("backup list should load").len(),
+            manager
+                .list_backups()
+                .expect("backup list should load")
+                .len(),
             MAX_BACKUPS_TO_KEEP
         );
         let _ = fs::remove_dir_all(dir);
