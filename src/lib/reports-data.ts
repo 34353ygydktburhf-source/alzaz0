@@ -5,6 +5,8 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getStoredMockUser } from "@/lib/mock-auth";
+import { getDamagedGoods, isDefectReason } from "@/lib/damaged-goods";
+import { getTreasuryEvents } from "@/lib/treasury";
 import {
   getAllMockSales,
   getMockExpenses,
@@ -170,11 +172,68 @@ export const financialReportQuery = (range: DateRange) =>
           (s) => s.created_at >= fromIso && s.created_at < toIso && !invoiceIds.has(s.id),
         );
 
+        const allInvoices = getMockInvoices();
         const periodReturns = getMockReturns().filter(
           (r) => r.created_at >= fromIso && r.created_at < toIso,
         );
+        const periodReturnDetails = allInvoices.flatMap((invoice) =>
+          (invoice.returns ?? [])
+            .filter((entry) => entry.created_at >= fromIso && entry.created_at < toIso)
+            .map((entry) => {
+              const costRecovery = isDefectReason(entry.reason ?? "")
+                ? 0
+                : round2(
+                    (entry.items ?? []).reduce((sum, line) => {
+                      const item =
+                        invoice.items.find((candidate) => candidate.id === line.sale_item_id) ??
+                        invoice.items.find((candidate) => candidate.product_name === line.product_name);
+                      if (!item) return sum;
+                      const unitCost =
+                        item.unit_cost !== undefined
+                          ? Number(item.unit_cost)
+                          : item.product_id
+                            ? (costByProduct.get(item.product_id) ?? 0)
+                            : 0;
+                      return sum + unitCost * Number(line.quantity || 0);
+                    }, 0),
+                  );
+              return {
+                ...entry,
+                invoice_no: invoice.sale.invoice_no,
+                refund_method: invoice.sale.payment_method,
+                costRecovery,
+              };
+            }),
+        );
         const periodExpensesList = getMockExpenses().filter(
           (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
+        );
+        const periodDamagedList = getDamagedGoods().filter(
+          (d) =>
+            d.source === "stock_damage" &&
+            d.created_at >= fromIso &&
+            d.created_at < toIso,
+        );
+        const periodDamagedLoss = round2(
+          periodDamagedList.reduce((sum, d) => sum + (Number(d.totalCostLoss) || 0), 0),
+        );
+        const periodTreasuryList = getTreasuryEvents().filter(
+          (e) =>
+            e.created_at >= fromIso &&
+            e.created_at < toIso &&
+            Number(e.fee) > 0 &&
+            (e.kind === "machine_tx" ||
+              e.kind === "wallet_withdraw" ||
+              e.kind === "wallet_deposit"),
+        );
+        const periodFeeProfit = round2(
+          periodTreasuryList.reduce((sum, e) => sum + (Number(e.fee) || 0), 0),
+        );
+        const periodExpenses = round2(
+          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
+        );
+        const periodReturnCostRecovery = round2(
+          periodReturnDetails.reduce((sum, entry) => sum + entry.costRecovery, 0),
         );
 
         const productDiscounts = round2(
@@ -197,7 +256,7 @@ export const financialReportQuery = (range: DateRange) =>
         const refunds = round2(
           periodReturns.reduce((acc, r) => acc + Number(r.total), 0),
         );
-        const netSales = round2(Math.max(0, totalCollected - refunds));
+        const netSales = round2(totalCollected - refunds);
         const periodExpenses = round2(
           periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
         );
@@ -211,8 +270,7 @@ export const financialReportQuery = (range: DateRange) =>
           let saleCost = 0;
           for (const item of inv.items) {
             const qty = Number(item.quantity ?? 0);
-            const returnedQty = Number(item.returned_quantity ?? 0);
-            const netQty = Math.max(0, qty - returnedQty);
+            const netQty = Math.max(0, qty);
             if (netQty <= 0) continue;
 
             const unitCost =
@@ -255,21 +313,13 @@ export const financialReportQuery = (range: DateRange) =>
         }
 
         const estimatedCost = round2(totalCost);
-        const grossProfit = round2(netSales - estimatedCost);
-        const periodDamagedList = getDamagedGoods().filter(
-          (d) => d.created_at >= fromIso && d.created_at < toIso,
-        );
-        const periodDamagedLoss = round2(
-          periodDamagedList.reduce((sum, d) => sum + (Number(d.totalCostLoss) || 0), 0),
-        );
-        const periodTreasuryList = getTreasuryEvents().filter(
-          (e) => e.created_at >= fromIso && e.created_at < toIso && Number(e.fee) > 0,
-        );
-        const periodFeeProfit = round2(
-          periodTreasuryList.reduce((sum, e) => sum + (Number(e.fee) || 0), 0),
-        );
         const netProfit = round2(
-          grossProfit - periodExpenses - periodDamagedLoss + periodFeeProfit,
+          netSales -
+            estimatedCost +
+            periodReturnCostRecovery -
+            periodExpenses -
+            periodDamagedLoss +
+            periodFeeProfit,
         );
         const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
         const invoiceCount = periodInvoices.length + legacySales.length;
@@ -287,15 +337,20 @@ export const financialReportQuery = (range: DateRange) =>
           const refundedAmount = round2(
             matchingRefunds.reduce((acc, r) => acc + Number(r.total), 0),
           );
-          const netMethodAmount = round2(Math.max(0, collected - refundedAmount));
+          const netMethodAmount = round2(collected - refundedAmount);
           const methodCost = round2(
             matchingInv.reduce((acc, d) => acc + (costBySale.get(d.sale.id) ?? 0), 0),
+          );
+          const methodReturnCostRecovery = round2(
+            periodReturnDetails
+              .filter((entry) => entry.refund_method === m)
+              .reduce((sum, entry) => sum + entry.costRecovery, 0),
           );
           return {
             method: m,
             label: PAYMENT_LABELS[m],
             amount: netMethodAmount,
-            profit: round2(netMethodAmount - methodCost),
+            profit: round2(netMethodAmount - methodCost + methodReturnCostRecovery),
             count: matchingInv.length + matchingLegacy.length,
             percent: netSales > 0 ? round2((netMethodAmount / netSales) * 100) : 0,
           };
@@ -304,10 +359,28 @@ export const financialReportQuery = (range: DateRange) =>
         // Daily series (real sales - refunds, real profit = sales - refunds - COGS - daily expenses)
         const dayAgg = new Map<
           string,
-          { sales: number; cost: number; refunds: number; expenses: number; damaged: number; feeProfit: number; count: number }
+          {
+            sales: number;
+            cost: number;
+            refunds: number;
+            returnCostRecovery: number;
+            expenses: number;
+            damaged: number;
+            feeProfit: number;
+            count: number;
+          }
         >();
         const getDay = (day: string) =>
-          dayAgg.get(day) ?? { sales: 0, cost: 0, refunds: 0, expenses: 0, damaged: 0, feeProfit: 0, count: 0 };
+          dayAgg.get(day) ?? {
+            sales: 0,
+            cost: 0,
+            refunds: 0,
+            returnCostRecovery: 0,
+            expenses: 0,
+            damaged: 0,
+            feeProfit: 0,
+            count: 0,
+          };
 
         for (const inv of periodInvoices) {
           const day = localDay(new Date(inv.sale.created_at));
@@ -334,6 +407,14 @@ export const financialReportQuery = (range: DateRange) =>
           dayAgg.set(day, {
             ...prev,
             refunds: round2(prev.refunds + Number(r.total)),
+          });
+        }
+        for (const entry of periodReturnDetails) {
+          const day = localDay(new Date(entry.created_at));
+          const prev = getDay(day);
+          dayAgg.set(day, {
+            ...prev,
+            returnCostRecovery: round2(prev.returnCostRecovery + entry.costRecovery),
           });
         }
         for (const e of periodExpensesList) {
@@ -363,12 +444,19 @@ export const financialReportQuery = (range: DateRange) =>
 
         const dailySeries: DailyPoint[] = daysList.map((day) => {
           const row = getDay(day);
-          const dayNetSales = round2(Math.max(0, row.sales - row.refunds));
+          const dayNetSales = round2(row.sales - row.refunds);
           return {
             date: day,
             label: shortDayLabel(day),
             sales: dayNetSales,
-            profit: round2(dayNetSales - row.cost - row.expenses - row.damaged + row.feeProfit),
+            profit: round2(
+              dayNetSales -
+                row.cost +
+                row.returnCostRecovery -
+                row.expenses -
+                row.damaged +
+                row.feeProfit,
+            ),
             count: row.count,
           };
         });
@@ -464,7 +552,7 @@ export const financialReportQuery = (range: DateRange) =>
           .order("created_at", { ascending: false }),
         supabase
           .from("sale_returns")
-          .select("total,created_at")
+          .select("id,total,created_at,refund_method,reason")
           .gte("created_at", fromIso)
           .lt("created_at", toIso),
         supabase.from("products").select("id,cost,price"),
@@ -478,6 +566,51 @@ export const financialReportQuery = (range: DateRange) =>
 
       const sales = salesRes.data ?? [];
       const returns = returnsRes.data ?? [];
+      let returnItems: Array<{ return_id: string; product_id: string | null; quantity: number }> = [];
+      if (returns.length > 0) {
+        const returnItemsRes = await supabase
+          .from("sale_return_items")
+          .select("return_id,product_id,quantity")
+          .in("return_id", returns.map((entry) => entry.id));
+        if (returnItemsRes.error) throw returnItemsRes.error;
+        returnItems = (returnItemsRes.data ?? []).map((item) => ({
+          return_id: item.return_id,
+          product_id: item.product_id,
+          quantity: Number(item.quantity),
+        }));
+      }
+
+      const periodExpensesList = getMockExpenses().filter(
+        (entry) =>
+          entry.kind === "expense" &&
+          entry.created_at >= fromIso &&
+          entry.created_at < toIso,
+      );
+      const periodExpenses = round2(
+        periodExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0),
+      );
+      const periodDamagedList = getDamagedGoods().filter(
+        (entry) =>
+          entry.source === "stock_damage" &&
+          entry.created_at >= fromIso &&
+          entry.created_at < toIso,
+      );
+      const periodDamagedLoss = round2(
+        periodDamagedList.reduce((sum, entry) => sum + (Number(entry.totalCostLoss) || 0), 0),
+      );
+      const periodTreasuryList = getTreasuryEvents().filter(
+        (entry) =>
+          entry.created_at >= fromIso &&
+          entry.created_at < toIso &&
+          Number(entry.fee) > 0 &&
+          (entry.kind === "machine_tx" ||
+            entry.kind === "wallet_withdraw" ||
+            entry.kind === "wallet_deposit"),
+      );
+      const periodFeeProfit = round2(
+        periodTreasuryList.reduce((sum, entry) => sum + (Number(entry.fee) || 0), 0),
+      );
+
       const costByProduct = new Map<string, number>(
         (productsRes.data ?? []).map((p) => [p.id, Number(p.cost ?? 0)]),
       );
@@ -514,7 +647,7 @@ export const financialReportQuery = (range: DateRange) =>
       const discounts = round2(sales.reduce((acc, s) => acc + Number(s.discount), 0));
       const refunds = round2(returns.reduce((acc, r) => acc + Number(r.total), 0));
       const totalCollected = round2(sales.reduce((acc, s) => acc + Number(s.total), 0));
-      const netSales = round2(Math.max(0, totalCollected - refunds));
+      const netSales = round2(totalCollected - refunds);
 
       // Compute COGS from sale items
       let totalCost = 0;
@@ -548,7 +681,23 @@ export const financialReportQuery = (range: DateRange) =>
       }
 
       const estimatedCost = round2(totalCost);
-      const netProfit = round2(netSales - estimatedCost);
+      const returnCostRecovery = round2(
+        returnItems.reduce((sum, item) => {
+          const returnEntry = returns.find((entry) => entry.id === item.return_id);
+          if (!returnEntry || isDefectReason(returnEntry.reason ?? "") || !item.product_id) {
+            return sum;
+          }
+          return sum + (costByProduct.get(item.product_id) ?? 0) * item.quantity;
+        }, 0),
+      );
+      const netProfit = round2(
+        netSales +
+          returnCostRecovery -
+          estimatedCost -
+          periodExpenses -
+          periodDamagedLoss +
+          periodFeeProfit,
+      );
       const profitMargin = netSales > 0 ? round2((netProfit / netSales) * 100) : 0;
       const invoiceCount = sales.length;
       const averageOrderValue = invoiceCount > 0 ? round2(totalCollected / invoiceCount) : 0;
@@ -556,38 +705,143 @@ export const financialReportQuery = (range: DateRange) =>
       // Payment breakdown
       const paymentBreakdown: PaymentBreakdownRow[] = PAYMENT_METHODS.map((m) => {
         const matching = sales.filter((s) => s.payment_method === m);
-        const amount = round2(matching.reduce((acc, s) => acc + Number(s.total), 0));
+        const collected = round2(matching.reduce((acc, s) => acc + Number(s.total), 0));
+        const refundedAmount = round2(
+          returns
+            .filter((entry) => entry.refund_method === m)
+            .reduce((sum, entry) => sum + Number(entry.total), 0),
+        );
+        const amount = round2(collected - refundedAmount);
         const methodCost = round2(
           matching.reduce((acc, s) => acc + (costBySale.get(s.id) ?? 0), 0),
+        );
+        const methodReturnCostRecovery = round2(
+          returnItems.reduce((sum, item) => {
+            const returnEntry = returns.find((entry) => entry.id === item.return_id);
+            if (
+              !returnEntry ||
+              returnEntry.refund_method !== m ||
+              isDefectReason(returnEntry.reason ?? "") ||
+              !item.product_id
+            ) {
+              return sum;
+            }
+            return sum + (costByProduct.get(item.product_id) ?? 0) * item.quantity;
+          }, 0),
         );
         return {
           method: m,
           label: PAYMENT_LABELS[m],
           amount,
-          profit: round2(amount - methodCost),
+          profit: round2(amount - methodCost + methodReturnCostRecovery),
           count: matching.length,
-          percent: totalCollected > 0 ? round2((amount / totalCollected) * 100) : 0,
+          percent: netSales !== 0 ? round2((amount / netSales) * 100) : 0,
         };
       });
 
       // Daily series
-      const dayAgg = new Map<string, { sales: number; cost: number; count: number }>();
-      for (const s of sales) {
-        const day = localDay(new Date(s.created_at));
-        const prev = dayAgg.get(day) ?? { sales: 0, cost: 0, count: 0 };
+      const dayAgg = new Map<
+        string,
+        {
+          sales: number;
+          cost: number;
+          refunds: number;
+          returnCostRecovery: number;
+          expenses: number;
+          damaged: number;
+          feeProfit: number;
+          count: number;
+        }
+      >();
+      const getDay = (day: string) =>
+        dayAgg.get(day) ?? {
+          sales: 0,
+          cost: 0,
+          refunds: 0,
+          returnCostRecovery: 0,
+          expenses: 0,
+          damaged: 0,
+          feeProfit: 0,
+          count: 0,
+        };
+      for (const sale of sales) {
+        const day = localDay(new Date(sale.created_at));
+        const prev = getDay(day);
         dayAgg.set(day, {
-          sales: round2(prev.sales + Number(s.total)),
-          cost: round2(prev.cost + (costBySale.get(s.id) ?? 0)),
+          ...prev,
+          sales: round2(prev.sales + Number(sale.total)),
+          cost: round2(prev.cost + (costBySale.get(sale.id) ?? 0)),
           count: prev.count + 1,
         });
       }
+      const returnCostById = new Map<string, number>();
+      for (const item of returnItems) {
+        const returnEntry = returns.find((entry) => entry.id === item.return_id);
+        if (
+          !returnEntry ||
+          isDefectReason(returnEntry.reason ?? "") ||
+          !item.product_id
+        ) {
+          continue;
+        }
+        returnCostById.set(
+          item.return_id,
+          round2(
+            (returnCostById.get(item.return_id) ?? 0) +
+              (costByProduct.get(item.product_id) ?? 0) * item.quantity,
+          ),
+        );
+      }
+      for (const returnEntry of returns) {
+        const day = localDay(new Date(returnEntry.created_at));
+        const prev = getDay(day);
+        dayAgg.set(day, {
+          ...prev,
+          refunds: round2(prev.refunds + Number(returnEntry.total)),
+          returnCostRecovery: round2(
+            prev.returnCostRecovery + (returnCostById.get(returnEntry.id) ?? 0),
+          ),
+        });
+      }
+      for (const entry of periodExpensesList) {
+        const day = localDay(new Date(entry.created_at));
+        const prev = getDay(day);
+        dayAgg.set(day, {
+          ...prev,
+          expenses: round2(prev.expenses + Number(entry.amount)),
+        });
+      }
+      for (const entry of periodDamagedList) {
+        const day = localDay(new Date(entry.created_at));
+        const prev = getDay(day);
+        dayAgg.set(day, {
+          ...prev,
+          damaged: round2(prev.damaged + (Number(entry.totalCostLoss) || 0)),
+        });
+      }
+      for (const entry of periodTreasuryList) {
+        const day = localDay(new Date(entry.created_at));
+        const prev = getDay(day);
+        dayAgg.set(day, {
+          ...prev,
+          feeProfit: round2(prev.feeProfit + (Number(entry.fee) || 0)),
+        });
+      }
       const dailySeries: DailyPoint[] = daysList.map((day) => {
-        const row = dayAgg.get(day) ?? { sales: 0, cost: 0, count: 0 };
+        const row = getDay(day);
+        const dayNetSales = round2(row.sales - row.refunds);
         return {
           date: day,
           label: shortDayLabel(day),
-          sales: row.sales,
-          profit: round2(row.sales - row.cost),
+          sales: dayNetSales,
+          profit: round2(
+            dayNetSales +
+              row.returnCostRecovery -
+              row.cost -
+              row.expenses -
+              row.damaged +
+              row.feeProfit,
+          ),
           count: row.count,
         };
       });
