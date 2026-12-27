@@ -44,7 +44,85 @@ export interface TreasuryEvent {
   fee: number;
   serviceType?: string;
   note: string;
+  cashierName?: string;
+  receiptNo?: string;
   created_at: string;
+}
+
+export interface TreasuryBalances {
+  cash: number;
+  wallet: number;
+  machine: number;
+}
+
+function isServiceReceiptKind(kind: TreasuryEventKind): boolean {
+  return kind === "machine_tx" || kind === "wallet_withdraw" || kind === "wallet_deposit";
+}
+
+function formatReceiptNo(seq: number): string {
+  return `TX-${String(seq).padStart(6, "0")}`;
+}
+
+function nextReceiptSeq(events: TreasuryEvent[]): number {
+  let maxSeq = 0;
+  for (const ev of events) {
+    if (!ev.receiptNo) continue;
+    const m = /^TX-(\d+)$/.exec(ev.receiptNo);
+    if (m) maxSeq = Math.max(maxSeq, Number(m[1]) || 0);
+  }
+  return maxSeq + 1;
+}
+
+export function validateTreasuryEvent(
+  input: Pick<TreasuryEvent, "kind" | "source" | "amount" | "fee">,
+  balances: TreasuryBalances,
+): string | null {
+  const amt = Number(input.amount);
+  const fee = Number(input.fee ?? 0);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    return "أدخل مبلغاً صحيحاً أكبر من صفر.";
+  }
+  if (!Number.isFinite(fee) || fee < 0) {
+    return "أدخل قيمة عمولة صحيحة (0 أو أكبر).";
+  }
+  switch (input.kind) {
+    case "wallet_withdraw":
+      if (amt > balances.cash) {
+        return `رصيد الدرج النقدي غير كافٍ لسحب ${round2(amt)} ج.م.`;
+      }
+      return null;
+    case "wallet_deposit":
+      if (amt > balances.wallet) {
+        return `رصيد المحفظة الإلكترونية غير كافٍ لتحويل ${round2(amt)} ج.م.`;
+      }
+      return null;
+    case "machine_tx":
+      if (amt > balances.machine) {
+        return `رصيد المكنة غير كافٍ لتنفيذ معاملة بقيمة ${round2(amt)} ج.م.`;
+      }
+      return null;
+    case "fund_machine":
+      if (amt > balances.cash) {
+        return `رصيد الدرج النقدي غير كافٍ لتغذية المكنة بمبلغ ${round2(amt)} ج.م.`;
+      }
+      return null;
+    case "deposit":
+      return null;
+    case "expense":
+    case "withdraw":
+      if (input.source === "cash" && amt > balances.cash) {
+        return `رصيد الدرج النقدي غير كافٍ.`;
+      }
+      if (input.source === "wallet" && amt > balances.wallet) {
+        return `رصيد المحفظة الإلكترونية غير كافٍ.`;
+      }
+      if (input.source === "machine" && amt > balances.machine) {
+        return `رصيد المكنة غير كافٍ.`;
+      }
+      return null;
+    default:
+      return null;
+  }
 }
 
 export const DEFAULT_WALLET_TIERS: CommissionTier[] = [
@@ -125,20 +203,42 @@ export function calcTierFee(amount: number, tiers: CommissionTier[]): number {
 
 export function getTreasuryEvents(): TreasuryEvent[] {
   const saved = readJson<TreasuryEvent[]>(EVENTS_KEY, []);
-  return Array.isArray(saved) ? saved : [];
+  if (!Array.isArray(saved)) return [];
+  let changed = false;
+  // Migrate oldest-first so legacy service events get deterministic receipt numbers
+  const copy = [...saved];
+  let seq = nextReceiptSeq(copy);
+  for (let i = copy.length - 1; i >= 0; i -= 1) {
+    const ev = copy[i];
+    if (!ev) continue;
+    if (isServiceReceiptKind(ev.kind) && !ev.receiptNo) {
+      copy[i] = { ...ev, receiptNo: formatReceiptNo(seq) };
+      seq += 1;
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeJson(EVENTS_KEY, copy);
+  }
+  return copy;
 }
 
 export function addTreasuryEvent(
   input: Omit<TreasuryEvent, "id" | "created_at">,
 ): TreasuryEvent {
+  const existing = getTreasuryEvents();
+  const receiptNo =
+    input.receiptNo ??
+    (isServiceReceiptKind(input.kind) ? formatReceiptNo(nextReceiptSeq(existing)) : undefined);
   const entry: TreasuryEvent = {
     ...input,
     id: `tre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     amount: round2(Number(input.amount) || 0),
     fee: round2(Math.max(0, Number(input.fee) || 0)),
+    ...(receiptNo ? { receiptNo } : {}),
     created_at: new Date().toISOString(),
   };
-  const next = [entry, ...getTreasuryEvents()];
+  const next = [entry, ...existing];
   writeJson(EVENTS_KEY, next);
   return entry;
 }

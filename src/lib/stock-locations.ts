@@ -73,7 +73,7 @@ export function getProductStockSplit(product: Pick<Product, "id" | "stock">): Pr
   let warehouseStock = Math.max(0, round3(saved.warehouseStock));
   const savedTotal = round3(displayStock + warehouseStock);
   const diff = round3(actualTotal - savedTotal);
-  if (Math.abs(diff) > 0.0001) {
+  if (getStoredMockUser() && Math.abs(diff) > 0.0001) {
     if (diff > 0) {
       displayStock = round3(displayStock + diff);
     } else {
