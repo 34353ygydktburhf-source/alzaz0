@@ -117,7 +117,11 @@ function writeJson(key: string, value: unknown): boolean {
 
 export function getWalletTiers(): CommissionTier[] {
   const saved = readJson<CommissionTier[]>(WALLET_TIERS_KEY, []);
-  return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_WALLET_TIERS;
+  return Array.isArray(saved) &&
+    saved.length > 0 &&
+    validateCommissionTiers(saved) === null
+    ? saved
+    : DEFAULT_WALLET_TIERS;
 }
 
 export function saveWalletTiers(tiers: CommissionTier[]): void {
@@ -141,7 +145,11 @@ export async function saveWalletTiersDurable(tiers: CommissionTier[]): Promise<v
 
 export function getMachineTiers(): CommissionTier[] {
   const saved = readJson<CommissionTier[]>(MACHINE_TIERS_KEY, []);
-  return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_MACHINE_TIERS;
+  return Array.isArray(saved) &&
+    saved.length > 0 &&
+    validateCommissionTiers(saved) === null
+    ? saved
+    : DEFAULT_MACHINE_TIERS;
 }
 
 export function saveMachineTiers(tiers: CommissionTier[]): void {
