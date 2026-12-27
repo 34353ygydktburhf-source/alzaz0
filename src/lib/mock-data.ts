@@ -594,6 +594,7 @@ export interface MockCancelledReturn {
   cancelledAt: string;
   cancelledBy: string;
   reason: string;
+  status?: "pending" | "cancelled";
   invoice: InvoiceDetails;
 }
 
@@ -615,6 +616,7 @@ export interface MockCancelledInvoice {
   cancelledAt: string;
   cancelledBy: string;
   reason: string;
+  status?: "pending" | "cancelled";
 }
 
 export function getMockCancelledInvoices(): MockCancelledInvoice[] {
@@ -907,24 +909,32 @@ export function deleteMockReturn(
   if (!targetReturn) return { ok: false, reversedItems: 0 };
 
   const archivedReturns = getMockCancelledReturns();
-  if (!archivedReturns.some((entry) => entry.id === returnId)) {
-    const auditEntry: MockCancelledReturn = {
-      id: returnId,
+  // Never repeat stock reversal if a prior attempt already wrote an audit record.
+  if (archivedReturns.some((entry) => entry.id === returnId)) {
+    return {
+      ok: false,
       invoiceNo: invoice.sale.invoice_no,
       returnNo: targetReturn.return_no,
-      cancelledAt: new Date().toISOString(),
-      cancelledBy,
-      reason: "إلغاء إداري للمرتجع",
-      invoice,
+      reversedItems: 0,
     };
-    if (!safeWriteStorage(STORAGE_CANCELLED_RETURNS_KEY, JSON.stringify([auditEntry, ...archivedReturns]))) {
-      return {
-        ok: false,
-        invoiceNo: invoice.sale.invoice_no,
-        returnNo: targetReturn.return_no,
-        reversedItems: 0,
-      };
-    }
+  }
+  const auditEntry: MockCancelledReturn = {
+    id: returnId,
+    invoiceNo: invoice.sale.invoice_no,
+    returnNo: targetReturn.return_no,
+    cancelledAt: new Date().toISOString(),
+    cancelledBy,
+    reason: "إلغاء إداري للمرتجع",
+    status: "pending",
+    invoice,
+  };
+  if (!safeWriteStorage(STORAGE_CANCELLED_RETURNS_KEY, JSON.stringify([auditEntry, ...archivedReturns]))) {
+    return {
+      ok: false,
+      invoiceNo: invoice.sale.invoice_no,
+      returnNo: targetReturn.return_no,
+      reversedItems: 0,
+    };
   }
 
   const isDefect = isDefectReason(targetReturn.reason ?? "");
@@ -1027,6 +1037,18 @@ export function deleteMockReturn(
   invoices[invoiceIndex] = updatedInvoice;
   saveMockInvoices(invoices);
   saveMockReturns(getMockReturns().filter((entry) => entry.id !== returnId));
+
+  const finalizedReturnArchive = getMockCancelledReturns().map((entry) =>
+    entry.id === returnId ? { ...entry, status: "cancelled" as const } : entry,
+  );
+  if (!safeWriteStorage(STORAGE_CANCELLED_RETURNS_KEY, JSON.stringify(finalizedReturnArchive))) {
+    return {
+      ok: false,
+      invoiceNo: invoice.sale.invoice_no,
+      returnNo: targetReturn.return_no,
+      reversedItems,
+    };
+  }
 
   return {
     ok: true,
@@ -1445,17 +1467,21 @@ export function deleteMockInvoiceCompletely(
 
   if (archivedInvoice && targetId) {
     const archived = getMockCancelledInvoices();
-    if (!archived.some((entry) => entry.id === targetId)) {
-      const auditEntry: MockCancelledInvoice = {
-        id: targetId,
-        invoice: archivedInvoice,
-        cancelledAt: new Date().toISOString(),
-        cancelledBy,
-        reason: reason.trim() || "إلغاء إداري للفاتورة",
-      };
-      if (!safeWriteStorage(STORAGE_CANCELLED_INVOICES_KEY, JSON.stringify([auditEntry, ...archived]))) {
-        return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
-      }
+    // An existing archive can mean an earlier attempt was interrupted after stock
+    // changes began. Do not repeat the reversal automatically.
+    if (archived.some((entry) => entry.id === targetId)) {
+      return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
+    }
+    const auditEntry: MockCancelledInvoice = {
+      id: targetId,
+      invoice: archivedInvoice,
+      cancelledAt: new Date().toISOString(),
+      cancelledBy,
+      reason: reason.trim() || "إلغاء إداري للفاتورة",
+      status: "pending",
+    };
+    if (!safeWriteStorage(STORAGE_CANCELLED_INVOICES_KEY, JSON.stringify([auditEntry, ...archived]))) {
+      return { ok: false, invoiceNo: targetNo, restoredItems: 0 };
     }
   } else if (targetId || targetNo !== undefined) {
     // An active sales record must never be removed if its audit snapshot cannot be reconstructed.
@@ -1541,6 +1567,13 @@ export function deleteMockInvoiceCompletely(
       saveMockMovements(nextMoves);
     }
     deleteDamagedGoodsForInvoice(targetNo);
+  }
+
+  const finalizedInvoiceArchive = getMockCancelledInvoices().map((entry) =>
+    entry.id === targetId ? { ...entry, status: "cancelled" as const } : entry,
+  );
+  if (!safeWriteStorage(STORAGE_CANCELLED_INVOICES_KEY, JSON.stringify(finalizedInvoiceArchive))) {
+    return { ok: false, invoiceNo: targetNo, restoredItems };
   }
 
   return { ok: Boolean(targetId || targetNo !== undefined), invoiceNo: targetNo, restoredItems };
