@@ -50,12 +50,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [isClosing, setIsClosing] = useState(false);
   const roles = useMemo(() => staff?.roles ?? [], [staff?.roles]);
   const handleOpenSearch = useCallback(() => setSearchOpen(true), []);
-  const { data: heldSales = [] } = useQuery(heldSalesQuery);
+  const {
+    data: heldSales = [],
+    isLoading: heldSalesLoading,
+    isError: heldSalesError,
+  } = useQuery(heldSalesQuery);
 
   // Sync pending held invoices to Tauri/Rust window close guard
   useEffect(() => {
-    notifyDesktopPendingExit(heldSales.length);
-  }, [heldSales.length]);
+    void notifyDesktopPendingExit(
+      heldSalesLoading || heldSalesError ? null : heldSales.length,
+    ).catch(() => {
+      // Rust keeps the close guard in the unknown state if this synchronization fails.
+    });
+  }, [heldSales.length, heldSalesLoading, heldSalesError]);
 
   // Block new POS actions while the native close handler is saving the final snapshot.
   useEffect(() => {
