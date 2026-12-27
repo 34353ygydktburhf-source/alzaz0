@@ -758,7 +758,8 @@ function InvoicesPage() {
         confirmLabel="نعم، ألغِ جميع الفواتير"
         tone="danger"
         onConfirm={() => {
-          const res = resetAllMockInvoices();
+          const res = resetAllMockInvoices(staff?.fullName ?? "إدارة النظام");
+          setCancelledVersion((version) => version + 1);
           void qc.invalidateQueries({ queryKey: ["invoices"] });
           void qc.invalidateQueries({ queryKey: ["financial-report"] });
           void qc.invalidateQueries({ queryKey: ["today-sales"] });
@@ -766,7 +767,11 @@ function InvoicesPage() {
           void qc.invalidateQueries({ queryKey: ["shift-sales"] });
           void qc.invalidateQueries({ queryKey: ["returns"] });
           void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
-          toast.success(`تم تصفير جميع الفواتير (${res.clearedInvoices} فاتورة)`);
+          if (res.failedInvoices > 0) {
+            toast.warning(`تم إلغاء ${res.clearedInvoices} فاتورة، وتعذر إلغاء ${res.failedInvoices} فاتورة بسبب تعذر حفظ سجل المراجعة.`);
+          } else {
+            toast.success(`تم إلغاء جميع الفواتير النشطة وحفظ ${res.clearedInvoices} سجل مراجعة.`);
+          }
           setResetAllOpen(false);
         }}
       />
