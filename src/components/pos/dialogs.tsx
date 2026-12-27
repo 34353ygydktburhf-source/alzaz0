@@ -521,7 +521,9 @@ export function CloseShiftDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>إغلاق الوردية</DialogTitle>
-          <DialogDescription>عُدّ النقدية في الدرج وأدخل المبلغ الفعلي.</DialogDescription>
+          <DialogDescription>
+            أدخل الرصيد الفعلي في الدرج، وطابق المحفظة والماكينة مع الرصيد المتوقع عند توفر بيانات الوردية المحلية.
+          </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -558,18 +560,22 @@ export function CloseShiftDialog({
                 <Money value={shift.opening_cash} />
               </dd>
             </div>
-            <div className="flex justify-between text-xs text-primary font-bold border-t border-border/50 pt-1.5">
-              <dt>الرصيد الحالي في المحفظة الإلكترونية</dt>
-              <dd>
-                <Money value={closingWallet} />
-              </dd>
-            </div>
-            <div className="flex justify-between text-xs text-amber-700 dark:text-amber-300 font-bold">
-              <dt>الرصيد الحالي في المكنة</dt>
-              <dd>
-                <Money value={closingMachine} />
-              </dd>
-            </div>
+            {canReconcileWallet && (
+              <div className="flex justify-between text-xs text-primary font-bold border-t border-border/50 pt-1.5">
+                <dt>الرصيد المتوقع في المحفظة الإلكترونية</dt>
+                <dd>
+                  <Money value={closingWallet} />
+                </dd>
+              </div>
+            )}
+            {canReconcileMachine && (
+              <div className="flex justify-between text-xs text-amber-700 dark:text-amber-300 font-bold">
+                <dt>الرصيد المتوقع في المكنة</dt>
+                <dd>
+                  <Money value={closingMachine} />
+                </dd>
+              </div>
+            )}
             {treasuryOps.totalFeeProfit > 0 && (
               <div className="flex justify-between text-xs text-emerald-700 dark:text-emerald-300 font-bold">
                 <dt>صافي أرباح العمولات (محفظة + مكنة)</dt>
