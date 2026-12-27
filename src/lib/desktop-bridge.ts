@@ -14,6 +14,8 @@ export interface LivDesktopApi {
   saveStoreData: (snapshot: Record<string, string>) => Promise<{ ok: boolean }>;
   completeAppClose: () => Promise<void>;
   cancelAppClose: () => Promise<void>;
+  markDesktopReady: () => Promise<void>;
+  markDesktopLoadFailed: () => Promise<void>;
   saveBackup: (
     snapshot: Record<string, string>,
     reason: BackupReason,
@@ -63,6 +65,8 @@ export function initTauriDesktopBridge(): void {
     saveStoreData: (snapshot) => invoke<{ ok: boolean }>("save_store_data", { snapshot }),
     completeAppClose: () => invoke<void>("complete_app_close"),
     cancelAppClose: () => invoke<void>("cancel_app_close"),
+    markDesktopReady: () => invoke<void>("mark_desktop_ready"),
+    markDesktopLoadFailed: () => invoke<void>("mark_desktop_load_failed"),
     saveBackup: (snapshot, reason) =>
       invoke<{ ok: boolean; filePath?: string; backupDir?: string }>("save_backup", {
         snapshot,
