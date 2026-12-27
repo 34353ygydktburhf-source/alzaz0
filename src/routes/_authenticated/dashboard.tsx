@@ -41,6 +41,7 @@ import {
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
 import { StatCard } from "@/components/app/stat-card";
+import { MetricInfo } from "@/components/app/metric-info";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -235,6 +236,16 @@ function DashboardPage() {
             hint={
               today?.count ? `${formatNumber(today.count)} فاتورة اليوم` : "تظهر بعد أول عملية بيع"
             }
+            info={{
+              summary: "مجموع إجماليات فواتير البيع التي سُجلت من بداية اليوم حتى الآن.",
+              formula: "مبيعات اليوم = مجموع إجمالي الفواتير المسجلة اليوم.",
+              details: [
+                "يعتمد على قيمة الفاتورة بعد خصم خصم الفاتورة.",
+                "لا يطرح المرتجعات من هذا المؤشر؛ لذلك قد يختلف عن صافي المبيعات في التقارير.",
+                "تتحدد السجلات المعروضة بحسب صلاحيات المستخدم ومصدر البيانات.",
+              ],
+              example: "إذا سجل المحل 3 فواتير بقيم 100 و250 و150 جنيهًا، فمبيعات اليوم = 500 جنيه.",
+            }}
           />
         </div>
         {canViewReports && (
@@ -246,6 +257,17 @@ function DashboardPage() {
               tone="success"
               loading={todayLoading}
               hint={todayReport?.profitMargin ? `هامش ربح ${todayReport.profitMargin}%` : undefined}
+              info={{
+                summary: "تقدير لما تبقى من المبيعات بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك، مع إضافة عمولات خدمات المحفظة والمكنة.",
+                formula: "صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات الخدمات.",
+                details: [
+                  "المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.",
+                  "تُحتسب العمولة فقط كربح؛ قيمة خدمة الشحن نفسها ليست ربحًا.",
+                  "في الوضع المحلي تُحفظ تكلفة الوحدة مع الفاتورة، أما الاتصال السحابي فيستخدم تكلفة المنتج الحالية عند غياب تكلفة تاريخية محفوظة.",
+                ],
+                example: "مبيعات صافية 1,000 − تكلفة 650 + تكلفة مرتجع سليم 50 − مصروفات 100 = ربح تقديري 300 جنيه.",
+                note: "هذا تقدير تشغيلي وليس قائمة دخل محاسبية معتمدة؛ تتأثر دقته بتسجيل التكاليف والمصروفات والهالك بصورة صحيحة.",
+              }}
             />
           </div>
         )}
@@ -260,9 +282,18 @@ function DashboardPage() {
                   <p className="text-[11px] font-semibold text-muted-foreground truncate">
                     فواتير آخر 7 أيام
                   </p>
-                  <p className="text-lg font-black text-foreground num leading-tight">
-                    {weekReport ? formatNumber(weekReport.invoiceCount) : "—"}
-                  </p>
+                  <div className="flex items-center gap-1">
+                    <p className="text-lg font-black text-foreground num leading-tight">
+                      {weekReport ? formatNumber(weekReport.invoiceCount) : "—"}
+                    </p>
+                    <MetricInfo
+                      title="فواتير آخر 7 أيام"
+                      summary="عدد فواتير البيع المسجلة خلال اليوم الحالي والستة أيام السابقة."
+                      formula="عدد الفواتير = عدد سجلات البيع الواقعة داخل الفترة المحددة."
+                      details={["لا يمثل عدد العملاء؛ فقد يشتري العميل أكثر من مرة.", "لا تُحسب المرتجعات كفاتورة بيع جديدة."]}
+                      example="إذا سُجلت 25 فاتورة خلال آخر سبعة أيام، فالمؤشر يعرض 25 فاتورة."
+                    />
+                  </div>
                 </div>
               </div>
               <Link
