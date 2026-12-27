@@ -220,6 +220,7 @@ export const financialReportQuery = (range: DateRange) =>
             e.created_at >= fromIso &&
             e.created_at < toIso &&
             Number(e.fee) > 0 &&
+            !e.voided_at &&
             (e.kind === "machine_tx" ||
               e.kind === "wallet_withdraw" ||
               e.kind === "wallet_deposit"),
