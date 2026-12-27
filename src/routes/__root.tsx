@@ -14,7 +14,7 @@ import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
-import { isDesktopApp, notifyDesktopPendingExit } from "@/lib/desktop-bridge";
+import { initialDesktopPendingExitState, isDesktopApp, notifyDesktopPendingExit } from "@/lib/desktop-bridge";
 import { shouldUseSupabase } from "@/lib/runtime-mode";
 import { getStoredMockUser, subscribeMockAuth } from "@/lib/mock-auth";
 
@@ -167,7 +167,7 @@ function RootComponent() {
       } catch {
         // No verified session means no active POS session can be closed from this screen.
       }
-      void notifyDesktopPendingExit(hasLocalSession ? null : 0).catch(() => {
+      void notifyDesktopPendingExit(initialDesktopPendingExitState(hasLocalSession)).catch(() => {
         // The native guard remains fail-closed if the state update cannot be delivered.
       });
     };
