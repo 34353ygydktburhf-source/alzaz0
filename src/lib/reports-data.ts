@@ -816,7 +816,7 @@ export const financialReportQuery = (range: DateRange) =>
           ),
         });
       }
-      for (const entry of periodExpensesList) {
+      for (const entry of [...periodExpensesList, ...periodMachineExpensesList]) {
         const day = localDay(new Date(entry.created_at));
         const prev = getDay(day);
         dayAgg.set(day, {
