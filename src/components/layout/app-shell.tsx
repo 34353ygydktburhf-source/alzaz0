@@ -56,7 +56,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     notifyDesktopPendingExit(heldSales.length);
   }, [heldSales.length]);
 
-  // Desktop mode: ensure a backup exists at least every 3 days, plus periodic 30 min backups
+  // Desktop mode: ensure a backup exists at least every 3 days, plus periodic 35 min backups
   useEffect(() => {
     if (!isDesktopApp()) return;
     if (window.livDesktop) {
