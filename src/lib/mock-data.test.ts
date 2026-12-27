@@ -8,6 +8,8 @@ import {
   deleteMockReturn,
   getMockProducts,
   getMockReturns,
+  getMockCancelledInvoices,
+  getMockCancelledReturns,
   createMockPurchase,
   getMockInvoices,
   getMockSuppliers,
@@ -165,6 +167,40 @@ describe("local invoice returns", () => {
     expect(getMockReturns()).toHaveLength(0);
   });
 
+  it("preserves a cancelled return as an audit record before reversing the original return", () => {
+    const product = addMockProduct({
+      name: "منتج مرتجع محفوظ للمراجعة",
+      barcode: null,
+      category_id: null,
+      price: 100,
+      cost: 60,
+      unit: "قطعة",
+      min_stock: 0,
+      stock: 4,
+    });
+    saveMockInvoices([makeStockInvoice(product.id, 9103)]);
+
+    const returned = addMockReturn(
+      "sale-stock-9103",
+      [{ sale_item_id: "sale-item-9103", quantity: 1 }],
+      "مرتجع سليم",
+      "الكاشير",
+    );
+    const deleted = deleteMockReturn(returned.return_id, "مدير المحل");
+
+    expect(deleted.ok).toBe(true);
+    expect(getMockCancelledReturns()).toHaveLength(1);
+    expect(getMockCancelledReturns()[0]).toMatchObject({
+      id: returned.return_id,
+      invoiceNo: 9103,
+      returnNo: returned.return_no,
+      cancelledBy: "مدير المحل",
+      invoice: { sale: { invoice_no: 9103 } },
+    });
+    expect(getMockProducts().find((item) => item.id === product.id)?.stock).toBe(4);
+    expect(getMockInvoices()[0]?.returns).toHaveLength(0);
+  });
+
   it("restores defective-return stock and removes damage when the whole invoice is deleted", () => {
     const product = addMockProduct({
       name: "منتج حذف فاتورة بهالك",
@@ -194,6 +230,12 @@ describe("local invoice returns", () => {
     expect(getDamagedGoods().some((item) => item.invoiceNo === 9102)).toBe(false);
     expect(getMockInvoices()).toHaveLength(0);
     expect(getMockReturns()).toHaveLength(0);
+    expect(getMockCancelledInvoices()).toHaveLength(1);
+    expect(getMockCancelledInvoices()[0]).toMatchObject({
+      id: "sale-stock-9102",
+      cancelledBy: "إدارة النظام",
+      invoice: { sale: { invoice_no: 9102 } },
+    });
   });
 });
 
