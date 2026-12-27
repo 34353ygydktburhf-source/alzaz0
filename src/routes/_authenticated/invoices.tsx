@@ -233,10 +233,10 @@ function InvoicesPage() {
                 size="sm"
                 onClick={() => setResetAllOpen(true)}
                 className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
-                title="تصفير جميع الفواتير (للمالك فقط)"
+                title="إلغاء جميع الفواتير النشطة مع حفظ سجل مراجعة (للمالك فقط)"
               >
                 <Trash2 className="size-3.5" />
-                <span>تصفير جميع الفواتير</span>
+                <span>إلغاء جميع الفواتير النشطة</span>
               </Button>
             )}
 
@@ -737,9 +737,9 @@ function InvoicesPage() {
       <ConfirmDialog
         open={Boolean(deletingInvoice)}
         onOpenChange={(o) => !o && setDeletingInvoice(null)}
-        title={`حذف الفاتورة #${deletingInvoice?.invoice_no ?? ""} بالكامل؟`}
-        description="سيتم حذف الفاتورة وسجلها في الوردية والمرتجعات وحركات المخزن المرتبطة بها نهائياً، مع إعادة الكميات المباعة للمخزون."
-        confirmLabel="نعم، احذف نهائياً"
+        title={`إلغاء الفاتورة #${deletingInvoice?.invoice_no ?? ""}؟`}
+        description="سيتم حفظ نسخة مراجعة كاملة من الفاتورة وبياناتها، ثم إلغاء سجلها النشط وعكس الكميات المتبقية والمرتجعات التالفة إلى المخزون. سيظل سجل الإلغاء ظاهرًا للإدارة."
+        confirmLabel="تأكيد الإلغاء"
         tone="danger"
         onConfirm={() => {
           if (!deletingInvoice) return;
