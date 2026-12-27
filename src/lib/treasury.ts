@@ -143,7 +143,7 @@ function receiptSequence(events: TreasuryEvent[]): number {
     typeof window !== "undefined" ? localStorage.getItem(RECEIPT_SEQUENCE_KEY) : 0,
   ) || 0;
   const highestExisting = events.reduce((highest, event) => {
-    const match = /^TX-(\\d+)$/.exec(event.receiptNo ?? "");
+    const match = /^TX-(\d+)$/.exec(event.receiptNo ?? "");
     return Math.max(highest, match ? Number(match[1]) : 0);
   }, 0);
   return Math.max(stored, highestExisting);
@@ -196,7 +196,6 @@ export function validateTreasuryEvent(
   if (!Number.isFinite(fee) || fee < 0) return "العمولة يجب أن تكون صفرًا أو أكثر.";
 
   let requiredAccount: TreasuryAccount | null = null;
-  let requiredAmount = amount;
   switch (input.kind) {
     case "wallet_withdraw":
     case "fund_machine":
