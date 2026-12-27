@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
-use tauri::{Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -297,9 +297,7 @@ pub fn run() {
 
                 // The frontend owns the freshest localStorage snapshot. Ask it to save
                 // that exact state and create the final backup before Rust closes.
-                if let Err(error) = window.eval(
-                    "window.dispatchEvent(new CustomEvent('liv:prepare-close'))",
-                ) {
+                if let Err(error) = window.emit("liv:prepare-close", ()) {
                     state.close_backup_in_progress.store(false, Ordering::SeqCst);
                     window
                         .app_handle()
