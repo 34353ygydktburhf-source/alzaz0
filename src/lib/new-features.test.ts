@@ -1,7 +1,5 @@
-import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LivAiEngine } from "@/lib/ai/engine";
-import { getPermittedAiCapabilities } from "@/lib/ai/permissions";
+import { beforeEach, describe, expect, it } from "vitest";
+
 import { formatInvoiceShareText } from "@/lib/invoice-share";
 import {
   createLocalStaffAccount,
@@ -12,25 +10,27 @@ import {
   setLocalAccountActive,
   updateLocalAccountPassword,
 } from "@/lib/mock-auth";
-import { getAppInstallDay, getPeriodRange } from "@/lib/reports-data";
+import { getPeriodRange } from "@/lib/reports-data";
 import { detectSocialPlatformFromText, SOCIAL_PLATFORMS } from "@/lib/social-links";
 
-describe("Comprehensive Update Features", () => {
+describe("Core application features", () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
   });
 
-  it("keeps '30d' (rolling 30 days) distinct from 'month' (start of current calendar month)", () => {
-    const r7 = getPeriodRange("7d");
-    const r30 = getPeriodRange("30d");
-    const rMonth = getPeriodRange("month");
-    expect(r7.from <= r7.to).toBe(true);
-    expect(r30.from < r30.to).toBe(true);
-    expect(rMonth.from.endsWith("-01")).toBe(true);
-    expect(r30.from).not.toBe(rMonth.from);
+  it("keeps rolling 30 days distinct from the current calendar month", () => {
+    const range7d = getPeriodRange("7d");
+    const range30d = getPeriodRange("30d");
+    const month = getPeriodRange("month");
+
+    expect(range7d.from <= range7d.to).toBe(true);
+    expect(range30d.from < range30d.to).toBe(true);
+    expect(month.from.endsWith("-01")).toBe(true);
+    expect(range30d.from).not.toBe(month.from);
   });
 
-  it("enforces real encrypted local account registration, password login, and admin password update", async () => {
+  it("registers an owner, verifies passwords, and upgrades the password", async () => {
     const created = await registerLocalAccount({
       fullName: "أحمد المالك",
       email: "owner@store.com",
@@ -71,7 +71,7 @@ describe("Comprehensive Update Features", () => {
     ).rejects.toThrow("التسجيل العام مغلق");
   });
 
-  it("creates employee login accounts from the owner session and blocks disabled users", async () => {
+  it("provisions employee accounts only from the owner session and respects disabled status", async () => {
     await registerLocalAccount({
       fullName: "المالك",
       email: "owner@store.com",
@@ -87,7 +87,7 @@ describe("Comprehensive Update Features", () => {
     });
     expect(employee.isActive).toBe(true);
 
-    setLocalAccountActive(employee.id, false);
+    await setLocalAccountActive(employee.id, false);
     expect(getLocalAccounts().find((account) => account.id === employee.id)?.isActive).toBe(false);
     logoutMock();
     await expect(loginLocalAccount("cashier@store.com", "secure-pass-2")).rejects.toThrow(
@@ -95,7 +95,7 @@ describe("Comprehensive Update Features", () => {
     );
 
     await loginLocalAccount("owner@store.com", "secure-pass-1");
-    setLocalAccountActive(employee.id, true);
+    await setLocalAccountActive(employee.id, true);
     logoutMock();
     await expect(loginLocalAccount("cashier@store.com", "secure-pass-2")).resolves.toMatchObject({
       role: "cashier",
@@ -103,73 +103,11 @@ describe("Comprehensive Update Features", () => {
     });
   });
 
-  it("prioritizes WhatsApp and Telegram and respects open POS invoice before launching from AI", async () => {
+  it("recognizes social platforms from explicit text", () => {
     expect(SOCIAL_PLATFORMS[0]?.id).toBe("whatsapp");
     expect(SOCIAL_PLATFORMS[1]?.id).toBe("telegram");
     expect(detectSocialPlatformFromText("افتح واتساب")?.id).toBe("whatsapp");
     expect(detectSocialPlatformFromText("تليجرام")?.id).toBe("telegram");
-
-    const engine = new LivAiEngine({ queryClient: new QueryClient() });
-    const openSpy = vi.fn();
-
-    // With open invoice in cart -> waits/blocks
-    const blocked = await engine.processMessage({
-      message: "واتساب",
-      appContext: {
-        route: "/pos",
-        module: "pos",
-        pageTitle: "نقطة البيع",
-        staff: {
-          id: "u1",
-          fullName: "أحمد",
-          primaryRole: "cashier",
-          roles: ["cashier"],
-          permittedCapabilities: getPermittedAiCapabilities(["cashier"]),
-        },
-        activeSlice: {
-          module: "pos",
-          pageTitle: "نقطة البيع",
-          activeInvoice: {
-            shiftId: "s1",
-            itemCount: 1,
-            lines: [{ productId: "p1", name: "قهوة", unit: "كجم", price: 100, quantity: 1 }],
-            subtotal: 100,
-            discount: null,
-            discountValue: 0,
-            total: 100,
-          },
-          updatedAt: Date.now(),
-        },
-        isOnline: false,
-        capturedAt: Date.now(),
-      },
-      actionBridge: { openSocialPlatform: openSpy },
-    });
-    expect(blocked.reply).toContain("فاتورة مفتوحة");
-    expect(openSpy).not.toHaveBeenCalled();
-
-    // Without open invoice -> launches platform
-    const opened = await engine.processMessage({
-      message: "تليجرام",
-      appContext: {
-        route: "/dashboard",
-        module: "dashboard",
-        pageTitle: "لوحة التحكم",
-        staff: {
-          id: "u1",
-          fullName: "أحمد",
-          primaryRole: "admin",
-          roles: ["admin"],
-          permittedCapabilities: getPermittedAiCapabilities(["admin"]),
-        },
-        activeSlice: null,
-        isOnline: false,
-        capturedAt: Date.now(),
-      },
-      actionBridge: { openSocialPlatform: openSpy },
-    });
-    expect(opened.ok).toBe(true);
-    expect(openSpy).toHaveBeenCalledWith("telegram");
   });
 
   it("formats shareable Arabic invoice text cleanly", () => {

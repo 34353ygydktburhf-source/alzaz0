@@ -24,6 +24,18 @@ describe("Dual-Stock (Display vs Warehouse) & Backorder Rules", () => {
     localStorage.clear();
   });
 
+  it("fails closed when stock-location JSON is corrupted", () => {
+    localStorage.setItem("liv:stock-locations-v1", "{not-json");
+    expect(() => getProductStockSplit(coffee)).toThrow("بيانات توزيع المخزون تالفة");
+  });
+
+  it("fails closed when a stock split contains a negative quantity", () => {
+    localStorage.setItem("liv:stock-locations-v1", JSON.stringify({
+      "p-coffee": { displayStock: -1, warehouseStock: 4 },
+    }));
+    expect(() => getProductStockSplit(coffee)).toThrow("غير صالحة");
+  });
+
   it("sets distinct Display and Warehouse stock and transfers between them", () => {
     setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
     const split = getProductStockSplit(coffee);
@@ -66,6 +78,32 @@ describe("Dual-Stock (Display vs Warehouse) & Backorder Rules", () => {
     const { lines } = addToCart([], coffee, 4, { allowBackorder: true });
     deductDisplayStockAfterSale(lines, [coffee]);
     expect(getProductStockSplit(coffee)).toEqual({
+      displayStock: 1,
+      warehouseStock: 10,
+      totalStock: 11,
+    });
+  });
+
+  it("keeps a sale-adjusted split while the product query still contains the old total", () => {
+    setProductStockSplit(coffee.id, { displayStock: 5, warehouseStock: 10 });
+    const { lines } = addToCart([], coffee, 4, { allowBackorder: true });
+
+    deductDisplayStockAfterSale(lines, [coffee]);
+
+    expect(getProductStockSplit(coffee)).toEqual({
+      displayStock: 1,
+      warehouseStock: 10,
+      totalStock: 11,
+    });
+
+    // After React Query refreshes from the updated product record, the marker clears.
+    const refreshed = { ...coffee, stock: 11 };
+    expect(getProductStockSplit(refreshed)).toEqual({
+      displayStock: 1,
+      warehouseStock: 10,
+      totalStock: 11,
+    });
+    expect(getProductStockSplit(refreshed)).toEqual({
       displayStock: 1,
       warehouseStock: 10,
       totalStock: 11,

@@ -2,7 +2,6 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import {
   ArrowLeft,
   BarChart3,
-  BookOpen,
   Cpu,
   Laptop,
   Layers,
@@ -11,9 +10,7 @@ import {
   PackageCheck,
   Receipt,
   ScanBarcode,
-  ScanSearch,
   ShieldCheck,
-  Sparkles,
   Users,
   Wallet,
   Warehouse,
@@ -68,23 +65,7 @@ const APP_MODULES = [
   },
 ];
 
-const ORB_DEMO_STATES: Array<{ state: string; label: string; hint: string }> = [
-  { state: "idle", label: "استعداد", hint: "جاهز لاستقبال أوامر البحث والحسابات فوراً" },
-  { state: "listening", label: "العدسة / التعليم", hint: "يفحص العناصر أو يشرح الأزرار للمبتدئين" },
-  {
-    state: "thinking",
-    label: "تحليل البيانات",
-    hint: "يقرأ المخزون والمبيعات ويجهز الرسوم البيانية",
-  },
-  {
-    state: "responding",
-    label: "عرض النتيجة",
-    hint: "يقدم بطاقات منتجات أو تقارير مخصصة لصلاحيتك",
-  },
-];
-
 function Index() {
-  const [demoOrbState, setDemoOrbState] = useState<string>("idle");
   const [demoCart, setDemoCart] = useState<Array<{ name: string; price: number; qty: number }>>([
     { name: "قهوة تركي سادة 250جم", price: 150, qty: 2 },
     { name: "شاي أخضر فاخر", price: 80, qty: 1 },
@@ -98,9 +79,6 @@ function Index() {
     });
   };
   const demoTotal = demoCart.reduce((s, i) => s + i.price * i.qty, 0);
-
-  const activeOrbMeta =
-    ORB_DEMO_STATES.find((s) => s.state === demoOrbState) ?? ORB_DEMO_STATES[0]!;
 
   return (
     <div className="min-h-svh bg-background text-foreground selection:bg-primary/20">
@@ -124,9 +102,6 @@ function Index() {
           </div>
 
           <nav className="hidden md:flex items-center gap-6 text-xs font-bold text-muted-foreground">
-            <a href="#liv-ai-showcase" className="hover:text-primary transition-colors">
-              الذكاء الاصطناعي
-            </a>
             <a href="#modules" className="hover:text-primary transition-colors">
               وحدات التطبيق
             </a>
@@ -164,7 +139,6 @@ function Index() {
                   <span>تطبيق سطح مكتب · Windows Ready</span>
                 </Badge>
                 <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs font-bold">
-                  <Sparkles className="size-3.5 text-amber-500" />
                   <span>إدارة متكاملة لنقاط البيع</span>
                 </Badge>
               </div>
@@ -182,7 +156,7 @@ function Index() {
 
               <p className="mx-auto lg:mx-0 mt-4 max-w-xl text-body text-muted-foreground md:text-base leading-relaxed">
                 نظام متكامل صُمم بعقلية تطبيقات سطح المكتب: بيع فوري بالباركود، فصل ذكي بين المعروض
-                والمخزن، رقابة كاملة على الدرج والأرباح، ومساعد ذكي يرشد فريقك خطوة بخطوة.
+                والمخزن، ورقابة واضحة على الدرج والأرباح، وإدارة منظمة لفريق العمل.
               </p>
 
               <div className="mt-7 flex flex-wrap justify-center lg:justify-start gap-3">
@@ -193,7 +167,7 @@ function Index() {
                   </Link>
                 </Button>
                 <Button size="xl" variant="outline" asChild>
-                  <a href="#liv-ai-showcase">اكتشف المميزات</a>
+                  <a href="#modules">استكشف المميزات</a>
                 </Button>
               </div>
 
@@ -326,78 +300,6 @@ function Index() {
                     </div>
                   </div>
                 </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Central Enlarged LIV AI Showcase */}
-        <section
-          id="liv-ai-showcase"
-          className="relative mx-auto my-8 overflow-hidden rounded-3xl border border-border bg-surface/90 p-6 shadow-sm md:p-10"
-        >
-          <div className="grid items-center gap-8 lg:grid-cols-[1fr_auto_1fr]">
-            {/* Left Column: Core AI Capabilities */}
-            <div className="space-y-4 order-2 lg:order-1">
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-4">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                  <Sparkles className="size-4 text-primary" />
-                  <span>محادثة ذكية ورسوم بيانية فورية</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  اسأل عن مبيعات اليوم، صافي الأرباح، النواقص، أو ابحث عن أي منتج أو فاتورة أو عميل
-                  بالعربية مع حسابات فورية دقيقة.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-4">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                  <ScanSearch className="size-4 text-primary" />
-                  <span>العدسة الذكية (LIV Lens)</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  مرّر على أي منتج أو فاتورة أو عميل أو مؤشر لتظهر لك بطاقة تحليل مخصصة مع خيار إخفاء
-                  التكلفة للخصوصية أمام العملاء.
-                </p>
-              </div>
-            </div>
-
-            {/* Center Column: Clean static core summary (AI Orb removed for zero overhead) */}
-            <div className="flex flex-col items-center justify-center text-center order-1 lg:order-2 rounded-2xl border border-border bg-card p-6 shadow-sm">
-              <Badge
-                variant="outline"
-                className="mb-3 border-primary/30 bg-primary-soft text-primary text-[11px] font-bold"
-              >
-                نظام نقاط البيع والمحاسبة
-              </Badge>
-              <p className="text-lg font-black text-foreground">LIV Cashier</p>
-              <p className="mt-2 text-xs text-muted-foreground max-w-[240px]">
-                إدارة سريعة للمبيعات، دفعات المخزن، المرتجعات، الخزنة والورديات بدون تعقيد أو استهلاك موارد.
-              </p>
-            </div>
-
-            {/* Right Column: Interactive Guide & RBAC */}
-            <div className="space-y-4 order-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-4">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                  <BookOpen className="size-4 text-amber-500" />
-                  <span>الكتاب المرجعي التفاعلي (؟)</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  وضع تعليمي مدمج يضع علامة <strong>؟</strong> على كل زر ونافذة ليشرح للموظفين الجدد
-                  وظيفته وتأثيره على المخزون والحسابات.
-                </p>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-background/80 p-4">
-                <div className="flex items-center gap-2 text-sm font-extrabold text-foreground">
-                  <Wallet className="size-4 text-emerald-500" />
-                  <span>حماية الصلاحيات والتأكيد</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  يلتزم المساعد بصلاحيات كل موظف (كاشير / مشرف / مدير)، ولا ينفذ أي تعديل على
-                  الفاتورة إلا بعد تأكيد صريح.
-                </p>
               </div>
             </div>
           </div>

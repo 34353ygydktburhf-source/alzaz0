@@ -68,6 +68,9 @@ export interface FinancialReportData {
   netSales: number;
   estimatedCost: number;
   netProfit: number;
+  costHistoryComplete: boolean;
+  uncostedCostLines: number;
+  unitemizedSales: number;
   profitMargin: number;
   invoiceCount: number;
   averageOrderValue: number;
@@ -156,9 +159,7 @@ export const financialReportQuery = (range: DateRange) =>
 
       if (mockUser) {
         const products = getMockProducts();
-        const costByProduct = new Map<string, number>(
-          products.map((p) => [p.id, Number(p.cost ?? 0)]),
-        );
+        const uncostedSaleItemIds = new Set<string>();
 
         const periodInvoices = getMockInvoices().filter(
           (d) => d.sale.created_at >= fromIso && d.sale.created_at < toIso,
@@ -186,12 +187,8 @@ export const financialReportQuery = (range: DateRange) =>
                         invoice.items.find((candidate) => candidate.id === line.sale_item_id) ??
                         invoice.items.find((candidate) => candidate.product_name === line.product_name);
                       if (!item) return sum;
-                      const unitCost =
-                        item.unit_cost !== undefined
-                          ? Number(item.unit_cost)
-                          : item.product_id
-                            ? (costByProduct.get(item.product_id) ?? 0)
-                            : 0;
+                      if (item.product_id && item.unit_cost == null) uncostedSaleItemIds.add(item.id);
+                      const unitCost = item.unit_cost != null ? Number(item.unit_cost) : 0;
                       return sum + unitCost * Number(line.quantity || 0);
                     }, 0),
                   );
@@ -205,6 +202,15 @@ export const financialReportQuery = (range: DateRange) =>
         );
         const periodExpensesList = getMockExpenses().filter(
           (e) => e.kind === "expense" && e.created_at >= fromIso && e.created_at < toIso,
+        );
+        // Machine-account expenses are stored in the treasury ledger only (not mirrored to mockExpenses).
+        const periodMachineExpensesList = getTreasuryEvents().filter(
+          (event) =>
+            event.kind === "expense" &&
+            event.source === "machine" &&
+            !event.voided_at &&
+            event.created_at >= fromIso &&
+            event.created_at < toIso,
         );
         const periodDamagedList = getDamagedGoods().filter(
           (d) =>
@@ -220,6 +226,7 @@ export const financialReportQuery = (range: DateRange) =>
             e.created_at >= fromIso &&
             e.created_at < toIso &&
             Number(e.fee) > 0 &&
+            !e.voided_at &&
             (e.kind === "machine_tx" ||
               e.kind === "wallet_withdraw" ||
               e.kind === "wallet_deposit"),
@@ -228,7 +235,8 @@ export const financialReportQuery = (range: DateRange) =>
           periodTreasuryList.reduce((sum, e) => sum + (Number(e.fee) || 0), 0),
         );
         const periodExpenses = round2(
-          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0),
+          periodExpensesList.reduce((acc, e) => acc + Number(e.amount), 0) +
+            periodMachineExpensesList.reduce((acc, event) => acc + Number(event.amount), 0),
         );
         const periodReturnCostRecovery = round2(
           periodReturnDetails.reduce((sum, entry) => sum + entry.costRecovery, 0),
@@ -268,12 +276,8 @@ export const financialReportQuery = (range: DateRange) =>
             const netQty = Math.max(0, qty);
             if (netQty <= 0) continue;
 
-            const unitCost =
-              item.unit_cost !== undefined
-                ? Number(item.unit_cost)
-                : item.product_id
-                  ? (costByProduct.get(item.product_id) ?? 0)
-                  : 0;
+            if (item.product_id && item.unit_cost == null) uncostedSaleItemIds.add(item.id);
+            const unitCost = item.unit_cost != null ? Number(item.unit_cost) : 0;
             const unitPrice = Number(item.unit_price ?? 0);
             const itemCost = round2(unitCost * netQty);
             const itemRevenue = round2(Number(item.line_total ?? unitPrice * netQty));
@@ -408,7 +412,7 @@ export const financialReportQuery = (range: DateRange) =>
             returnCostRecovery: round2(prev.returnCostRecovery + entry.costRecovery),
           });
         }
-        for (const e of periodExpensesList) {
+        for (const e of [...periodExpensesList, ...periodMachineExpensesList]) {
           const day = localDay(new Date(e.created_at));
           const prev = getDay(day);
           dayAgg.set(day, {
@@ -522,6 +526,9 @@ export const financialReportQuery = (range: DateRange) =>
           netSales,
           estimatedCost,
           netProfit,
+          costHistoryComplete: uncostedSaleItemIds.size === 0 && legacySales.length === 0,
+          uncostedCostLines: uncostedSaleItemIds.size,
+          unitemizedSales: legacySales.length,
           profitMargin,
           invoiceCount,
           averageOrderValue,
@@ -534,7 +541,7 @@ export const financialReportQuery = (range: DateRange) =>
       }
 
       // Live Supabase data
-      const [salesRes, returnsRes, productsRes, profilesRes] = await Promise.all([
+      const [salesRes, returnsRes, profilesRes] = await Promise.all([
         supabase
           .from("sales")
           .select("id,invoice_no,created_at,payment_method,subtotal,discount,total,cashier_id")
@@ -546,26 +553,25 @@ export const financialReportQuery = (range: DateRange) =>
           .select("id,total,created_at,refund_method,reason")
           .gte("created_at", fromIso)
           .lt("created_at", toIso),
-        supabase.from("products").select("id,cost,price"),
         supabase.from("profiles").select("id,full_name"),
       ]);
 
       if (salesRes.error) throw salesRes.error;
       if (returnsRes.error) throw returnsRes.error;
-      if (productsRes.error) throw productsRes.error;
       if (profilesRes.error) throw profilesRes.error;
 
       const sales = salesRes.data ?? [];
       const returns = returnsRes.data ?? [];
-      let returnItems: Array<{ return_id: string; product_id: string | null; quantity: number }> = [];
+      let returnItems: Array<{ return_id: string; sale_item_id: string; product_id: string | null; quantity: number }> = [];
       if (returns.length > 0) {
         const returnItemsRes = await supabase
           .from("sale_return_items")
-          .select("return_id,product_id,quantity")
+          .select("return_id,sale_item_id,product_id,quantity")
           .in("return_id", returns.map((entry) => entry.id));
         if (returnItemsRes.error) throw returnItemsRes.error;
         returnItems = (returnItemsRes.data ?? []).map((item) => ({
           return_id: item.return_id,
+          sale_item_id: item.sale_item_id,
           product_id: item.product_id,
           quantity: Number(item.quantity),
         }));
@@ -577,8 +583,18 @@ export const financialReportQuery = (range: DateRange) =>
           entry.created_at >= fromIso &&
           entry.created_at < toIso,
       );
+      // Machine-account expenses are kept only in the local treasury ledger.
+      const periodMachineExpensesList = getTreasuryEvents().filter(
+        (entry) =>
+          entry.kind === "expense" &&
+          entry.source === "machine" &&
+          !entry.voided_at &&
+          entry.created_at >= fromIso &&
+          entry.created_at < toIso,
+      );
       const periodExpenses = round2(
-        periodExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0),
+        periodExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0) +
+          periodMachineExpensesList.reduce((sum, entry) => sum + Number(entry.amount), 0),
       );
       const periodDamagedList = getDamagedGoods().filter(
         (entry) =>
@@ -594,6 +610,7 @@ export const financialReportQuery = (range: DateRange) =>
           entry.created_at >= fromIso &&
           entry.created_at < toIso &&
           Number(entry.fee) > 0 &&
+          !entry.voided_at &&
           (entry.kind === "machine_tx" ||
             entry.kind === "wallet_withdraw" ||
             entry.kind === "wallet_deposit"),
@@ -602,37 +619,45 @@ export const financialReportQuery = (range: DateRange) =>
         periodTreasuryList.reduce((sum, entry) => sum + (Number(entry.fee) || 0), 0),
       );
 
-      const costByProduct = new Map<string, number>(
-        (productsRes.data ?? []).map((p) => [p.id, Number(p.cost ?? 0)]),
-      );
       const nameByProfile = new Map<string, string>(
         (profilesRes.data ?? []).map((p) => [p.id, p.full_name]),
       );
 
-      // Fetch sale items for the matched sales
-      const saleIds = sales.map((s) => s.id);
-      let saleItems: {
+      // Fetch every sale line in bounded IN-clause batches; never silently truncate at 500 invoices.
+      const saleIds = sales.map((sale) => sale.id);
+      const saleItems: {
+        id: string;
         sale_id: string;
         product_id: string | null;
         product_name: string;
         quantity: number;
         line_total: number;
+        unit_cost: number | null;
       }[] = [];
 
-      if (saleIds.length > 0) {
+      for (let index = 0; index < saleIds.length; index += 500) {
         const itemsRes = await supabase
           .from("sale_items")
-          .select("sale_id,product_id,product_name,quantity,line_total")
-          .in("sale_id", saleIds.slice(0, 500));
+          .select("id,sale_id,product_id,product_name,quantity,line_total,unit_cost")
+          .in("sale_id", saleIds.slice(index, index + 500));
         if (itemsRes.error) throw itemsRes.error;
-        saleItems = (itemsRes.data ?? []).map((i) => ({
-          sale_id: i.sale_id,
-          product_id: i.product_id,
-          product_name: i.product_name,
-          quantity: Number(i.quantity),
-          line_total: Number(i.line_total),
-        }));
+        saleItems.push(
+          ...(itemsRes.data ?? []).map((item) => ({
+            id: item.id,
+            sale_id: item.sale_id,
+            product_id: item.product_id,
+            product_name: item.product_name,
+            quantity: Number(item.quantity),
+            line_total: Number(item.line_total),
+            unit_cost: item.unit_cost === null ? null : Number(item.unit_cost),
+          })),
+        );
       }
+
+      const costBySaleItem = new Map(saleItems.map((item) => [item.id, item.unit_cost]));
+      const uncostedSaleItemIds = new Set(
+        saleItems.filter((item) => item.product_id && item.unit_cost == null).map((item) => item.id),
+      );
 
       const grossSales = round2(sales.reduce((acc, s) => acc + Number(s.subtotal), 0));
       const discounts = round2(sales.reduce((acc, s) => acc + Number(s.discount), 0));
@@ -646,7 +671,7 @@ export const financialReportQuery = (range: DateRange) =>
       const productAgg = new Map<string, TopProductRow>();
 
       for (const item of saleItems) {
-        const unitCost = item.product_id ? (costByProduct.get(item.product_id) ?? 0) : 0;
+        const unitCost = item.unit_cost ?? 0;
         const itemCost = round2(unitCost * item.quantity);
         totalCost += itemCost;
         costBySale.set(item.sale_id, round2((costBySale.get(item.sale_id) ?? 0) + itemCost));
@@ -678,7 +703,12 @@ export const financialReportQuery = (range: DateRange) =>
           if (!returnEntry || isDefectReason(returnEntry.reason ?? "") || !item.product_id) {
             return sum;
           }
-          return sum + (costByProduct.get(item.product_id) ?? 0) * item.quantity;
+          const unitCost = costBySaleItem.get(item.sale_item_id);
+          if (unitCost == null) {
+            uncostedSaleItemIds.add(item.sale_item_id);
+            return sum;
+          }
+          return sum + unitCost * item.quantity;
         }, 0),
       );
       const netProfit = round2(
@@ -717,7 +747,12 @@ export const financialReportQuery = (range: DateRange) =>
             ) {
               return sum;
             }
-            return sum + (costByProduct.get(item.product_id) ?? 0) * item.quantity;
+            const unitCost = costBySaleItem.get(item.sale_item_id);
+            if (unitCost == null) {
+              uncostedSaleItemIds.add(item.sale_item_id);
+              return sum;
+            }
+            return sum + unitCost * item.quantity;
           }, 0),
         );
         return {
@@ -775,11 +810,15 @@ export const financialReportQuery = (range: DateRange) =>
         ) {
           continue;
         }
+        const unitCost = costBySaleItem.get(item.sale_item_id);
+        if (unitCost == null) {
+          uncostedSaleItemIds.add(item.sale_item_id);
+          continue;
+        }
         returnCostById.set(
           item.return_id,
           round2(
-            (returnCostById.get(item.return_id) ?? 0) +
-              (costByProduct.get(item.product_id) ?? 0) * item.quantity,
+            (returnCostById.get(item.return_id) ?? 0) + unitCost * item.quantity,
           ),
         );
       }
@@ -794,7 +833,7 @@ export const financialReportQuery = (range: DateRange) =>
           ),
         });
       }
-      for (const entry of periodExpensesList) {
+      for (const entry of [...periodExpensesList, ...periodMachineExpensesList]) {
         const day = localDay(new Date(entry.created_at));
         const prev = getDay(day);
         dayAgg.set(day, {
@@ -884,6 +923,9 @@ export const financialReportQuery = (range: DateRange) =>
         netSales,
         estimatedCost,
         netProfit,
+        costHistoryComplete: uncostedSaleItemIds.size === 0,
+        uncostedCostLines: uncostedSaleItemIds.size,
+        unitemizedSales: 0,
         profitMargin,
         invoiceCount,
         averageOrderValue,

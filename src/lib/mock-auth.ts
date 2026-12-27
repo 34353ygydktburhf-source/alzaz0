@@ -1,4 +1,4 @@
-import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
+import { runLocalStoreTransaction, syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import type { AppRole } from "@/lib/navigation";
 
 export interface MockUser {
@@ -68,15 +68,16 @@ const STORAGE_KEY = "liv:mock-auth-user";
 const ACCOUNTS_KEY = "liv:local-accounts-v1";
 const REMEMBER_LOGIN_KEY = "liv:remembered-login-v1";
 const AUTH_EVENT = "liv:mock-auth-change";
-const PBKDF2_ITERATIONS = 100_000;
+const PBKDF2_ITERATIONS = 600_000;
+const LEGACY_PBKDF2_ITERATIONS = 100_000;
 
 function generateSalt(): string {
-  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-    const bytes = new Uint8Array(16);
-    crypto.getRandomValues(bytes);
-    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
+    throw new Error("يتطلب إنشاء الحساب مولّد أرقام عشوائية آمنًا على هذا الجهاز.");
   }
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function legacyHashPassword(password: string, salt: string): Promise<string> {
@@ -97,62 +98,96 @@ async function legacyHashPassword(password: string, salt: string): Promise<strin
   return `h${(h >>> 0).toString(16)}`;
 }
 
-/** PBKDF2-SHA256 (100k iterations) password hash with per-user salt. */
+/** PBKDF2-SHA256 with a per-account cryptographically random salt. */
 export async function hashPassword(password: string, salt: string): Promise<string> {
-  if (
-    typeof crypto !== "undefined" &&
-    crypto.subtle &&
-    typeof crypto.subtle.importKey === "function"
-  ) {
-    try {
-      const enc = new TextEncoder();
-      const keyMaterial = await crypto.subtle.importKey(
-        "raw",
-        enc.encode(password),
-        { name: "PBKDF2" },
-        false,
-        ["deriveBits"],
-      );
-      const bits = await crypto.subtle.deriveBits(
-        {
-          name: "PBKDF2",
-          salt: enc.encode(`${salt}::liv-cashier-v1`),
-          iterations: PBKDF2_ITERATIONS,
-          hash: "SHA-256",
-        },
-        keyMaterial,
-        256,
-      );
-      const hex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
-      return `pbkdf2$${hex}`;
-    } catch {
-      // Fallback to legacy SHA-256 stretching if PBKDF2 is unavailable
-    }
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    throw new Error("التشفير الآمن لكلمات المرور غير متاح على هذا الجهاز.");
   }
-  return legacyHashPassword(password, salt);
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "PBKDF2" }, false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    salt: new TextEncoder().encode(salt + "::liv-cashier-v1"),
+    iterations: PBKDF2_ITERATIONS,
+    hash: "SHA-256",
+  }, material, 256);
+  const hex = Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+  return "pbkdf2$" + PBKDF2_ITERATIONS + "$" + hex;
 }
 
-async function verifyPassword(
-  password: string,
-  salt: string,
-  storedHash: string,
-): Promise<boolean> {
-  if (storedHash.startsWith("pbkdf2$")) {
-    const attempt = await hashPassword(password, salt);
-    return attempt === storedHash;
+function constantTimeEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false;
+  let difference = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
   }
-  const legacy = await legacyHashPassword(password, salt);
-  return legacy === storedHash;
+  return difference === 0;
+}
+
+async function derivePbkdf2(password: string, salt: string, iterations: number): Promise<string> {
+  if (typeof crypto === "undefined" || !crypto.subtle) throw new Error("التشفير الآمن غير متاح.");
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), { name: "PBKDF2" }, false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    salt: new TextEncoder().encode(salt + "::liv-cashier-v1"),
+    iterations,
+    hash: "SHA-256",
+  }, material, 256);
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyPassword(password: string, salt: string, storedHash: string): Promise<boolean> {
+  if (storedHash.startsWith("pbkdf2$")) {
+    const parts = storedHash.split("$");
+    const hasIterationCount = parts.length === 3;
+    const iterations = hasIterationCount ? Number(parts[1]) : LEGACY_PBKDF2_ITERATIONS;
+    const expected = hasIterationCount ? parts[2] : parts[1];
+    if (!Number.isSafeInteger(iterations) || iterations < LEGACY_PBKDF2_ITERATIONS || iterations > 2_000_000 || !expected || !/^[a-f0-9]{64}$/i.test(expected)) return false;
+    return constantTimeEqual(await derivePbkdf2(password, salt, iterations), expected);
+  }
+  return constantTimeEqual(await legacyHashPassword(password, salt), storedHash);
 }
 
 function readAccountsRaw(): StoredLocalAccount[] {
   if (typeof window === "undefined") return [];
+
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY);
-    return raw ? (JSON.parse(raw) as StoredLocalAccount[]) : [];
-  } catch {
-    return [];
+    raw = localStorage.getItem(ACCOUNTS_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة حسابات الدخول المحلية؛ تم إيقاف تسجيل الدخول والتسجيل الجديد لحماية الحسابات.", { cause: error });
   }
+  if (raw === null) return [];
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("بيانات حسابات الدخول تالفة أو غير مكتملة. لا تنشئ حسابًا جديدًا؛ استعد نسخة سليمة أو اطلب فحص قاعدة البيانات.", { cause: error });
+  }
+
+  if (!Array.isArray(parsed)) {
+    throw new Error("تنسيق سجل حسابات الدخول غير صالح. تم إيقاف التسجيل والدخول لحماية بيانات الحسابات.");
+  }
+
+  const valid = parsed.every((entry): entry is StoredLocalAccount => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const account = entry as Record<string, unknown>;
+    return (
+      typeof account.id === "string" && account.id.trim().length > 0 &&
+      typeof account.fullName === "string" && account.fullName.trim().length > 0 &&
+      typeof account.email === "string" && account.email.trim().length > 0 &&
+      (account.role === "admin" || account.role === "manager" || account.role === "cashier") &&
+      typeof account.createdAt === "string" && account.createdAt.length > 0 &&
+      typeof account.salt === "string" && account.salt.length > 0 &&
+      typeof account.passwordHash === "string" && account.passwordHash.length > 0 &&
+      (account.isActive === undefined || typeof account.isActive === "boolean")
+    );
+  });
+
+  if (!valid) {
+    throw new Error("سجل حسابات الدخول غير صالح أو غير مكتمل. تم إيقاف الدخول والتسجيل بدل تجاهل الحسابات أو استبدالها.");
+  }
+  return parsed;
 }
 
 function writeAccountsRaw(list: StoredLocalAccount[]) {
@@ -160,8 +195,8 @@ function writeAccountsRaw(list: StoredLocalAccount[]) {
   try {
     localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
     void syncSnapshotToDesktopDisk();
-  } catch {
-    // ignore storage errors
+  } catch (error) {
+    throw new Error("تعذر حفظ حسابات الدخول على هذا الجهاز.", { cause: error });
   }
 }
 
@@ -257,15 +292,16 @@ export async function registerLocalAccount(input: {
     createdAt: new Date().toISOString(),
   };
 
-  writeAccountsRaw([...accounts, record]);
-
   const session: MockUser = {
     id: record.id,
     email: record.email,
     fullName: record.fullName,
     role: record.role,
   };
-  setStoredMockUser(session);
+  await runLocalStoreTransaction(() => {
+    writeAccountsRaw([...accounts, record]);
+    setStoredMockUser(session);
+  });
   return session;
 }
 
@@ -276,10 +312,7 @@ export async function createLocalStaffAccount(input: {
   password: string;
   role: "manager" | "cashier";
 }): Promise<LocalAccountPublic> {
-  const actor = getStoredMockUser();
-  if (!actor || actor.role !== "admin") {
-    throw new Error("إنشاء حسابات الدخول متاح لحساب المالك فقط.");
-  }
+  const actor = requireAuthenticatedLocalOwner();
 
   const fullName = input.fullName.trim();
   const email = input.email.trim().toLowerCase();
@@ -304,7 +337,7 @@ export async function createLocalStaffAccount(input: {
     passwordHash: await hashPassword(input.password, salt),
     createdAt: new Date().toISOString(),
   };
-  writeAccountsRaw([...readAccountsRaw(), record]);
+  await runLocalStoreTransaction(() => writeAccountsRaw([...readAccountsRaw(), record]));
   return toPublicLocalAccount(record);
 }
 
@@ -313,10 +346,7 @@ export async function updateLocalAccountProfile(
   accountId: string,
   updates: { fullName: string; email: string; role: "admin" | "manager" | "cashier" },
 ): Promise<LocalAccountPublic> {
-  const actor = getStoredMockUser();
-  if (!actor || actor.role !== "admin") {
-    throw new Error("تعديل حسابات الدخول متاح لحساب المالك فقط.");
-  }
+  const actor = requireAuthenticatedLocalOwner();
   const accounts = readAccountsRaw();
   const index = accounts.findIndex((account) => account.id === accountId);
   const existing = accounts[index];
@@ -341,20 +371,18 @@ export async function updateLocalAccountProfile(
 
   const updated: StoredLocalAccount = { ...existing, fullName, email, role: updates.role };
   accounts[index] = updated;
-  writeAccountsRaw(accounts);
-
-  if (actor.id === accountId) {
-    setStoredMockUser({ id: accountId, fullName, email, role: updates.role });
-  }
+  await runLocalStoreTransaction(() => {
+    writeAccountsRaw(accounts);
+    if (actor.id === accountId) {
+      setStoredMockUser({ id: accountId, fullName, email, role: updates.role });
+    }
+  });
   return toPublicLocalAccount(updated);
 }
 
 /** Soft-disables an account so its login is blocked while historical records remain intact. */
-export function setLocalAccountActive(accountId: string, isActive: boolean): LocalAccountPublic {
-  const actor = getStoredMockUser();
-  if (!actor || actor.role !== "admin") {
-    throw new Error("تغيير حالة حسابات الدخول متاح لحساب المالك فقط.");
-  }
+export async function setLocalAccountActive(accountId: string, isActive: boolean): Promise<LocalAccountPublic> {
+  const actor = requireAuthenticatedLocalOwner();
   if (actor.id === accountId && !isActive) {
     throw new Error("لا يمكن إيقاف حساب المالك النشط حالياً.");
   }
@@ -369,7 +397,7 @@ export function setLocalAccountActive(accountId: string, isActive: boolean): Loc
 
   const updated: StoredLocalAccount = { ...existing, isActive };
   accounts[index] = updated;
-  writeAccountsRaw(accounts);
+  await runLocalStoreTransaction(() => writeAccountsRaw(accounts));
   return toPublicLocalAccount(updated);
 }
 
@@ -397,12 +425,12 @@ export async function loginLocalAccount(
     throw new Error("كلمة المرور غير صحيحة.");
   }
 
-  // Upgrade legacy SHA-256 hash to PBKDF2 transparently on successful login
-  if (!account.passwordHash.startsWith("pbkdf2$")) {
+  // Upgrade legacy hashes and older PBKDF2 parameters after successful verification.
+  if (!account.passwordHash.startsWith("pbkdf2$" + PBKDF2_ITERATIONS + "$")) {
     const upgraded = await hashPassword(password, account.salt);
     if (upgraded.startsWith("pbkdf2$")) {
       accounts[idx] = { ...account, passwordHash: upgraded };
-      writeAccountsRaw(accounts);
+      await runLocalStoreTransaction(() => writeAccountsRaw(accounts));
     }
   }
 
@@ -455,6 +483,7 @@ export async function updateLocalAccountPassword(
   accountId: string,
   newPassword: string,
 ): Promise<void> {
+  requireAuthenticatedLocalOwner();
   if (newPassword.length < 8) {
     throw new Error("كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.");
   }
@@ -466,60 +495,90 @@ export async function updateLocalAccountPassword(
   const passwordHash = await hashPassword(newPassword, salt);
   const existing = accounts[idx]!;
   accounts[idx] = { ...existing, salt, passwordHash };
-  writeAccountsRaw(accounts);
+  await runLocalStoreTransaction(() => writeAccountsRaw(accounts));
 }
 
 export function getStoredMockUser(): MockUser | null {
   if (typeof window === "undefined") return null;
-  const stored = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY);
-  if (!stored) return null;
   try {
-    return JSON.parse(stored) as MockUser;
+    localStorage.removeItem(STORAGE_KEY);
   } catch {
+    throw new Error("تعذر تنظيف جلسة الدخول القديمة من التخزين المحلي.");
+  }
+
+  let stored: string | null;
+  try {
+    stored = sessionStorage.getItem(STORAGE_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة جلسة الدخول الحالية.", { cause: error });
+  }
+  if (!stored) return null;
+
+  let parsed: Partial<MockUser>;
+  try {
+    parsed = JSON.parse(stored) as Partial<MockUser>;
+  } catch {
+    sessionStorage.removeItem(STORAGE_KEY);
     return null;
   }
+
+  if (
+    typeof parsed.id !== "string" ||
+    typeof parsed.email !== "string" ||
+    typeof parsed.fullName !== "string" ||
+    (parsed.role !== "admin" && parsed.role !== "manager" && parsed.role !== "cashier")
+  ) {
+    sessionStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+
+  // Do not swallow an invalid/corrupt account store as an absent session:
+  // doing so could re-enable first-owner registration or hide account loss.
+  const account = readAccountsRaw().find((entry) => entry.id === parsed.id);
+  if (
+    !account ||
+    account.isActive === false ||
+    account.email !== parsed.email ||
+    account.fullName !== parsed.fullName ||
+    account.role !== parsed.role
+  ) {
+    sessionStorage.removeItem(STORAGE_KEY);
+    return null;
+  }
+
+  return {
+    id: account.id,
+    email: account.email,
+    fullName: account.fullName,
+    role: account.role,
+  };
 }
 
-export function setStoredMockUser(user: MockUser | null, remember = true) {
+export function setStoredMockUser(user: MockUser | null, _remember = false) {
   if (typeof window === "undefined") return;
-  try {
-    if (!user) {
-      localStorage.removeItem(STORAGE_KEY);
-      sessionStorage.removeItem(STORAGE_KEY);
-    } else if (remember) {
-      sessionStorage.removeItem(STORAGE_KEY);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(STORAGE_KEY);
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  localStorage.removeItem(STORAGE_KEY);
+  if (!user) {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } else {
+    const account = readAccountsRaw().find((entry) => entry.id === user.id);
+    if (!account || account.isActive === false || account.role !== user.role || account.email !== user.email || account.fullName !== user.fullName) {
+      throw new Error("تعذر إنشاء جلسة لحساب غير مسجل أو غير نشط.");
     }
-  } catch {
-    // ignore storage errors
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(user));
   }
-  void syncSnapshotToDesktopDisk();
   window.dispatchEvent(new CustomEvent(AUTH_EVENT, { detail: user }));
 }
 
-export function loginAsMockRole(
-  role: AppRole,
-  customName?: string,
-  customEmail?: string,
-): MockUser {
-  const preset = PRESET_PROFILES[role];
-  const user: MockUser = {
-    id: preset.id,
-    role,
-    fullName: customName?.trim() || preset.name,
-    email: customEmail?.trim() || preset.email,
-  };
-  setStoredMockUser(user);
-  return user;
+function requireAuthenticatedLocalOwner(): MockUser {
+  const actor = getStoredMockUser();
+  if (!actor || actor.role !== "admin") throw new Error("هذا الإجراء متاح لحساب المالك المسجل فقط.");
+  const account = readAccountsRaw().find((entry) => entry.id === actor.id);
+  if (!account || account.role !== "admin" || account.isActive === false) {
+    logoutMock();
+    throw new Error("جلسة المالك غير صالحة. سجّل الدخول مرة أخرى.");
+  }
+  return actor;
 }
-
-export function ensureDesktopMockUser(): MockUser {
-  return getStoredMockUser() ?? loginAsMockRole("admin");
-}
-
 export function logoutMock() {
   setStoredMockUser(null);
 }

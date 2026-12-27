@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import {
   Award,
   Banknote,
@@ -43,6 +42,7 @@ import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Money } from "@/components/app/money";
+import { MetricInfo } from "@/components/app/metric-info";
 import { PageHeader } from "@/components/app/page-header";
 import { AccountantModeDialog } from "@/components/reports/accountant-mode-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -123,13 +123,6 @@ function ReportsPage() {
     if (period === "custom") return customRange;
     return getPeriodRange(period);
   }, [period, customRange]);
-
-  useRegisterAiContext({
-    module: "reports",
-    pageTitle: "التقارير المالية",
-    filters: { period, viewMode, ledgerSearch },
-    dateRange: { from: activeRange.from, to: activeRange.to },
-  });
 
   const {
     data: report,
@@ -310,6 +303,16 @@ function ReportsPage() {
         }
       />
 
+      {report && !report.costHistoryComplete && (
+        <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-bold text-warning">تنبيه: سجل تكلفة البضاعة التاريخية غير مكتمل</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            توجد {report.uncostedCostLines} بنود بيع/مرتجع بلا تكلفة محفوظة وقت العملية، و{report.unitemizedSales} فواتير قديمة بلا تفاصيل أصناف كاملة.
+            لا يستخدم التقرير تكلفة المنتج الحالية لتخمين التكلفة التاريخية؛ لذلك صافي الربح المعروض تقديري جزئي حتى تُراجع هذه السجلات.
+          </p>
+        </div>
+      )}
+
       {/* Smart Period Selector & View Mode Toggle Bar */}
       <Card className="p-3 print:hidden">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -396,25 +399,25 @@ function ReportsPage() {
           <Card className="p-4 bg-surface-subtle/50">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-muted-foreground block">صافي المبيعات</span>
+                <span className="flex items-center gap-1 text-muted-foreground"><span>صافي المبيعات</span><MetricInfo title="صافي المبيعات" summary="قيمة المبيعات بعد خصم المبالغ التي تم ردها للعملاء خلال الفترة المحددة." formula="صافي المبيعات = إجمالي مبالغ فواتير البيع − قيمة المرتجعات المسجلة في الفترة." details={["إجمالي الفواتير يتضمن خصم الفاتورة بالفعل.", "تُطرح قيمة المرتجعات حسب تاريخ تسجيل المرتجع، وليس تاريخ الفاتورة الأصلية."]} example="فواتير بقيمة 5,000 جنيه ومرتجعات بقيمة 400 جنيه = صافي مبيعات 4,600 جنيه." /></span>
                 <span className="text-lg font-black text-primary num">
                   <Money value={report.netSales} />
                 </span>
               </div>
               <div>
-                <span className="text-muted-foreground block">صافي الربح التقديري</span>
+                <span className="flex items-center gap-1 text-muted-foreground"><span>صافي الربح التقديري</span><MetricInfo title="صافي الربح التقديري" summary="تقدير لما تبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات خدمات المحفظة والمكنة." details={["المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.", "قيمة خدمة المكنة أو المحفظة ليست ربحًا؛ تُضاف العمولة المسجلة فقط.", "تُحسب تكلفة المبيعات من لقطة تكلفة الوحدة المحفوظة في بند البيع، ولا تُستخدم تكلفة المنتج الحالية لتقدير تكلفة الفواتير التاريخية."]} example="صافي مبيعات 4,600 − تكلفة 3,000 + تكلفة مرتجع سليم 200 − مصروفات 300 − هالك 50 + عمولات 25 = ربح تقديري 1,475 جنيه." note="الرقم تقديري ويتأثر بدقة تسجيل تكاليف الشراء والمصروفات والهالك." /></span>
                 <span className="text-lg font-black text-success num">
                   <Money value={report.netProfit} /> ({report.profitMargin}%)
                 </span>
               </div>
               <div>
-                <span className="text-muted-foreground block">إجمالي التكلفة والمرتجعات</span>
+                <span className="flex items-center gap-1 text-muted-foreground"><span>تكلفة البضاعة المباعة</span><MetricInfo title="تكلفة البضاعة المباعة" summary="تكلفة شراء المنتجات التي دخلت في فواتير البيع خلال الفترة، قبل خصم أثر المرتجعات من هذا المؤشر." formula="تكلفة البضاعة المباعة = مجموع (كمية كل صنف مباع × تكلفة وحدته)." details={["قيمة المرتجعات النقدية تظهر في مؤشر مستقل.", "تكلفة المرتجع السليم المستردة تدخل في معادلة الربح بصورة منفصلة.", "في Supabase قد تكون التكلفة تقديرية اعتمادًا على التكلفة الحالية للمنتج."]} example="تم بيع 2 قطعة تكلفة الواحدة 100 جنيه و3 قطع تكلفة الواحدة 50 جنيهًا؛ تكلفة البضاعة = 350 جنيهًا." /></span>
                 <span className="text-lg font-black text-foreground num">
                   <Money value={report.estimatedCost} />
                 </span>
               </div>
               <div>
-                <span className="text-muted-foreground block">عدد الفواتير ومتوسطها</span>
+                <span className="flex items-center gap-1 text-muted-foreground"><span>عدد الفواتير ومتوسطها</span><MetricInfo title="عدد الفواتير ومتوسطها" summary="يعرض عدد فواتير البيع ومتوسط قيمة الفاتورة في الفترة." formula="متوسط الفاتورة = إجمالي مبالغ فواتير البيع ÷ عدد فواتير البيع." details={["المتوسط هنا يستخدم إجمالي مبالغ الفواتير قبل طرح المرتجعات.", "المرتجع لا ينشئ فاتورة بيع إضافية."]} example="إجمالي فواتير 2,000 جنيه على 10 فواتير = متوسط 200 جنيه للفاتورة." /></span>
                 <span className="text-lg font-black text-foreground num">
                   {formatNumber(report.invoiceCount)} فاتورة ·{" "}
                   <Money value={report.averageOrderValue} />
@@ -584,8 +587,9 @@ function ReportsPage() {
             <Card className="p-5 border-border/80 bg-gradient-to-br from-surface to-primary-soft/15 shadow-xs hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="text-xs font-semibold text-muted-foreground block">
-                    صافي المبيعات
+                  <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                    <span>صافي المبيعات</span>
+                    <MetricInfo title="صافي المبيعات" summary="قيمة المبيعات بعد خصم المبالغ التي تم ردها للعملاء خلال الفترة المحددة." formula="إجمالي مبالغ فواتير البيع − قيمة المرتجعات المسجلة في الفترة." details={["خصومات الفاتورة محسوبة بالفعل في قيمة الفاتورة.", "المرتجعات تُحتسب بتاريخ تنفيذها."]} example="5,000 مبيعات − 400 مرتجعات = 4,600 جنيه." />
                   </span>
                   <div className="text-2xl font-black text-primary num mt-1.5">
                     <Money value={report.netSales} className="text-2xl font-black text-primary" />
@@ -611,8 +615,9 @@ function ReportsPage() {
             <Card className="p-5 border-border/80 bg-gradient-to-br from-surface to-success-soft/20 shadow-xs hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="text-xs font-semibold text-muted-foreground block">
-                    صافي الأرباح التقديرية
+                  <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                    <span>صافي الأرباح التقديرية</span>
+                    <MetricInfo title="صافي الربح التقديري" summary="تقدير لما يتبقى بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك." formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − الهالك + عمولات المحفظة والمكنة." details={["المرتجع التالف لا يسترد تكلفة البضاعة.", "تُضاف العمولة فقط، وليس قيمة خدمة المكنة كاملة.", "تُحسب تكلفة المبيعات من لقطة تكلفة الوحدة المحفوظة وقت البيع. البنود التاريخية التي لا تحتوي لقطة تكلفة لا تُقدّر من السعر الحالي، وتظهر في التنبيه أعلى التقرير."]} example="4,600 − 3,000 + 200 − 300 − 50 + 25 = 1,475 جنيه." note="قيمة تقديرية تعتمد على دقة بيانات التكلفة والمصروفات." />
                   </span>
                   <div className="text-2xl font-black text-success num mt-1.5">
                     <Money value={report.netProfit} className="text-2xl font-black text-success" />
@@ -634,8 +639,9 @@ function ReportsPage() {
             <Card className="p-5 border-border/80 shadow-xs hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="text-xs font-semibold text-muted-foreground block">
-                    التكلفة والمرتجعات
+                  <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                    <span>تكلفة البضاعة المباعة</span>
+                    <MetricInfo title="تكلفة البضاعة المباعة" summary="تكلفة شراء المنتجات التي تم بيعها في الفترة." formula="مجموع كمية كل صنف مباع × تكلفة وحدته." details={["المرتجعات النقدية تظهر بشكل منفصل أسفل المؤشر.", "استرداد تكلفة المرتجع السليم يدخل في حساب صافي الربح وليس في تكلفة البيع الأصلية."]} example="2 وحدات × 100 جنيه + 3 وحدات × 50 جنيهًا = 350 جنيهًا." />
                   </span>
                   <div className="text-2xl font-black text-foreground num mt-1.5">
                     <Money
@@ -670,8 +676,9 @@ function ReportsPage() {
             <Card className="p-5 border-border/80 shadow-xs hover:shadow-md transition-shadow">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="text-xs font-semibold text-muted-foreground block">
-                    أعلى وسيلة دفع
+                  <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                    <span>أعلى وسيلة دفع</span>
+                    <MetricInfo title="أعلى وسيلة دفع" summary="وسيلة الدفع التي حققت أكبر قيمة تحصيل صافية خلال الفترة." formula="مبلغ كل وسيلة = إجمالي فواتيرها − المرتجعات المرتبطة بها. ثم يختار النظام الوسيلة صاحبة أكبر مبلغ." details={["النسبة المعروضة هي مبلغ الوسيلة ÷ صافي المبيعات × 100.", "المؤشر يقارن قيمة الأموال وليس عدد العمليات."]} example="الكاش 3,000 جنيه والمحفظة 2,000 جنيه؛ أعلى وسيلة دفع هي الكاش." />
                   </span>
                   <p className="text-xl font-black text-foreground mt-1.5">
                     {topPaymentMethod ? topPaymentMethod.label : "لا توجد مبيعات"}

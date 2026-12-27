@@ -12,7 +12,8 @@ import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "@fontsource/ibm-plex-sans-arabic/700.css";
 import "./styles.css";
 
-import { hydrateFromDesktopDisk, initTauriDesktopBridge } from "./lib/desktop-bridge";
+import { hydrateFromDesktopDisk, initTauriDesktopBridge, initialDesktopPendingExitState, notifyDesktopPendingExit } from "./lib/desktop-bridge";
+import { getStoredMockUser } from "./lib/mock-auth";
 import { initAppTheme } from "./lib/theme";
 import { routeTree } from "./routeTree.gen";
 
@@ -57,21 +58,75 @@ const router = createRouter({
   defaultPendingComponent: DesktopPendingFallback,
 });
 
+function DesktopStorageLoadFailure({ message }: { message: string }) {
+  return (
+    <div
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground"
+    >
+      <section className="w-full max-w-xl rounded-2xl border border-destructive/30 bg-card p-6 shadow-lg">
+        <h1 className="text-lg font-black text-destructive">تعذر تحميل بيانات النظام</h1>
+        <p className="mt-3 text-sm leading-7">
+          لم يتمكن LIV Cashier من قراءة قاعدة البيانات المحلية. أوقفنا فتح النظام حتى لا يعمل
+          ببيانات ناقصة أو يستبدل بياناتك الحالية.
+        </p>
+        <p className="mt-3 rounded-xl bg-muted p-3 text-xs leading-6" dir="ltr">
+          {message}
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-5 h-10 rounded-xl bg-primary px-5 text-sm font-bold text-primary-foreground"
+        >
+          إعادة المحاولة
+        </button>
+      </section>
+    </div>
+  );
+}
+
 async function bootstrapDesktop() {
   initAppTheme();
-  initTauriDesktopBridge();
-  await hydrateFromDesktopDisk();
+
+  const rootEl = document.getElementById("root");
+  if (!rootEl) return;
+
+  try {
+    await initTauriDesktopBridge();
+    await hydrateFromDesktopDisk();
+
+    // The auth page does not mount AppShell. Initialise the native close guard
+    // before marking the desktop ready so an unauthenticated first-run screen
+    // can be closed normally, while an existing signed-in session stays guarded
+    // until AppShell finishes loading held-sale state.
+    let hasLocalSession = false;
+    try {
+      hasLocalSession = Boolean(getStoredMockUser());
+    } catch {
+      // A corrupt/unknown local session is not an active cashier session.
+    }
+    await notifyDesktopPendingExit(initialDesktopPendingExitState(hasLocalSession));
+    await window.livDesktop?.markDesktopReady();
+  } catch (error) {
+    try {
+      await window.livDesktop?.markDesktopLoadFailed();
+    } catch {
+      // Keep the diagnostic screen visible even if the status update cannot be sent.
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    createRoot(rootEl).render(<DesktopStorageLoadFailure message={message} />);
+    return;
+  }
+
   if (!window.location.hash || window.location.hash === "#/" || window.location.hash === "#") {
     window.location.hash = "#/dashboard";
   }
-  const rootEl = document.getElementById("root");
-  if (rootEl) {
-    createRoot(rootEl).render(
-      <StrictMode>
-        <RouterProvider router={router} />
-      </StrictMode>,
-    );
-  }
+
+  createRoot(rootEl).render(
+    <StrictMode>
+      <RouterProvider router={router} />
+    </StrictMode>,
+  );
 }
 
 void bootstrapDesktop();

@@ -12,13 +12,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/format";
-import { addMockExpense } from "@/lib/mock-data";
 import { round2, type CartLine } from "@/lib/pos";
 import {
-  addTreasuryEvent,
+  addTreasuryEventDurable,
   calcTierFee,
   getWalletTiers,
   TREASURY_ACCOUNT_LABEL,
+  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,7 @@ interface QuickOperationsDialogProps {
   currentCash: number;
   currentWallet: number;
   currentMachine: number;
+  cashierName?: string;
   onAddQuickItem: (line: CartLine) => void;
   onSaved: () => void;
   canManageExpenses?: boolean;
@@ -46,11 +47,13 @@ export function QuickOperationsDialog({
   currentCash,
   currentWallet,
   currentMachine,
+  cashierName,
   onAddQuickItem,
   onSaved,
   canManageExpenses = true,
 }: QuickOperationsDialogProps) {
   const [tab, setTab] = useState<QuickOperationTab>(initialTab);
+  const [saving, setSaving] = useState(false);
 
   // Quick item state
   const [itemKind, setItemKind] = useState<"item" | "service">("item");
@@ -141,7 +144,7 @@ export function QuickOperationsDialog({
     onOpenChange(false);
   };
 
-  const handleWalletSubmit = (e: FormEvent) => {
+  const handleWalletSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (walletAmount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -159,26 +162,47 @@ export function QuickOperationsDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: walletMode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-      source: "wallet",
+    const eventDraft = {
+      kind: walletMode === "withdraw" ? ("wallet_withdraw" as const) : ("wallet_deposit" as const),
+      source: "wallet" as const,
       amount: walletAmount,
       fee: walletFee,
-      note:
-        walletNote.trim() ||
-        (walletMode === "withdraw" ? "استلام على المحفظة ودفع كاش للعميل" : "إرسال من المحفظة وتحصيل كاش من العميل"),
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
     });
-    toast.success(
-      walletMode === "withdraw"
-        ? `تم تسجيل استلام على المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`
-        : `تم تسجيل إرسال من المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`,
-    );
-    onSaved();
-    onOpenChange(false);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        note:
+          walletNote.trim() ||
+          (walletMode === "withdraw"
+            ? "استلام على المحفظة ودفع كاش للعميل"
+            : "إرسال من المحفظة وتحصيل كاش من العميل"),
+      });
+      toast.success(
+        `${walletMode === "withdraw" ? "تم تسجيل استلام على المحفظة" : "تم تسجيل إرسال من المحفظة"} ${formatMoney(walletAmount)} · إيصال ${event.receiptNo}`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleEntrySubmit = (e: FormEvent) => {
+  const handleEntrySubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (entryAmount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -192,33 +216,54 @@ export function QuickOperationsDialog({
           ? "إيداع في الحساب"
           : "تغذية المكنة من الدرج");
 
-    addTreasuryEvent({
-      shiftId,
+    const eventDraft = {
       kind: entryKind,
-      source: entryKind === "fund_machine" ? "cash" : entrySource,
+      source: entryKind === "fund_machine" ? ("cash" as const) : entrySource,
       amount: entryAmount,
       fee: 0,
-      note: label,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
     });
-
-    if (entryKind === "expense" || entryKind === "deposit") {
-      const expenseMethod = entrySource === "wallet" ? "wallet" : "cash";
-      if (entrySource !== "machine") {
-        addMockExpense({
-          kind: entryKind,
-          category: entryKind === "deposit" ? "other" : "supplies",
-          title: label,
-          amount: entryAmount,
-          method: expenseMethod,
-          note: `[${TREASURY_ACCOUNT_LABEL[entrySource]}]`,
-          created_by: "نقطة البيع",
-        });
-      }
+    if (validationError) {
+      toast.error(validationError);
+      return;
     }
+    const mirroredExpense =
+      (entryKind === "expense" || entryKind === "deposit") && entrySource !== "machine"
+        ? {
+            kind: entryKind,
+            category: entryKind === "deposit" ? ("other" as const) : ("supplies" as const),
+            title: label,
+            amount: entryAmount,
+            method: entrySource === "wallet" ? ("wallet" as const) : ("cash" as const),
+            note: `[${TREASURY_ACCOUNT_LABEL[entrySource]}]`,
+            created_by: cashierName ?? "نقطة البيع",
+          }
+        : undefined;
 
-    toast.success("تم تسجيل الحركة وتحديث الأرصدة لحظياً");
-    onSaved();
-    onOpenChange(false);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const event = await addTreasuryEventDurable(
+        {
+          shiftId,
+          ...eventDraft,
+          cashierName: cashierName ?? "الكاشير",
+          note: label,
+        },
+        mirroredExpense,
+      );
+      toast.success(`تم حفظ الحركة على القرص · إيصال ${event.receiptNo}`);
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const tabs: { id: QuickOperationTab; label: string; icon: typeof PackagePlus }[] = [
@@ -450,7 +495,12 @@ export function QuickOperationsDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" className="font-bold" disabled={walletAmount <= 0 || walletBlocked}>
+              <Button
+                type="submit"
+                className="font-bold"
+                disabled={walletAmount <= 0 || walletBlocked || saving}
+                loading={saving}
+              >
                 تسجيل التحويل
               </Button>
             </div>
@@ -537,7 +587,7 @@ export function QuickOperationsDialog({
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" className="font-bold">
+              <Button type="submit" className="font-bold" disabled={saving} loading={saving}>
                 حفظ الحركة
               </Button>
             </div>

@@ -4,7 +4,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { isDesktopApp, syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
+import {
+  applyLocalStoreSnapshot,
+  collectLocalStoreSnapshot,
+  isDesktopApp,
+  syncSnapshotToDesktopDisk,
+  triggerDesktopBackup,
+} from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCustomer,
@@ -73,6 +79,47 @@ export interface CloseShiftResult {
   expected_cash: number;
   counted_cash: number;
   difference: number;
+  opening_wallet?: number;
+  wallet_sales?: number;
+  expected_wallet?: number;
+  counted_wallet?: number;
+  wallet_difference?: number;
+  opening_machine?: number;
+  expected_machine?: number;
+  counted_machine?: number;
+  machine_difference?: number;
+}
+
+export interface ClosedShiftAudit {
+  id: string;
+  closed_at: string;
+  notes: string;
+  opening_cash: number;
+  cash_sales: number;
+  expected_cash: number;
+  counted_cash: number;
+  cash_difference: number;
+  opening_wallet: number;
+  wallet_sales: number;
+  expected_wallet: number;
+  counted_wallet: number;
+  wallet_difference: number;
+  opening_machine: number;
+  expected_machine: number;
+  counted_machine: number;
+  machine_difference: number;
+}
+
+const CLOSED_SHIFTS_STORAGE_KEY = "liv:mock-closed-shifts-v1";
+
+export function getMockClosedShifts(): ClosedShiftAudit[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CLOSED_SHIFTS_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? (parsed as ClosedShiftAudit[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export const openShiftQuery = queryOptions({
@@ -242,79 +289,171 @@ export async function openShift(
   if (error) throw error;
 }
 
-export async function closeShift(countedCash: number, notes: string): Promise<CloseShiftResult> {
+export async function closeShift(
+  countedCash: number,
+  notes: string,
+  countedWallet?: number,
+  countedMachine?: number,
+): Promise<CloseShiftResult> {
+  if (!Number.isFinite(countedCash) || countedCash < 0) {
+    throw new Error("النقدية الفعلية يجب أن تكون رقمًا صحيحًا صفر أو أكثر.");
+  }
+  if (countedWallet !== undefined && (!Number.isFinite(countedWallet) || countedWallet < 0)) {
+    throw new Error("رصيد المحفظة الفعلي يجب أن يكون صفرًا أو أكثر.");
+  }
+  if (countedMachine !== undefined && (!Number.isFinite(countedMachine) || countedMachine < 0)) {
+    throw new Error("رصيد المكنة الفعلي يجب أن يكون صفرًا أو أكثر.");
+  }
+
   const mockUser = getStoredMockUser();
   if (mockUser && typeof window !== "undefined") {
-    const stored = localStorage.getItem(`liv:mock-shift-${mockUser.id}`);
+    const shiftStorageKey = `liv:mock-shift-${mockUser.id}`;
+    const stored = localStorage.getItem(shiftStorageKey);
     let shift: Partial<Shift> = { opening_cash: 0, id: "mock-shift-default" };
     if (stored) {
       try {
         shift = JSON.parse(stored) as Partial<Shift>;
       } catch {
-        shift = { opening_cash: 0, id: "mock-shift-default" };
+        throw new Error("بيانات الوردية الحالية تالفة؛ لم يتم إغلاق الوردية.");
       }
     }
-    const shiftSales = getMockShiftSales(shift.id || "mock-shift-default");
+
+    const shiftId = shift.id || "mock-shift-default";
+    const shiftSales = getMockShiftSales(shiftId);
     const cashSales = shiftSales
-      .filter((s) => s.payment_method === "cash")
-      .reduce((a, s) => a + Number(s.total), 0);
+      .filter((sale) => sale.payment_method === "cash")
+      .reduce((sum, sale) => sum + Number(sale.total), 0);
+    const walletSales = shiftSales
+      .filter((sale) =>
+        sale.payment_method === "wallet" ||
+        sale.payment_method === "instapay" ||
+        sale.payment_method === "transfer"
+      )
+      .reduce((sum, sale) => sum + Number(sale.total), 0);
+
     const openingCash = Number(shift.opening_cash) || 0;
+    const openingWallet = Number(shift.opening_wallet) || 0;
+    const openingMachine = Number(shift.opening_machine) || 0;
     const openedMs = shift.opened_at ? new Date(shift.opened_at).getTime() : 0;
     const inShift = (iso?: string) => !openedMs || (iso ? new Date(iso).getTime() >= openedMs : false);
+
     const cashRefundsOnly = getMockReturns()
-      .filter((r) => r.refund_method === "cash" && inShift(r.created_at))
-      .reduce((a, r) => a + Number(r.total), 0);
+      .filter((entry) => entry.refund_method === "cash" && inShift(entry.created_at))
+      .reduce((sum, entry) => sum + Number(entry.total), 0);
     const cashExpenses = getMockExpenses()
-      .filter((e) => e.kind === "expense" && e.method === "cash" && inShift(e.created_at))
-      .reduce((a, e) => a + Number(e.amount), 0);
+      .filter((entry) => entry.kind === "expense" && entry.method === "cash" && inShift(entry.created_at))
+      .reduce((sum, entry) => sum + Number(entry.amount), 0);
     const cashCustomerPayments = getMockCustomerPayments()
-      .filter((p) => p.method === "cash" && inShift(p.created_at))
-      .reduce((a, p) => a + Number(p.amount), 0);
+      .filter((entry) => entry.method === "cash" && inShift(entry.created_at))
+      .reduce((sum, entry) => sum + Number(entry.amount), 0);
     const cashDeposits = getMockExpenses()
-      .filter((e) => e.kind === "deposit" && e.method === "cash" && inShift(e.created_at))
-      .reduce((a, e) => a + Number(e.amount), 0);
+      .filter((entry) => entry.kind === "deposit" && entry.method === "cash" && inShift(entry.created_at))
+      .reduce((sum, entry) => sum + Number(entry.amount), 0);
     const cashSupplierPayments = getMockSupplierPayments()
-      .filter((p) => p.method === "cash" && inShift(p.created_at))
-      .reduce((a, p) => a + Number(p.amount), 0);
+      .filter((entry) => entry.method === "cash" && inShift(entry.created_at))
+      .reduce((sum, entry) => sum + Number(entry.amount), 0);
     const cashRefunds = round2(cashRefundsOnly + cashExpenses + cashSupplierPayments);
     const cashCollections = round2(cashCustomerPayments + cashDeposits);
-    const treasuryOps = computeShiftTreasurySummary(shift.id || "mock-shift-default");
+    const treasuryOps = computeShiftTreasurySummary(shiftId);
+
     const expectedCash = round2(
       expectedDrawerCash(openingCash, cashSales, cashRefunds, cashCollections) +
         treasuryOps.opsCashDelta,
     );
-    const shiftStorageKey = `liv:mock-shift-${mockUser.id}`;
-    localStorage.removeItem(shiftStorageKey);
+    const expectedWallet = round2(openingWallet + walletSales + treasuryOps.walletDelta);
+    const expectedMachine = round2(openingMachine + treasuryOps.machineDelta);
+
+    // This dialog only requests wallet/machine counts when the current shift has
+    // opening balances for those accounts. Keep a safe fallback for older callers.
+    const actualWallet = countedWallet === undefined ? expectedWallet : round2(countedWallet);
+    const actualMachine = countedMachine === undefined ? expectedMachine : round2(countedMachine);
+    const cashDifference = round2(countedCash - expectedCash);
+    const walletDifference = round2(actualWallet - expectedWallet);
+    const machineDifference = round2(actualMachine - expectedMachine);
+
+    const previousAuditRaw = localStorage.getItem(CLOSED_SHIFTS_STORAGE_KEY);
+    const audit: ClosedShiftAudit = {
+      id: `closed-${shiftId}-${Date.now()}`,
+      closed_at: new Date().toISOString(),
+      notes: notes.trim(),
+      opening_cash: round2(openingCash),
+      cash_sales: round2(cashSales),
+      expected_cash: expectedCash,
+      counted_cash: round2(countedCash),
+      cash_difference: cashDifference,
+      opening_wallet: round2(openingWallet),
+      wallet_sales: round2(walletSales),
+      expected_wallet: expectedWallet,
+      counted_wallet: actualWallet,
+      wallet_difference: walletDifference,
+      opening_machine: round2(openingMachine),
+      expected_machine: expectedMachine,
+      counted_machine: actualMachine,
+      machine_difference: machineDifference,
+    };
+
+    try {
+      const history = getMockClosedShifts();
+      localStorage.setItem(CLOSED_SHIFTS_STORAGE_KEY, JSON.stringify([audit, ...history]));
+      localStorage.removeItem(shiftStorageKey);
+    } catch (error) {
+      if (previousAuditRaw === null) localStorage.removeItem(CLOSED_SHIFTS_STORAGE_KEY);
+      else localStorage.setItem(CLOSED_SHIFTS_STORAGE_KEY, previousAuditRaw);
+      if (stored !== null) localStorage.setItem(shiftStorageKey, stored);
+      throw new Error(
+        `تعذر حفظ سجل إغلاق الوردية؛ لم يتم اعتماد الإغلاق. ${error instanceof Error ? error.message : ""}`,
+      );
+    }
+
     if (isDesktopApp()) {
       const backup = await triggerDesktopBackup("shift_close");
       if (!backup.ok) {
         if (stored !== null) localStorage.setItem(shiftStorageKey, stored);
-        void syncSnapshotToDesktopDisk();
+        if (previousAuditRaw === null) localStorage.removeItem(CLOSED_SHIFTS_STORAGE_KEY);
+        else localStorage.setItem(CLOSED_SHIFTS_STORAGE_KEY, previousAuditRaw);
+
+        const rollbackSaved = await syncSnapshotToDesktopDisk();
+        if (!rollbackSaved) {
+          throw new Error(
+            "فشل حفظ نسخة إغلاق الوردية واستعادة حالتها السابقة على القرص. لا تبدأ وردية جديدة قبل مراجعة قاعدة البيانات والنسخ الاحتياطية.",
+          );
+        }
         throw new Error(
-          "تعذر تأكيد النسخة الاحتياطية؛ لم يتم إنهاء الوردية. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.",
+          "تعذر تأكيد النسخة الاحتياطية؛ لم يتم إغلاق الوردية. تم استعادة الوردية الحالية.",
         );
       }
     }
+
     return {
       opening_cash: round2(openingCash),
       cash_sales: round2(cashSales),
       expected_cash: expectedCash,
       counted_cash: round2(countedCash),
-      difference: round2(countedCash - expectedCash),
+      difference: cashDifference,
+      opening_wallet: round2(openingWallet),
+      wallet_sales: round2(walletSales),
+      expected_wallet: expectedWallet,
+      counted_wallet: actualWallet,
+      wallet_difference: walletDifference,
+      opening_machine: round2(openingMachine),
+      expected_machine: expectedMachine,
+      counted_machine: actualMachine,
+      machine_difference: machineDifference,
     };
   }
+
   const { data, error } = await supabase.rpc("close_shift", {
     p_counted_cash: countedCash,
     p_notes: notes,
   });
   if (error) throw error;
-  const r = data as Record<string, number>;
+  const result = data as Record<string, number>;
   return {
-    opening_cash: Number(r["opening_cash"]),
-    cash_sales: Number(r["cash_sales"]),
-    expected_cash: Number(r["expected_cash"]),
-    counted_cash: Number(r["counted_cash"]),
-    difference: Number(r["difference"]),
+    opening_cash: Number(result["opening_cash"]),
+    cash_sales: Number(result["cash_sales"]),
+    expected_cash: Number(result["expected_cash"]),
+    counted_cash: Number(result["counted_cash"]),
+    difference: Number(result["difference"]),
   };
 }
 
@@ -341,8 +480,44 @@ export async function completeSale(input: {
 }): Promise<SaleResult> {
   const mockUser = getStoredMockUser();
   if (mockUser) {
-    const subtotal = input.lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const total = Math.max(0, subtotal - input.discount);
+    if (!input.lines.length) throw new Error("لا يمكن اعتماد فاتورة فارغة.");
+    if (input.lines.some((line) =>
+      !Number.isFinite(Number(line.quantity)) ||
+      Number(line.quantity) <= 0 ||
+      !Number.isFinite(Number(line.price)) ||
+      Number(line.price) < 0
+    )) {
+      throw new Error("يوجد صنف بكمية أو سعر غير صالح داخل الفاتورة.");
+    }
+
+    const subtotal = round2(input.lines.reduce((sum, line) => sum + line.price * line.quantity, 0));
+    if (!Number.isFinite(input.discount) || input.discount < 0 || input.discount > subtotal) {
+      throw new Error("قيمة الخصم غير صالحة.");
+    }
+    if (!Number.isFinite(input.paid) || input.paid < 0) {
+      throw new Error("المبلغ المدفوع غير صالح.");
+    }
+
+    const requestedByProduct = new Map<string, number>();
+    for (const line of input.lines) {
+      if (line.productId.startsWith("custom-") || line.productId.startsWith("service-")) continue;
+      requestedByProduct.set(
+        line.productId,
+        round2((requestedByProduct.get(line.productId) ?? 0) + Number(line.quantity)),
+      );
+    }
+    const currentProducts = getMockProducts();
+    for (const [productId, quantity] of requestedByProduct) {
+      const product = currentProducts.find((entry) => entry.id === productId);
+      if (!product) throw new Error("أحد المنتجات المحددة لم يعد موجودًا. حدّث شاشة البيع وحاول مرة أخرى.");
+      if (quantity > Number(product.stock) + 0.0001) {
+        throw new Error(
+          `الكمية المتاحة من "${product.name}" هي ${product.stock} فقط، بينما المطلوب ${quantity}.`,
+        );
+      }
+    }
+
+    const total = Math.max(0, round2(subtotal - input.discount));
     const invoiceNo = nextMockInvoiceNo();
     const saleResult: SaleResult = {
       sale_id: "mock-sale-" + Date.now(),
@@ -355,6 +530,8 @@ export async function completeSale(input: {
     };
 
     if (typeof window !== "undefined") {
+      const beforeSnapshot = collectLocalStoreSnapshot();
+      try {
       const nowIso = new Date().toISOString();
       const shiftKey = `liv:mock-shift-${mockUser.id}`;
       const storedShift = localStorage.getItem(shiftKey);
@@ -435,7 +612,20 @@ export async function completeSale(input: {
         returns: [],
         refunded: 0,
       });
-      void syncSnapshotToDesktopDisk();
+      if (isDesktopApp()) {
+        const persisted = await syncSnapshotToDesktopDisk();
+        if (!persisted) {
+          throw new Error("تعذر حفظ الفاتورة والمخزون على قرص الجهاز. تم إلغاء العملية محليًا؛ أعد المحاولة بعد التأكد من مساحة القرص.");
+        }
+      }
+      } catch (error) {
+        // Roll back every local key touched by the sale if any step or disk commit fails.
+        applyLocalStoreSnapshot(beforeSnapshot);
+        if (isDesktopApp()) {
+          await syncSnapshotToDesktopDisk();
+        }
+        throw error;
+      }
     }
 
     return saleResult;

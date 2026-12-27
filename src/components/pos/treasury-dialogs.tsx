@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, Landmark, Smartphone, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, History, Landmark, Smartphone, Wallet, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -13,16 +13,19 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatMoney as formatCurrency } from "@/lib/format";
-import { addMockExpense } from "@/lib/mock-data";
 import { round2 } from "@/lib/pos";
 import {
-  addTreasuryEvent,
+  addTreasuryEventDurable,
   calcTierFee,
   getMachineTiers,
+  getTreasuryEvents,
   getWalletTiers,
   MACHINE_SERVICES,
   TREASURY_ACCOUNT_LABEL,
+  validateTreasuryEvent,
+  voidTreasuryEventDurable,
   type TreasuryAccount,
+  type TreasuryEvent,
 } from "@/lib/treasury";
 
 interface CommonProps {
@@ -32,6 +35,7 @@ interface CommonProps {
   currentCash: number;
   currentWallet: number;
   currentMachine: number;
+  cashierName?: string;
   onSaved: () => void;
 }
 
@@ -41,6 +45,8 @@ export function WalletTransferDialog({
   shiftId,
   currentCash,
   currentWallet,
+  currentMachine,
+  cashierName,
   onSaved,
 }: CommonProps) {
   const [mode, setMode] = useState<"withdraw" | "deposit">("withdraw");
@@ -48,6 +54,7 @@ export function WalletTransferDialog({
   const [feeStr, setFeeStr] = useState("");
   const [feeTouched, setFeeTouched] = useState(false);
   const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -74,7 +81,7 @@ export function WalletTransferDialog({
   const insufficientWallet = mode === "deposit" && amount > 0 && nextWallet < 0;
   const walletBlocked = insufficientCash || insufficientWallet;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -92,23 +99,42 @@ export function WalletTransferDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: mode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-      source: "wallet",
+    const eventDraft = {
+      kind: mode === "withdraw" ? ("wallet_withdraw" as const) : ("wallet_deposit" as const),
+      source: "wallet" as const,
       amount,
       fee,
-      note:
-        note.trim() ||
-        (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
     });
-    toast.success(
-      mode === "withdraw"
-        ? `تم تسجيل سحب ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)})`
-        : `تم تسجيل تحويل ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)})`,
-    );
-    onSaved();
-    onOpenChange(false);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        note:
+          note.trim() ||
+          (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
+      });
+      toast.success(
+        `${mode === "withdraw" ? "تم تسجيل سحب" : "تم تسجيل تحويل"} ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة المحفظة.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -229,7 +255,7 @@ export function WalletTransferDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0}>
+            <Button type="submit" disabled={amount <= 0 || saving} loading={saving}>
               تنفيذ العملية
             </Button>
           </DialogFooter>
@@ -244,10 +270,12 @@ export function MachineTransactionDialog({
   onOpenChange,
   shiftId,
   currentCash,
+  currentWallet,
   currentMachine,
   onSaved,
 }: CommonProps) {
   const [serviceId, setServiceId] = useState(MACHINE_SERVICES[0]?.id ?? "airtime");
+  const [saving, setSaving] = useState(false);
   const [amountStr, setAmountStr] = useState("");
   const [feeStr, setFeeStr] = useState("");
   const [feeTouched, setFeeTouched] = useState(false);
@@ -282,7 +310,7 @@ export function MachineTransactionDialog({
   const totalFromCustomer = round2(amount + fee);
   const insufficientMachine = amount > 0 && nextMachine < 0;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل قيمة المعاملة");
@@ -294,20 +322,41 @@ export function MachineTransactionDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: "machine_tx",
-      source: "machine",
+    const eventDraft = {
+      kind: "machine_tx" as const,
+      source: "machine" as const,
       amount,
       fee,
-      serviceType: serviceObj.id,
-      note: note.trim() || serviceObj.label,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
     });
-    toast.success(
-      `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)})`,
-    );
-    onSaved();
-    onOpenChange(false);
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      const event = await addTreasuryEventDurable({
+        shiftId,
+        ...eventDraft,
+        cashierName: cashierName ?? "الكاشير",
+        serviceType: serviceObj.id,
+        note: note.trim() || serviceObj.label,
+      });
+      toast.success(
+        `تم تسجيل حركة ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)}) · إيصال ${event.receiptNo}. تأكد من تنفيذ الخدمة لدى مزود الماكينة.`,
+      );
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الماكينة.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -415,7 +464,7 @@ export function MachineTransactionDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0 || insufficientMachine}>
+            <Button type="submit" disabled={amount <= 0 || insufficientMachine || saving} loading={saving}>
               تنفيذ وتحصيل {amount > 0 ? formatCurrency(totalFromCustomer) : ""}
             </Button>
           </DialogFooter>
@@ -429,12 +478,16 @@ export function QuickTreasuryEntryDialog({
   open,
   onOpenChange,
   shiftId,
+  currentCash,
+  currentWallet,
+  currentMachine,
   onSaved,
 }: CommonProps) {
   const [kind, setKind] = useState<"expense" | "deposit" | "fund_machine">("expense");
   const [source, setSource] = useState<TreasuryAccount>("cash");
   const [amountStr, setAmountStr] = useState("");
   const [title, setTitle] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -445,7 +498,7 @@ export function QuickTreasuryEntryDialog({
 
   const amount = Math.max(0, Number(amountStr) || 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (amount <= 0) {
       toast.error("أدخل مبلغاً صحيحاً أكبر من صفر");
@@ -460,33 +513,55 @@ export function QuickTreasuryEntryDialog({
           ? "إيداع في الحساب"
           : "تغذية المكنة من الدرج");
 
-    addTreasuryEvent({
-      shiftId,
+    const eventDraft = {
       kind,
-      source: kind === "fund_machine" ? "cash" : source,
+      source: kind === "fund_machine" ? ("cash" as const) : source,
       amount,
       fee: 0,
-      note: label,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
     });
-
-    if (kind === "expense" || kind === "deposit") {
-      const expenseMethod = source === "wallet" ? "wallet" : "cash";
-      if (source !== "machine") {
-        addMockExpense({
-          kind,
-          category: kind === "deposit" ? "other" : "supplies",
-          title: label,
-          amount,
-          method: expenseMethod,
-          note: `[${TREASURY_ACCOUNT_LABEL[source]}]`,
-          created_by: "نقطة البيع",
-        });
-      }
+    if (validationError) {
+      toast.error(validationError);
+      return;
     }
 
-    toast.success("تم تسجيل الحركة وتحديث الأرصدة لحظياً");
-    onSaved();
-    onOpenChange(false);
+    const mirroredExpense =
+      (kind === "expense" || kind === "deposit") && source !== "machine"
+        ? {
+            kind,
+            category: kind === "deposit" ? ("other" as const) : ("supplies" as const),
+            title: label,
+            amount,
+            method: source === "wallet" ? ("wallet" as const) : ("cash" as const),
+            note: `[${TREASURY_ACCOUNT_LABEL[source]}]`,
+            created_by: "نقطة البيع",
+          }
+        : undefined;
+
+    if (saving) return;
+    setSaving(true);
+    try {
+      const event = await addTreasuryEventDurable(
+        {
+          shiftId,
+          ...eventDraft,
+          cashierName: cashierName ?? "الكاشير",
+          note: label,
+        },
+        mirroredExpense,
+      );
+      toast.success(`تم حفظ الحركة على القرص · إيصال ${event.receiptNo}`);
+      onSaved();
+      onOpenChange(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر حفظ حركة الخزينة.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -592,7 +667,7 @@ export function QuickTreasuryEntryDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               إلغاء
             </Button>
-            <Button type="submit" disabled={amount <= 0}>
+            <Button type="submit" disabled={amount <= 0 || saving} loading={saving}>
               حفظ الحركة
             </Button>
           </DialogFooter>
@@ -601,3 +676,221 @@ export function QuickTreasuryEntryDialog({
     </Dialog>
   );
 }
+
+interface TreasuryHistoryDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  canVoid: boolean;
+  actorName: string;
+  onSaved: () => void;
+}
+
+function treasuryEventKindLabel(event: TreasuryEvent): string {
+  switch (event.kind) {
+    case "machine_tx":
+      return "عملية ماكينة";
+    case "wallet_withdraw":
+      return "استلام على المحفظة";
+    case "wallet_deposit":
+      return "إرسال من المحفظة";
+    case "fund_machine":
+      return "تغذية المكنة من الدرج";
+    case "expense":
+      return "مصروف";
+    case "deposit":
+      return "إيداع";
+    case "withdraw":
+      return "سحب";
+  }
+}
+
+function treasuryEventCanBeVoided(event: TreasuryEvent): boolean {
+  if (
+    (event.kind === "expense" || event.kind === "deposit") &&
+    event.source === "machine"
+  ) {
+    // Machine-account entries have no separate ExpenseRecord mirror.
+    return true;
+  }
+  return (
+    event.kind === "machine_tx" ||
+    event.kind === "wallet_withdraw" ||
+    event.kind === "wallet_deposit" ||
+    event.kind === "fund_machine"
+  );
+}
+
+export function TreasuryHistoryDialog({
+  open,
+  onOpenChange,
+  canVoid,
+  actorName,
+  onSaved,
+}: TreasuryHistoryDialogProps) {
+  const [events, setEvents] = useState<TreasuryEvent[]>([]);
+  const [selectedEvent, setSelectedEvent] = useState<TreasuryEvent | null>(null);
+  const [reason, setReason] = useState("تصحيح حركة مسجلة بالخطأ");
+  const [saving, setSaving] = useState(false);
+
+  const refresh = () => setEvents(getTreasuryEvents());
+
+  useEffect(() => {
+    if (open) {
+      refresh();
+      setSelectedEvent(null);
+      setReason("تصحيح حركة مسجلة بالخطأ");
+    }
+  }, [open]);
+
+  const handleVoid = async () => {
+    if (!selectedEvent || !canVoid || !reason.trim() || saving) return;
+    setSaving(true);
+    try {
+      const voided = await voidTreasuryEventDurable(
+        selectedEvent.id,
+        reason.trim(),
+        actorName || "إدارة النظام",
+      );
+      if (!voided) {
+        toast.error("الحركة غير موجودة أو سبق إلغاؤها.");
+        return;
+      }
+      toast.success("تم إلغاء الحركة وحفظ أثر الإلغاء على القرص.");
+      setSelectedEvent(null);
+      refresh();
+      onSaved();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر إلغاء الحركة.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <History className="size-5 text-primary" />
+            سجل حركات الخزينة والماكينة
+          </DialogTitle>
+          <p className="text-xs text-muted-foreground">
+            يعرض الإيصالات والحركات المسجلة، بما فيها الحركات الملغاة. هذا السجل لا ينفذ الشحن
+            الإلكتروني لدى مزود الخدمة.
+          </p>
+        </DialogHeader>
+
+        <div className="max-h-[52vh] space-y-2 overflow-y-auto pe-1">
+          {events.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+              لا توجد حركات خزينة مسجلة حتى الآن.
+            </div>
+          ) : (
+            events.map((event) => {
+              const serviceLabel = MACHINE_SERVICES.find((service) => service.id === event.serviceType)?.label;
+              const voidable = treasuryEventCanBeVoided(event);
+              return (
+                <div key={event.id} className="rounded-xl border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-sm num">{event.receiptNo ?? "—"}</span>
+                      <span
+                        className={
+                          event.voided_at
+                            ? "rounded-full bg-destructive/10 px-2 py-0.5 text-[10px] font-bold text-destructive"
+                            : "rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-bold text-success"
+                        }
+                      >
+                        {event.voided_at ? "ملغاة" : "مسجلة"}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-muted-foreground">
+                      {new Date(event.created_at).toLocaleString("ar-EG")}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm font-bold">
+                    {treasuryEventKindLabel(event)}
+                    {serviceLabel ? ` · ${serviceLabel}` : ""}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{event.note}</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                    <div>
+                      <span className="block text-muted-foreground">قيمة العملية</span>
+                      <strong className="num">{formatCurrency(event.amount)}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">العمولة</span>
+                      <strong className="num">{formatCurrency(event.fee)}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">الحساب</span>
+                      <strong>{TREASURY_ACCOUNT_LABEL[event.source]}</strong>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">الموظف</span>
+                      <strong>{event.cashierName || "غير محدد"}</strong>
+                    </div>
+                  </div>
+                  {event.voided_at && (
+                    <p className="mt-2 rounded-lg bg-destructive/5 px-2.5 py-2 text-[11px] text-destructive">
+                      ألغيت بواسطة {event.voided_by || "غير محدد"} · السبب: {event.void_reason || "غير مسجل"}
+                    </p>
+                  )}
+                  {!event.voided_at && canVoid && voidable && (
+                    <div className="mt-2 flex justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-destructive hover:text-destructive"
+                        onClick={() => setSelectedEvent(event)}
+                      >
+                        <XCircle className="size-3.5" />
+                        إلغاء الحركة
+                      </Button>
+                    </div>
+                  )}
+                  {!event.voided_at && !voidable && (
+                    <p className="mt-2 text-[10px] text-muted-foreground">
+                      إلغاء هذا النوع يتم من سجل المصروفات المرتبط به حتى تُحدّث الدفاتر معًا.
+                    </p>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {selectedEvent && (
+          <div className="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
+            <p className="text-sm font-bold text-destructive">
+              تأكيد إلغاء الإيصال {selectedEvent.receiptNo}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              سيُستبعد أثر الحركة من أرصدة الوردية والتقارير، وسيظل الإيصال محفوظًا في سجل المراجعة.
+              لا تستخدم الإلغاء إذا كانت الخدمة قد نُفذت فعليًا لدى مزود خارجي إلا بعد تسوية أثرها.
+            </p>
+            <Field label="سبب الإلغاء">
+              <Input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={180} />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={saving} onClick={() => setSelectedEvent(null)}>
+                رجوع
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                loading={saving}
+                disabled={!reason.trim() || saving}
+                onClick={() => void handleVoid()}
+              >
+                تأكيد الإلغاء
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+

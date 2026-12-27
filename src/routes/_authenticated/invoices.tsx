@@ -1,8 +1,8 @@
-import { deleteTreasuryEvent, getTreasuryEvents, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
-import { saveExportedFile } from "@/lib/desktop-bridge";
+import { getTreasuryEvents, voidTreasuryEvent, TREASURY_ACCOUNT_LABEL, type TreasuryEvent, type TreasuryEventKind } from "@/lib/treasury";
+import { runLocalStoreTransaction, saveExportedFile } from "@/lib/desktop-bridge";
 import { useQueryClient } from "@tanstack/react-query";
 import { getStoredMockUser } from "@/lib/mock-auth";
-import { deleteMockInvoiceCompletely, resetAllMockInvoices } from "@/lib/mock-data";
+import { deleteMockInvoiceCompletely, getMockCancelledInvoices, resetAllMockInvoices } from "@/lib/mock-data";
 import type { InvoiceRow } from "@/lib/sales-data";
 import { keepPreviousData, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
@@ -20,10 +20,8 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -100,14 +98,6 @@ function InvoicesPage() {
   const [deletingInvoice, setDeletingInvoice] = useState<InvoiceRow | null>(null);
   const [resetAllOpen, setResetAllOpen] = useState(false);
 
-  useRegisterAiContext({
-    module: "invoices",
-    pageTitle: "الفواتير",
-    selectedInvoiceNo: open,
-    filters: { search, method, status, cashier },
-    dateRange: { from: range.from, to: range.to },
-  });
-
   const cashiers = useMemo(() => {
     const m = new Map<string, string>();
     invoices.forEach((i) => m.set(i.cashier_id, i.cashier_name || "—"));
@@ -164,17 +154,19 @@ function InvoicesPage() {
     toast.success("تم تصدير سجل الفواتير بنجاح");
   };
 
-  const [viewTab, setViewTab] = useState<"sales" | "treasury">("sales");
+  const [viewTab, setViewTab] = useState<"sales" | "treasury" | "cancelled">("sales");
   const [treasuryVersion, setTreasuryVersion] = useState(0);
+  const [cancelledVersion, setCancelledVersion] = useState(0);
   const [deletingTreasury, setDeletingTreasury] = useState<TreasuryEvent | null>(null);
   const treasuryEvents = useMemo(() => getTreasuryEvents(), [treasuryVersion]);
+  const cancelledInvoices = useMemo(() => getMockCancelledInvoices(), [cancelledVersion]);
   const combinedRows = useMemo(() => {
     const qNorm = q.trim().toLowerCase();
     const matchingTreasury =
       method === "all"
         ? treasuryEvents.filter((ev) => {
             if (!qNorm) return true;
-            const hay = `${KIND_LABEL[ev.kind] ?? ev.kind} ${TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source} ${ev.note ?? ""} ${ev.amount}`.toLowerCase();
+            const hay = `${ev.receiptNo ?? ""} ${KIND_LABEL[ev.kind] ?? ev.kind} ${TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source} ${ev.note ?? ""} ${ev.amount}`.toLowerCase();
             return hay.includes(qNorm);
           })
         : [];
@@ -231,10 +223,10 @@ function InvoicesPage() {
                 size="sm"
                 onClick={() => setResetAllOpen(true)}
                 className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive font-semibold"
-                title="تصفير جميع الفواتير (للمالك فقط)"
+                title="إلغاء جميع الفواتير النشطة مع حفظ سجل مراجعة (للمالك فقط)"
               >
                 <Trash2 className="size-3.5" />
-                <span>تصفير جميع الفواتير</span>
+                <span>إلغاء جميع الفواتير النشطة</span>
               </Button>
             )}
 
@@ -275,6 +267,19 @@ function InvoicesPage() {
         >
           عمليات المحفظة والمكنة ({treasuryEvents.length})
         </button>
+        {isManager && getStoredMockUser() && (
+          <button
+            type="button"
+            onClick={() => setViewTab("cancelled")}
+            className={`h-8 rounded-lg px-3.5 text-xs font-bold transition-all cursor-pointer ${
+              viewTab === "cancelled"
+                ? "bg-background text-foreground shadow-sm border border-border/60"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            سجل الفواتير الملغاة ({cancelledInvoices.length})
+          </button>
+        )}
       </div>
 
       {viewTab === "treasury" ? (
@@ -287,22 +292,27 @@ function InvoicesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>رقم الإيصال</TableHead>
                   <TableHead>نوع العملية</TableHead>
                   <TableHead>الحساب</TableHead>
+                  <TableHead>الكاشير</TableHead>
                   <TableHead>المبلغ</TableHead>
                   <TableHead>العمولة</TableHead>
                   <TableHead>ملاحظة</TableHead>
                   <TableHead>التوقيت</TableHead>
-                  <TableHead className="text-center">تراجع</TableHead>
+                  <TableHead>الحالة</TableHead>
+                  <TableHead className="text-center">إجراء</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {treasuryEvents.map((ev) => (
-                  <TableRow key={ev.id}>
+                  <TableRow key={ev.id} className={ev.voided_at ? "opacity-65" : undefined}>
+                    <TableCell className="font-mono text-xs font-bold num">{ev.receiptNo ?? "—"}</TableCell>
                     <TableCell className="font-bold text-xs">{KIND_LABEL[ev.kind] ?? ev.kind}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
                     </TableCell>
+                    <TableCell className="text-xs">{ev.cashierName || "—"}</TableCell>
                     <TableCell className="num font-bold">
                       <Money value={ev.amount} />
                     </TableCell>
@@ -313,18 +323,72 @@ function InvoicesPage() {
                     <TableCell className="text-xs text-muted-foreground">
                       {formatDateTime(ev.created_at)}
                     </TableCell>
-                    <TableCell className="text-center">
-                      <Button
-                        size="icon-sm"
-                        variant="ghost"
-                        title="التراجع عن العملية وحذفها"
-                        aria-label="التراجع عن العملية وحذفها"
-                        className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                        onClick={() => setDeletingTreasury(ev)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                    <TableCell className="text-xs">
+                      {ev.voided_at ? (
+                        <span className="font-bold text-destructive">ملغاة</span>
+                      ) : (
+                        <span className="font-semibold text-success">سارية</span>
+                      )}
                     </TableCell>
+                    <TableCell className="text-center">
+                      {!ev.voided_at && !["expense", "deposit"].includes(ev.kind) ? (
+                        <Button
+                          size="icon-sm"
+                          variant="ghost"
+                          title="إلغاء الحركة مع الاحتفاظ بسجلها"
+                          aria-label="إلغاء الحركة مع الاحتفاظ بسجلها"
+                          className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                          onClick={() => setDeletingTreasury(ev)}
+                        >
+                          <Undo2 className="size-4" />
+                        </Button>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground">
+                          {["expense", "deposit"].includes(ev.kind) ? "راجع سجل المصروفات" : "—"}
+                        </span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      ) : viewTab === "cancelled" ? (
+        <div className="surface-card overflow-hidden">
+          {cancelledInvoices.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground">
+              لا توجد فواتير ملغاة محفوظة في سجل المراجعة.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>رقم الفاتورة</TableHead>
+                  <TableHead>تاريخ الفاتورة</TableHead>
+                  <TableHead>العميل</TableHead>
+                  <TableHead>الإجمالي</TableHead>
+                  <TableHead>الكاشير</TableHead>
+                  <TableHead>تاريخ الإلغاء</TableHead>
+                  <TableHead>ألغيت بواسطة</TableHead>
+                  <TableHead>سبب الإلغاء</TableHead>
+                  <TableHead>حالة الأرشفة</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {cancelledInvoices.map((entry) => (
+                  <TableRow key={entry.id}>
+                    <TableCell className="font-mono font-bold num">#{entry.invoice.sale.invoice_no}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {formatDateTime(entry.invoice.sale.created_at)}
+                    </TableCell>
+                    <TableCell className="text-xs">{entry.invoice.sale.customer_name || "عميل نقدي"}</TableCell>
+                    <TableCell className="font-bold num"><Money value={entry.invoice.sale.total} /></TableCell>
+                    <TableCell className="text-xs">{entry.invoice.sale.cashier_name || "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{formatDateTime(entry.cancelledAt)}</TableCell>
+                    <TableCell className="text-xs">{entry.cancelledBy}</TableCell>
+                    <TableCell className="text-xs">{entry.reason}</TableCell>
+                    <TableCell className="text-xs font-semibold">{entry.status === "cancelled" ? "مكتملة" : "تحتاج مراجعة"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -339,18 +403,33 @@ function InvoicesPage() {
           label="عدد الفواتير"
           value={<span className="num">{formatNumber(filtered.length)}</span>}
           icon={ReceiptIcon}
+          info={{
+            summary: "عدد فواتير البيع التي تطابق فترة البحث والفلاتر المحددة.",
+            formula: "عدد الفواتير = عدد سجلات البيع المطابقة للبحث والفترة وطريقة الدفع والحالة والكاشير.",
+            details: ["كل فاتورة تُحسب مرة واحدة.", "لا يُحتسب المرتجع كفاتورة بيع جديدة."],
+          }}
         />
         <StatCard
           label="صافي المبيعات"
           value={<Money value={round2(gross - refunded)} />}
           icon={Wallet}
           tone="success"
+          info={{
+            summary: "قيمة الفواتير المعروضة بعد طرح إجمالي ما تم رده للعملاء عنها.",
+            formula: "صافي المبيعات = إجمالي الفواتير الظاهرة − إجمالي المرتجعات الظاهرة.",
+            example: "إجمالي فواتير 2,000 جنيه − مرتجعات 250 جنيهًا = صافي 1,750 جنيهًا.",
+          }}
         />
         <StatCard
           label="المرتجعات"
           value={<Money value={refunded} />}
           icon={RotateCcw}
           tone="warning"
+          info={{
+            summary: "إجمالي المبالغ المستردة للعميل في الفواتير المطابقة للفلاتر الحالية.",
+            formula: "إجمالي المرتجعات = مجموع قيمة سجلات المرتجع المرتبطة بالفواتير المعروضة.",
+            details: ["هذا مؤشر لقيمة المبالغ المستردة، وليس عدد المنتجات المرتجعة.", "تغيير الفترة أو الفلاتر يغيّر قيمة المؤشر."],
+          }}
         />
       </div>
 
@@ -467,8 +546,8 @@ function InvoicesPage() {
                     return (
                       <TableRow key={`tre-${ev.id}`} className="bg-muted/20 hover:bg-muted/35">
                         <TableCell className="whitespace-nowrap">
-                          <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-bold text-foreground">
-                            {TREASURY_ACCOUNT_LABEL[ev.source] ?? ev.source}
+                          <span className="inline-flex items-center rounded-md border border-border bg-background px-2 py-0.5 text-[11px] font-mono font-bold text-foreground">
+                            {ev.receiptNo ?? "—"}
                           </span>
                         </TableCell>
                         <TableCell className="num whitespace-nowrap">
@@ -477,7 +556,7 @@ function InvoicesPage() {
                         <TableCell className="text-xs font-medium">
                           {ev.note || (KIND_LABEL[ev.kind] ?? ev.kind)}
                         </TableCell>
-                        {isManager && <TableCell className="text-muted-foreground">—</TableCell>}
+                        {isManager && <TableCell className="text-xs">{ev.cashierName || "—"}</TableCell>}
                         <TableCell className="text-xs font-semibold">
                           {KIND_LABEL[ev.kind] ?? ev.kind}
                         </TableCell>
@@ -493,23 +572,25 @@ function InvoicesPage() {
                         </TableCell>
                         <TableCell className="text-muted-foreground">—</TableCell>
                         <TableCell>
-                          <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold text-muted-foreground whitespace-nowrap">
-                            حذف فقط (بدون مرتجع)
+                          <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">
+                            {ev.voided_at ? "ملغاة" : "سارية"}
                           </span>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-1">
+                          {!ev.voided_at && !["expense", "deposit"].includes(ev.kind) ? (
                             <Button
                               size="icon-sm"
                               variant="ghost"
-                              title="التراجع عن العملية وحذفها"
-                              aria-label="التراجع عن العملية وحذفها"
+                              title="إلغاء الحركة مع الاحتفاظ بسجلها"
+                              aria-label="إلغاء الحركة مع الاحتفاظ بسجلها"
                               className="text-destructive/70 hover:text-destructive hover:bg-destructive/10"
                               onClick={() => setDeletingTreasury(ev)}
                             >
-                              <Trash2 className="size-4" />
+                              <Undo2 className="size-4" />
                             </Button>
-                          </div>
+                          ) : (
+                            <span className="text-[10px] text-muted-foreground">—</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -520,7 +601,7 @@ function InvoicesPage() {
                     key={i.id}
                     className="cursor-pointer hover:bg-surface-subtle/60"
                     onClick={() => setOpen(i.invoice_no)}
-                    {...livEntityProps("invoice", i.invoice_no)}
+
                   >
                     <TableCell className="num font-bold" dir="ltr">
                       <div className="inline-flex items-center gap-1.5">
@@ -593,8 +674,8 @@ function InvoicesPage() {
                           <Button
                             size="icon-sm"
                             variant="ghost"
-                            aria-label={`حذف الفاتورة ${i.invoice_no}`}
-                            title="حذف الفاتورة وكل ما يتعلق بها"
+                            aria-label={`إلغاء الفاتورة ${i.invoice_no}`}
+                            title="إلغاء الفاتورة مع الاحتفاظ بنسخة مراجعة"
                             onClick={(e) => {
                               e.stopPropagation();
                               setDeletingInvoice(i);
@@ -619,23 +700,27 @@ function InvoicesPage() {
       <ConfirmDialog
         open={Boolean(deletingTreasury)}
         onOpenChange={(open) => !open && setDeletingTreasury(null)}
-        title="التراجع عن عملية المحفظة / المكنة؟"
+        title="إلغاء الحركة مع الاحتفاظ بسجلها؟"
         description={
           deletingTreasury
-            ? `سيتم حذف عملية "${KIND_LABEL[deletingTreasury.kind] ?? deletingTreasury.kind}" بمبلغ ${formatNumber(deletingTreasury.amount)} ج.م وعكس تأثيرها على رصيد الدرج والمحفظة والمكنة والتقارير فوراً.`
+            ? `سيتم تعليم الإيصال ${deletingTreasury.receiptNo ?? ""} كملغى مع الاحتفاظ بتفاصيله في السجل، واستبعاد أثره من رصيد الوردية والتقارير. لن يُمحى الإيصال الأصلي.`
             : ""
         }
-        confirmLabel="نعم، تراجع واحذف"
+        confirmLabel="تأكيد الإلغاء"
         tone="danger"
         onConfirm={() => {
           if (!deletingTreasury) return;
-          const ok = deleteTreasuryEvent(deletingTreasury.id);
+          const ok = voidTreasuryEvent(
+            deletingTreasury.id,
+            "إلغاء من سجل حركات الخزينة",
+            staff?.fullName ?? "إدارة النظام",
+          );
           if (ok) {
             setTreasuryVersion((v) => v + 1);
             void qc.invalidateQueries();
-            toast.success("تم التراجع عن العملية وحذفها وتحديث الأرصدة");
+            toast.success(`تم إلغاء الإيصال ${deletingTreasury.receiptNo ?? ""} مع الاحتفاظ بسجله`);
           } else {
-            toast.error("تعذر العثور على العملية");
+            toast.error("تعذر إلغاء الحركة؛ ربما أُلغيت بالفعل");
           }
           setDeletingTreasury(null);
         }}
@@ -644,14 +729,23 @@ function InvoicesPage() {
       <ConfirmDialog
         open={Boolean(deletingInvoice)}
         onOpenChange={(o) => !o && setDeletingInvoice(null)}
-        title={`حذف الفاتورة #${deletingInvoice?.invoice_no ?? ""} بالكامل؟`}
-        description="سيتم حذف الفاتورة وسجلها في الوردية والمرتجعات وحركات المخزن المرتبطة بها نهائياً، مع إعادة الكميات المباعة للمخزون."
-        confirmLabel="نعم، احذف نهائياً"
+        title={`إلغاء الفاتورة #${deletingInvoice?.invoice_no ?? ""}؟`}
+        description="سيتم حفظ نسخة مراجعة كاملة من الفاتورة وبياناتها، ثم إلغاء سجلها النشط وعكس الكميات المتبقية والمرتجعات التالفة إلى المخزون. الفواتير القديمة التي لا تحتوي تفاصيل أصناف تُحفظ دون تخمين كميات غير معروفة."
+        confirmLabel="تأكيد الإلغاء"
         tone="danger"
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!deletingInvoice) return;
-          const res = deleteMockInvoiceCompletely(deletingInvoice.id);
-          if (res.ok) {
+          try {
+            const res = await runLocalStoreTransaction(() => {
+              const value = deleteMockInvoiceCompletely(
+                deletingInvoice.id,
+                staff?.fullName ?? "إدارة النظام",
+                "إلغاء من شاشة الفواتير",
+              );
+              if (!value.ok) throw new Error("تعذر إلغاء الفاتورة أو حفظ سجل المراجعة");
+              return value;
+            });
+            setCancelledVersion((version) => version + 1);
             void qc.invalidateQueries({ queryKey: ["invoices"] });
             void qc.invalidateQueries({ queryKey: ["products"] });
             void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
@@ -661,32 +755,45 @@ function InvoicesPage() {
             void qc.invalidateQueries({ queryKey: ["shift-sales"] });
             void qc.invalidateQueries({ queryKey: ["returns"] });
             toast.success(
-              `تم حذف الفاتورة #${deletingInvoice.invoice_no} بالكامل واسترجاع ${res.restoredItems} أصناف للمخزون`,
+              `تم إلغاء الفاتورة #${deletingInvoice.invoice_no} مع حفظ سجلها واسترجاع ${res.restoredItems} أصناف للمخزون`,
             );
-          } else {
-            toast.error("تعذر حذف الفاتورة");
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "تعذر اعتماد إلغاء الفاتورة");
+          } finally {
+            setDeletingInvoice(null);
           }
-          setDeletingInvoice(null);
         }}
       />
       <ConfirmDialog
         open={resetAllOpen}
         onOpenChange={setResetAllOpen}
-        title="تصفير جميع الفواتير نهائياً؟"
-        description="سيتم حذف كل الفواتير المسجلة ومبيعات الورديات والمرتجعات وحركات المخزن المرتبطة بها بالكامل. هذا الإجراء متاح للمالك فقط ولا يمكن التراجع عنه."
-        confirmLabel="نعم، صفّر جميع الفواتير"
+        title="إلغاء جميع الفواتير النشطة؟"
+        description="سيتم إلغاء كل الفواتير النشطة وعكس آثار المخزون، مع الاحتفاظ بنسخ مراجعة داخل سجل الفواتير الملغاة. هذا الإجراء متاح للمالك فقط."
+        confirmLabel="نعم، ألغِ جميع الفواتير"
         tone="danger"
-        onConfirm={() => {
-          const res = resetAllMockInvoices();
-          void qc.invalidateQueries({ queryKey: ["invoices"] });
-          void qc.invalidateQueries({ queryKey: ["financial-report"] });
-          void qc.invalidateQueries({ queryKey: ["today-sales"] });
-          void qc.invalidateQueries({ queryKey: ["pos-shift"] });
-          void qc.invalidateQueries({ queryKey: ["shift-sales"] });
-          void qc.invalidateQueries({ queryKey: ["returns"] });
-          void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
-          toast.success(`تم تصفير جميع الفواتير (${res.clearedInvoices} فاتورة)`);
-          setResetAllOpen(false);
+        onConfirm={async () => {
+          try {
+            const res = await runLocalStoreTransaction(() => {
+              const value = resetAllMockInvoices(staff?.fullName ?? "إدارة النظام");
+              if (value.failedInvoices > 0) {
+                throw new Error("تعذر حفظ سجل مراجعة إحدى الفواتير؛ لم يتم اعتماد أي إلغاء.");
+              }
+              return value;
+            });
+            setCancelledVersion((version) => version + 1);
+            void qc.invalidateQueries({ queryKey: ["invoices"] });
+            void qc.invalidateQueries({ queryKey: ["financial-report"] });
+            void qc.invalidateQueries({ queryKey: ["today-sales"] });
+            void qc.invalidateQueries({ queryKey: ["pos-shift"] });
+            void qc.invalidateQueries({ queryKey: ["shift-sales"] });
+            void qc.invalidateQueries({ queryKey: ["returns"] });
+            void qc.invalidateQueries({ queryKey: ["inventory-movements"] });
+            toast.success(`تم إلغاء جميع الفواتير النشطة وحفظ ${res.clearedInvoices} سجل مراجعة.`);
+          } catch (error) {
+            toast.error(error instanceof Error ? error.message : "تعذر اعتماد إلغاء جميع الفواتير");
+          } finally {
+            setResetAllOpen(false);
+          }
         }}
       />
     </div>

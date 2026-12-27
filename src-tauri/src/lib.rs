@@ -3,27 +3,27 @@ mod storage;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
-use tauri::{Manager, State, WindowEvent};
+use tauri::{Emitter, Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 struct AppState {
     storage: Arc<DesktopStorageManager>,
     pending_exit_count: Arc<AtomicUsize>,
+    pending_exit_state_known: Arc<AtomicBool>,
     allow_close_after_backup: Arc<AtomicBool>,
+    close_backup_in_progress: Arc<AtomicBool>,
+    desktop_ready: Arc<AtomicBool>,
+    storage_load_failed: Arc<AtomicBool>,
 }
 
 #[tauri::command]
-async fn load_store_data(
-    state: State<'_, AppState>,
-) -> Result<Option<HashMap<String, String>>, String> {
+async fn load_store_data(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.load_store_data())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -54,7 +54,7 @@ async fn get_backup_dir(state: State<'_, AppState>) -> Result<String, String> {
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -62,7 +62,7 @@ async fn open_backup_dir(state: State<'_, AppState>) -> Result<SaveResult, Strin
     let storage = Arc::clone(&state.storage);
     let dir = tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())??;
 
     #[cfg(target_os = "windows")]
     {
@@ -96,10 +96,9 @@ async fn choose_backup_dir(
 
     let path_str = folder_path.to_string();
     let storage = Arc::clone(&state.storage);
-    let resolved =
-        tauri::async_runtime::spawn_blocking(move || storage.set_backup_dir(path_str))
-            .await
-            .map_err(|e| e.to_string())??;
+    let resolved = tauri::async_runtime::spawn_blocking(move || storage.set_backup_dir(path_str))
+        .await
+        .map_err(|e| e.to_string())??;
 
     Ok(Some(resolved))
 }
@@ -109,7 +108,7 @@ async fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntry>, St
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.list_backups())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -144,10 +143,84 @@ async fn save_export_file(
 }
 
 #[tauri::command]
-fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
+fn set_pending_exit_state(state: State<'_, AppState>, pending_count: Option<usize>) {
+    if let Some(count) = pending_count {
+        state.pending_exit_count.store(count, Ordering::SeqCst);
+        state.pending_exit_state_known.store(true, Ordering::SeqCst);
+    } else {
+        state
+            .pending_exit_state_known
+            .store(false, Ordering::SeqCst);
+    }
+}
+
+#[tauri::command]
+fn mark_desktop_ready(state: State<'_, AppState>) {
+    state.desktop_ready.store(true, Ordering::SeqCst);
+    state.storage_load_failed.store(false, Ordering::SeqCst);
+}
+
+#[tauri::command]
+fn mark_desktop_load_failed(state: State<'_, AppState>) {
+    state.desktop_ready.store(false, Ordering::SeqCst);
+    state.storage_load_failed.store(true, Ordering::SeqCst);
+}
+
+/// Allows the window to close only after the frontend has flushed its latest snapshot
+/// and verified a final backup.
+#[tauri::command]
+fn complete_app_close(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if state.storage_load_failed.load(Ordering::SeqCst)
+        || !state.desktop_ready.load(Ordering::SeqCst)
+    {
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
+        return Err("لا يمكن إغلاق التطبيق قبل اكتمال تحميل قاعدة البيانات المحلية.".to_string());
+    }
+
+    if !state.pending_exit_state_known.load(Ordering::SeqCst) {
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
+        return Err(
+            "تعذر التحقق من الفواتير المعلقة. انتظر اكتمال تحميل بيانات الوردية ثم حاول مرة أخرى."
+                .to_string(),
+        );
+    }
+
+    let pending = state.pending_exit_count.load(Ordering::SeqCst);
+    if pending > 0 {
+        state
+            .close_backup_in_progress
+            .store(false, Ordering::SeqCst);
+        return Err(format!(
+            "تم إيقاف الإغلاق لوجود {} فاتورة معلقة. أغلق الفواتير المعلقة ثم حاول مرة أخرى.",
+            pending
+        ));
+    }
+
+    state.allow_close_after_backup.store(true, Ordering::SeqCst);
+    window.close().map_err(|error| {
+        state
+            .allow_close_after_backup
+            .store(false, Ordering::SeqCst);
+        format!("تعذر إغلاق نافذة التطبيق بعد النسخ الاحتياطي: {error}")
+    })
+}
+
+/// Resets the close handshake when persistence or backup verification fails.
+#[tauri::command]
+fn cancel_app_close(state: State<'_, AppState>) {
     state
-        .pending_exit_count
-        .store(pending_count, Ordering::Relaxed);
+        .close_backup_in_progress
+        .store(false, Ordering::SeqCst);
+    state
+        .allow_close_after_backup
+        .store(false, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -171,19 +244,35 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let app_data_dir = app
-                .path()
-                .app_data_dir()
-                .expect("failed to resolve app data directory");
+            let app_data_dir = app.path().app_data_dir().map_err(|error| {
+                std::io::Error::other(format!(
+                    "تعذر تحديد مجلد بيانات LIV Cashier: {error}"
+                ))
+            })?;
 
-            let storage = Arc::new(DesktopStorageManager::new(app_data_dir));
+            let storage = Arc::new(
+                DesktopStorageManager::new(app_data_dir).map_err(|error| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        format!("تعذر تهيئة قاعدة بيانات LIV Cashier: {error}"),
+                    )
+                })?,
+            );
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
+            let pending_exit_state_known = Arc::new(AtomicBool::new(false));
             let allow_close_after_backup = Arc::new(AtomicBool::new(false));
+            let close_backup_in_progress = Arc::new(AtomicBool::new(false));
+            let desktop_ready = Arc::new(AtomicBool::new(false));
+            let storage_load_failed = Arc::new(AtomicBool::new(false));
 
             app.manage(AppState {
                 storage,
                 pending_exit_count,
+                pending_exit_state_known,
                 allow_close_after_backup,
+                close_backup_in_progress,
+                desktop_ready,
+                storage_load_failed,
             });
 
 
@@ -193,23 +282,59 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
 
-                // The second close request is allowed only after the final backup
-                // has been written and verified successfully.
-                if state.allow_close_after_backup.swap(false, Ordering::SeqCst) {
+                // If the database could not be hydrated, allow the user to close the
+                // diagnostic screen without writing an empty snapshot over the database.
+                if state.storage_load_failed.load(Ordering::SeqCst) {
                     return;
                 }
 
-                let pending = state.pending_exit_count.load(Ordering::Relaxed);
+                // Never snapshot localStorage while the initial disk hydration is pending.
+                if !state.desktop_ready.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message("ما زال البرنامج يحمّل قاعدة البيانات المحلية. انتظر ظهور الشاشة الرئيسية ثم أغلق التطبيق.")
+                        .title("تحميل بيانات LIV Cashier")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCustom("موافق".to_string()))
+                        .show(|_| {});
+                    return;
+                }
+
+                // The second close request is allowed only after a frontend-confirmed
+                // SQLite save and a read-back-verified final backup.
+                if state.allow_close_after_backup.swap(false, Ordering::SeqCst) {
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    return;
+                }
+
+                if !state.pending_exit_state_known.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message("لم يكتمل التحقق من الفواتير المعلقة بعد. انتظر تحميل بيانات الوردية ثم حاول الإغلاق مرة أخرى.")
+                        .title("تعذر التحقق من حالة نقطة البيع")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCustom("موافق".to_string()))
+                        .show(|_| {});
+                    return;
+                }
+
+                let pending = state.pending_exit_count.load(Ordering::SeqCst);
                 if pending > 0 {
                     api.prevent_close();
-                    let msg = format!(
-                        "يوجد {} فاتورة معلقة أو إجراء غير مكتمل في نقطة البيع.\nيرجى استئناف الفواتير المعلقة أو حسمها وإغلاق الوردية قبل إغلاق التطبيق.",
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    let message = format!(
+                        "يوجد {} فاتورة معلقة أو إجراء غير مكتمل في نقطة البيع.\\nيرجى استئناف الفواتير المعلقة أو حسمها وإغلاق الوردية قبل إغلاق التطبيق.",
                         pending
                     );
                     window
                         .app_handle()
                         .dialog()
-                        .message(msg)
+                        .message(message)
                         .title("لا يمكن إغلاق النظام حالياً")
                         .kind(MessageDialogKind::Warning)
                         .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
@@ -217,42 +342,26 @@ pub fn run() {
                     return;
                 }
 
-                // Keep the window open until the current SQLite snapshot has been
-                // backed up and read-back verification has succeeded.
                 api.prevent_close();
-                let storage = Arc::clone(&state.storage);
-                let allow_close = Arc::clone(&state.allow_close_after_backup);
-                let closing_window = window.clone();
-                std::thread::spawn(move || {
-                    // Allow any debounced frontend-to-disk write already in flight to finish.
-                    thread::sleep(Duration::from_millis(750));
-                    let latest = storage.load_store_data().unwrap_or_default();
-                    let backup = storage.save_backup(latest, "manual".to_string());
+                if state.close_backup_in_progress.swap(true, Ordering::SeqCst) {
+                    return;
+                }
 
-                    if backup.ok {
-                        allow_close.store(true, Ordering::SeqCst);
-                        if closing_window.close().is_err() {
-                            allow_close.store(false, Ordering::SeqCst);
-                            closing_window
-                                .app_handle()
-                                .dialog()
-                                .message("تم حفظ النسخة الاحتياطية، لكن تعذر إغلاق نافذة التطبيق. يمكنك المحاولة مرة أخرى.")
-                                .title("تعذر إغلاق التطبيق")
-                                .kind(MessageDialogKind::Warning)
-                                .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
-                                .show(|_| {});
-                        }
-                    } else {
-                        closing_window
-                            .app_handle()
-                            .dialog()
-                            .message("تعذر إنشاء نسخة احتياطية مؤكدة. ظل التطبيق مفتوحاً حتى لا تفقد بياناتك. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.")
-                            .title("فشل النسخ الاحتياطي عند الإغلاق")
-                            .kind(MessageDialogKind::Error)
-                            .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
-                            .show(|_| {});
-                    }
-                });
+                // The frontend owns the freshest localStorage snapshot. Ask it to save
+                // that exact state and create the final backup before Rust closes.
+                if let Err(error) = window.emit("liv:prepare-close", ()) {
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message(format!(
+                            "تعذر بدء حفظ بيانات التطبيق قبل الإغلاق: {error}"
+                        ))
+                        .title("تعذر إغلاق التطبيق")
+                        .kind(MessageDialogKind::Error)
+                        .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                        .show(|_| {});
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -267,6 +376,10 @@ pub fn run() {
             delete_backup,
             save_export_file,
             set_pending_exit_state,
+            mark_desktop_ready,
+            mark_desktop_load_failed,
+            complete_app_close,
+            cancel_app_close,
             open_external
         ])
         .run(tauri::generate_context!())

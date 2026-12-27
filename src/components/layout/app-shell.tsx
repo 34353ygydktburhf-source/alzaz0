@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import {
   type ReactNode,
   Suspense,
@@ -21,7 +22,6 @@ import { categoriesQuery, productsQuery } from "@/lib/catalog";
 import {
   isDesktopApp,
   notifyDesktopPendingExit,
-  syncSnapshotToDesktopDiskSync,
   collectLocalStoreSnapshot,
   triggerDesktopBackup,
 } from "@/lib/desktop-bridge";
@@ -47,14 +47,36 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
   const roles = useMemo(() => staff?.roles ?? [], [staff?.roles]);
   const handleOpenSearch = useCallback(() => setSearchOpen(true), []);
-  const { data: heldSales = [] } = useQuery(heldSalesQuery);
+  const {
+    data: heldSales = [],
+    isLoading: heldSalesLoading,
+    isFetching: heldSalesFetching,
+    isError: heldSalesError,
+  } = useQuery(heldSalesQuery);
 
   // Sync pending held invoices to Tauri/Rust window close guard
   useEffect(() => {
-    notifyDesktopPendingExit(heldSales.length);
-  }, [heldSales.length]);
+    void notifyDesktopPendingExit(
+      heldSalesLoading || heldSalesFetching || heldSalesError ? null : heldSales.length,
+    ).catch(() => {
+      // Rust keeps the close guard in the unknown state if this synchronization fails.
+    });
+  }, [heldSales.length, heldSalesLoading, heldSalesFetching, heldSalesError]);
+
+  // Block new POS actions while the native close handler is saving the final snapshot.
+  useEffect(() => {
+    const onPreparing = () => setIsClosing(true);
+    const onCancelled = () => setIsClosing(false);
+    window.addEventListener("liv:close-preparing", onPreparing);
+    window.addEventListener("liv:close-cancelled", onCancelled);
+    return () => {
+      window.removeEventListener("liv:close-preparing", onPreparing);
+      window.removeEventListener("liv:close-cancelled", onCancelled);
+    };
+  }, []);
 
   // Desktop mode: create a baseline backup only when none exists; later backups
   // run every 35 minutes only when local data has changed.
@@ -65,11 +87,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         .listBackups()
         .then((list) => {
           if (list.length === 0) {
-            void triggerDesktopBackup("periodic");
+            void triggerDesktopBackup("periodic").then((result) => {
+              if (!result.ok) {
+                toast.error("تعذر إنشاء النسخة الاحتياطية الأولى. راجع مجلد النسخ الاحتياطي.");
+              }
+            });
           }
         })
-        .catch(() => {
-          // ignore
+        .catch((error) => {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "تعذر الوصول إلى مجلد النسخ الاحتياطي المحدد.",
+          );
         });
     }
     const getSnapshotSig = () => {
@@ -85,18 +115,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         const currentSig = getSnapshotSig();
         if (!currentSig || currentSig === lastBackupSig) return;
         void triggerDesktopBackup("periodic").then((result) => {
-          if (result.ok) lastBackupSig = currentSig;
+          if (result.ok) {
+            lastBackupSig = currentSig;
+          } else {
+            toast.error("تعذر إنشاء النسخة الاحتياطية الدورية. راجع مجلد النسخ الاحتياطي.");
+          }
         });
       },
       35 * 60 * 1000,
     );
-    const onUnload = () => {
-      syncSnapshotToDesktopDiskSync();
-    };
-    window.addEventListener("beforeunload", onUnload);
     return () => {
       window.clearInterval(periodic);
-      window.removeEventListener("beforeunload", onUnload);
     };
   }, []);
 
@@ -144,6 +173,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // Global POS shortcut.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isClosing) return;
       if (e.key === "F2") {
         e.preventDefault();
         void navigate({ to: "/pos" });
@@ -151,9 +181,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate]);
+  }, [navigate, isClosing]);
 
   return (
+    <>
       <SidebarProvider key={staff?.id ?? "guest"} open={open} onOpenChange={setOpen}>
         <MemoizedSidebar roles={roles} staff={staff} />
         <SidebarInset className="min-w-0 bg-background">
@@ -162,6 +193,23 @@ export function AppShell({ children }: { children: ReactNode }) {
         </SidebarInset>
         <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} roles={roles} />
         <FloatingCalculator />
-    </SidebarProvider>
+      </SidebarProvider>
+      {isClosing && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/90 p-6 backdrop-blur-sm"
+          role="status"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 text-center shadow-xl">
+            <div className="mx-auto mb-4 size-8 animate-spin rounded-full border-4 border-primary/20 border-t-primary" />
+            <h2 className="text-base font-black text-foreground">جارٍ حفظ بيانات النظام</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              يتم حفظ قاعدة البيانات وإنشاء نسخة احتياطية نهائية. لا تغلق التطبيق أو تفصل الجهاز الآن.
+            </p>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

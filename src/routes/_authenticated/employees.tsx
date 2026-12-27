@@ -163,7 +163,7 @@ export function EmployeesPage() {
     const nextStatus = item.status === "active" ? "inactive" : "active";
     try {
       const linkedAccount = localAuthEnabled ? getLocalAccountByEmail(item.email) : null;
-      if (linkedAccount) setLocalAccountActive(linkedAccount.id, nextStatus === "active");
+      if (linkedAccount) await setLocalAccountActive(linkedAccount.id, nextStatus === "active");
       persist(staffList.map((s) => (s.id === item.id ? { ...s, status: nextStatus } : s)));
       toast.success(
         nextStatus === "active" ? `تم تفعيل حساب ${item.name}` : `تم إيقاف حساب ${item.name}`,
@@ -181,7 +181,7 @@ export function EmployeesPage() {
     try {
       const linkedAccount = localAuthEnabled ? getLocalAccountByEmail(item.email) : null;
       if (linkedAccount) {
-        setLocalAccountActive(linkedAccount.id, false);
+        await setLocalAccountActive(linkedAccount.id, false);
         persist(staffList.map((s) => (s.id === item.id ? { ...s, status: "inactive" } : s)));
         toast.success(`تم إيقاف حساب ${item.name} مع الاحتفاظ بسجلاته السابقة`);
       } else {

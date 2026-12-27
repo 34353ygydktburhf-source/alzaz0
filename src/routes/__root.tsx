@@ -11,14 +11,12 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
-import { LivAiProvider } from "@/components/ai/liv-ai-context";
 import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
-import { isDesktopApp } from "@/lib/desktop-bridge";
+import { initialDesktopPendingExitState, isDesktopApp, notifyDesktopPendingExit } from "@/lib/desktop-bridge";
 import { shouldUseSupabase } from "@/lib/runtime-mode";
-import { subscribeMockAuth } from "@/lib/mock-auth";
+import { getStoredMockUser, subscribeMockAuth } from "@/lib/mock-auth";
 
 function NotFoundComponent() {
   return (
@@ -51,9 +49,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
       : typeof error === "string"
         ? error
         : "Unexpected error";
-  useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
 
   const handleCopyError = () => {
     const payload = [
@@ -164,6 +159,22 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    const syncDesktopCloseGuard = () => {
+      if (!isDesktopApp()) return;
+      let hasLocalSession = false;
+      try {
+        hasLocalSession = Boolean(getStoredMockUser());
+      } catch {
+        // No verified session means no active POS session can be closed from this screen.
+      }
+      void notifyDesktopPendingExit(initialDesktopPendingExitState(hasLocalSession)).catch(() => {
+        // The native guard remains fail-closed if the state update cannot be delivered.
+      });
+    };
+
+    // This runs on every route, including /auth where AppShell is not mounted.
+    syncDesktopCloseGuard();
+
     let unsubscribeSupabase: (() => void) | undefined;
     if (shouldUseSupabase()) {
       try {
@@ -178,6 +189,7 @@ function RootComponent() {
       }
     }
     const unsubscribeMock = subscribeMockAuth(() => {
+      syncDesktopCloseGuard();
       const nextStaff = getMockCurrentStaff();
       queryClient.setQueryData(currentStaffQuery.queryKey, nextStaff);
       void queryClient.invalidateQueries({ queryKey: ["pos-shift"] });
@@ -191,13 +203,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      {isDesktopApp() ? (
-        <LivAiProvider>
-          <Outlet />
-        </LivAiProvider>
-      ) : (
-        <Outlet />
-      )}
+      <Outlet />
       <Toaster />
     </QueryClientProvider>
   );

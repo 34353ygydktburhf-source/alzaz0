@@ -448,6 +448,8 @@ export function CloseShiftDialog({
 }) {
   const qc = useQueryClient();
   const [counted, setCounted] = useState("");
+  const [countedWallet, setCountedWallet] = useState("");
+  const [countedMachine, setCountedMachine] = useState("");
   const [notes, setNotes] = useState("");
   const byMethod = PAYMENT_METHODS.map((m) => ({
     m,
@@ -470,16 +472,43 @@ export function CloseShiftDialog({
     (Number(shift.opening_wallet) || 0) + walletSales + treasuryOps.walletDelta,
   );
   const closingMachine = round2((Number(shift.opening_machine) || 0) + treasuryOps.machineDelta);
+  const canReconcileWallet = shift.opening_wallet !== undefined;
+  const canReconcileMachine = shift.opening_machine !== undefined;
+  const walletDiff =
+    countedWallet === "" ? null : round2((Number(countedWallet) || 0) - closingWallet);
+  const machineDiff =
+    countedMachine === "" ? null : round2((Number(countedMachine) || 0) - closingMachine);
   const diff = counted === "" ? null : round2((Number(counted) || 0) - expected);
+  const reconciliationComplete =
+    (!canReconcileWallet || countedWallet !== "") &&
+    (!canReconcileMachine || countedMachine !== "");
   const hasPendingHeld = heldSales.length > 0;
 
   const close = useMutation({
-    mutationFn: () => closeShift(Number(counted) || 0, notes),
+    mutationFn: () =>
+      closeShift(
+        Number(counted) || 0,
+        notes,
+        canReconcileWallet ? Number(countedWallet) : undefined,
+        canReconcileMachine ? Number(countedMachine) : undefined,
+      ),
     onSuccess: (r) => {
+      const differences = [
+        { name: "الكاش", value: r.difference },
+        ...(r.wallet_difference !== undefined
+          ? [{ name: "المحفظة", value: r.wallet_difference }]
+          : []),
+        ...(r.machine_difference !== undefined
+          ? [{ name: "المكنة", value: r.machine_difference }]
+          : []),
+      ];
+      const mismatches = differences.filter((entry) => entry.value !== 0);
       toast.success(
-        r.difference === 0
-          ? "تم إغلاق الوردية — الصندوق مطابق"
-          : `تم إغلاق الوردية — ${r.difference > 0 ? "زيادة" : "عجز"} ${formatMoney(Math.abs(r.difference))}`,
+        mismatches.length === 0
+          ? "تم إغلاق الوردية — جميع الأرصدة مطابقة"
+          : `تم إغلاق الوردية — ${mismatches
+              .map((entry) => `${entry.name}: ${entry.value > 0 ? "زيادة" : "عجز"} ${formatMoney(Math.abs(entry.value))}`)
+              .join(" · ")}`,
       );
       void qc.invalidateQueries({ queryKey: ["pos-shift"] });
       onOpenChange(false);
@@ -492,7 +521,9 @@ export function CloseShiftDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>إغلاق الوردية</DialogTitle>
-          <DialogDescription>عُدّ النقدية في الدرج وأدخل المبلغ الفعلي.</DialogDescription>
+          <DialogDescription>
+            أدخل الرصيد الفعلي في الدرج، وطابق المحفظة والماكينة مع الرصيد المتوقع عند توفر بيانات الوردية المحلية.
+          </DialogDescription>
         </DialogHeader>
         <form
           className="grid gap-4"
@@ -502,7 +533,15 @@ export function CloseShiftDialog({
               toast.error("يجب اتخاذ إجراء للفواتير المعلقة قبل إغلاق الوردية");
               return;
             }
-            if (counted !== "") close.mutate();
+            if (counted === "") {
+              toast.error("أدخل النقدية الفعلية الموجودة في الدرج.");
+              return;
+            }
+            if (!reconciliationComplete) {
+              toast.error("أدخل الأرصدة الفعلية للمحفظة والماكينة قبل إغلاق الوردية.");
+              return;
+            }
+            close.mutate();
           }}
         >
           {hasPendingHeld && (
@@ -521,18 +560,22 @@ export function CloseShiftDialog({
                 <Money value={shift.opening_cash} />
               </dd>
             </div>
-            <div className="flex justify-between text-xs text-primary font-bold border-t border-border/50 pt-1.5">
-              <dt>الرصيد الحالي في المحفظة الإلكترونية</dt>
-              <dd>
-                <Money value={closingWallet} />
-              </dd>
-            </div>
-            <div className="flex justify-between text-xs text-amber-700 dark:text-amber-300 font-bold">
-              <dt>الرصيد الحالي في المكنة</dt>
-              <dd>
-                <Money value={closingMachine} />
-              </dd>
-            </div>
+            {canReconcileWallet && (
+              <div className="flex justify-between text-xs text-primary font-bold border-t border-border/50 pt-1.5">
+                <dt>الرصيد المتوقع في المحفظة الإلكترونية</dt>
+                <dd>
+                  <Money value={closingWallet} />
+                </dd>
+              </div>
+            )}
+            {canReconcileMachine && (
+              <div className="flex justify-between text-xs text-amber-700 dark:text-amber-300 font-bold">
+                <dt>الرصيد المتوقع في المكنة</dt>
+                <dd>
+                  <Money value={closingMachine} />
+                </dd>
+              </div>
+            )}
             {treasuryOps.totalFeeProfit > 0 && (
               <div className="flex justify-between text-xs text-emerald-700 dark:text-emerald-300 font-bold">
                 <dt>صافي أرباح العمولات (محفظة + مكنة)</dt>
@@ -589,6 +632,46 @@ export function CloseShiftDialog({
               <Money value={diff} tone="auto" />
             </div>
           )}
+          {canReconcileWallet && (
+            <>
+              <Field label="الرصيد الفعلي في المحفظة الإلكترونية">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={countedWallet}
+                  onChange={(e) => setCountedWallet(e.target.value)}
+                  placeholder={formatMoney(closingWallet)}
+                />
+              </Field>
+              {walletDiff !== null && (
+                <div className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
+                  <span>فرق المحفظة: {walletDiff === 0 ? "مطابق" : walletDiff > 0 ? "زيادة" : "عجز"}</span>
+                  <Money value={walletDiff} tone="auto" />
+                </div>
+              )}
+            </>
+          )}
+          {canReconcileMachine && (
+            <>
+              <Field label="الرصيد الفعلي في المكنة">
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={countedMachine}
+                  onChange={(e) => setCountedMachine(e.target.value)}
+                  placeholder={formatMoney(closingMachine)}
+                />
+              </Field>
+              {machineDiff !== null && (
+                <div className="flex items-center justify-between rounded-lg border border-border p-3 text-sm">
+                  <span>فرق المكنة: {machineDiff === 0 ? "مطابق" : machineDiff > 0 ? "زيادة" : "عجز"}</span>
+                  <Money value={machineDiff} tone="auto" />
+                </div>
+              )}
+            </>
+          )}
           <Field label="ملاحظات (اختياري)">
             <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
@@ -600,7 +683,7 @@ export function CloseShiftDialog({
               type="submit"
               variant="destructive"
               loading={close.isPending}
-              disabled={counted === "" || hasPendingHeld}
+              disabled={counted === "" || !reconciliationComplete || hasPendingHeld}
             >
               إغلاق الوردية
             </Button>

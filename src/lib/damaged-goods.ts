@@ -59,8 +59,8 @@ function saveDamagedGoods(list: DamagedItemRecord[]): void {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
     window.dispatchEvent(new CustomEvent(DAMAGED_GOODS_EVENT));
     void syncSnapshotToDesktopDisk();
-  } catch {
-    // ignore storage errors
+  } catch (error) {
+    throw new Error("تعذر حفظ سجل الهالك والتالف محليًا.", { cause: error });
   }
 }
 

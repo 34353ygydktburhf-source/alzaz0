@@ -32,8 +32,17 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Run Rust storage tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+
       - name: Install frontend dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Synchronize package and Tauri versions
+        run: npm run sync:version
 
       - name: Build Windows installer and create a draft release
         if: github.event_name != 'pull_request'
@@ -50,7 +59,7 @@ jobs:
 
       - name: Build Windows installer for pull request verification
         if: github.event_name == 'pull_request'
-        run: npm run tauri:build
+        run: npm run desktop:pack
 
       - name: Verify installer, install app, and check rendered window
         shell: pwsh
@@ -286,11 +295,50 @@ jobs:
             Remove-ItemProperty -Path $webViewPolicyKey -Name $appId -ErrorAction SilentlyContinue
           }
 
-      - name: Upload the actual Windows installer as a workflow artifact
+      - name: Package verified Windows installer and ZIP archive
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-tauri-windows-archives.ps1
+
+      - name: Attach verified Windows ZIP to draft release
+        if: github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const path = require("path");
+            const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const tag = `v${version}`;
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag
+            });
+            const zipPath = path.join("release", `LIV Cashier Setup ${version}-win.zip`);
+            if (!fs.existsSync(zipPath)) {
+              throw new Error(`Verified Windows ZIP is missing: ${zipPath}`);
+            }
+            const data = fs.readFileSync(zipPath);
+            await github.rest.repos.uploadReleaseAsset({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              release_id: release.id,
+              name: path.basename(zipPath),
+              data,
+              headers: {
+                "content-type": "application/zip",
+                "content-length": data.length
+              }
+            });
+            core.info(`Attached verified archive ${path.basename(zipPath)} to ${tag}.`);
+
+      - name: Upload the actual Windows installer and ZIP as workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LIV-Cashier-Windows-Installer
-          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            release/LIV Cashier Setup *.exe
+            release/LIV Cashier Setup *-win.zip
           if-no-files-found: error
           retention-days: 90
 

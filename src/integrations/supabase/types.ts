@@ -449,6 +449,7 @@ export type Database = {
           sale_id: string;
           unit: string;
           unit_price: number;
+          unit_cost: number | null;
         };
         Insert: {
           id?: string;
@@ -459,6 +460,7 @@ export type Database = {
           sale_id: string;
           unit?: string;
           unit_price: number;
+          unit_cost?: number | null;
         };
         Update: {
           id?: string;
@@ -469,6 +471,7 @@ export type Database = {
           sale_id?: string;
           unit?: string;
           unit_price?: number;
+          unit_cost?: number | null;
         };
         Relationships: [
           {

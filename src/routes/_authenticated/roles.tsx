@@ -56,10 +56,10 @@ const SECTION_META: Record<string, { icon: typeof ShoppingCart; tone: string }> 
 };
 
 export function RolesPage({ embedded = false }: { embedded?: boolean }) {
-  const { data: staff } = useCurrentStaff();
+  const { data: staff, isLoading, isError } = useCurrentStaff();
   const qc = useQueryClient();
-  const currentRole = staff?.roles[0] ?? "admin";
-  const isOwner = currentRole === "admin";
+  const currentRole: AppRole = staff?.roles[0] ?? "cashier";
+  const isOwner = Boolean(staff?.roles.includes("admin")) && !isLoading && !isError;
 
   const [perms, setPerms] = useState<RolePermissionMap>(() => getRolePermissions());
   const [selectedRole, setSelectedRole] = useState<"manager" | "cashier">("manager");
@@ -117,6 +117,26 @@ export function RolesPage({ embedded = false }: { embedded?: boolean }) {
   const cashierCount = PERMISSION_DEFINITIONS.filter((p) => perms.cashier[p.key]).length;
   const totalCount = PERMISSION_DEFINITIONS.length;
   const sections = Array.from(new Set(PERMISSION_DEFINITIONS.map((p) => p.section)));
+
+  if (isLoading) {
+    return (
+      <div className={cn(embedded ? "space-y-6" : "page-container space-y-6")}>
+        <Card className="p-6 text-center text-sm text-muted-foreground">جارٍ التحقق من صلاحيات الحساب...</Card>
+      </div>
+    );
+  }
+
+  if (isError || !staff || staff.roles.length === 0) {
+    return (
+      <div className={cn(embedded ? "space-y-6" : "page-container space-y-6")}>
+        <Card className="p-6 text-center space-y-2">
+          <ShieldAlert className="mx-auto size-7 text-warning" />
+          <h2 className="font-bold">تعذر التحقق من صلاحيات الحساب</h2>
+          <p className="text-sm text-muted-foreground">لن يتم عرض إعدادات الأدوار أو السماح بتعديلها حتى يتم التحقق من حساب مسجل.</p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className={cn(embedded ? "space-y-6" : "page-container space-y-6")}>

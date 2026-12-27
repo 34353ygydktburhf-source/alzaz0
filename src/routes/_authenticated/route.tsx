@@ -15,7 +15,10 @@ export const Route = createFileRoute("/_authenticated")({
     const mockUser = getStoredMockUser();
     if (mockUser) {
       const staff = getMockCurrentStaff();
-      if (staff && !canAccessPath(staff.roles, location.pathname)) {
+      if (!staff || staff.roles.length === 0) {
+        throw redirect({ to: "/auth", search: { redirect: location.href } });
+      }
+      if (!canAccessPath(staff.roles, location.pathname)) {
         const fallback = canAccessPath(staff.roles, "/pos") ? "/pos" : "/dashboard";
         throw redirect({ to: fallback });
       }
@@ -40,14 +43,18 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
-  const { data: staff } = useCurrentStaff();
+  const { data: staff, isLoading, isError } = useCurrentStaff();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const allowed = !staff || canAccessPath(staff.roles, pathname);
-  const fallback = staff && canAccessPath(staff.roles, "/pos") ? "/pos" : "/dashboard";
+  const allowed = !isLoading && !isError && staff !== null && staff !== undefined && staff.roles.length > 0 && canAccessPath(staff.roles, pathname);
+  const fallback = staff && canAccessPath(staff.roles, "/pos") ? "/pos" : "/auth";
 
   return (
     <AppShell>
-      {allowed ? (
+      {isLoading ? (
+        <div className="page-container flex min-h-[60vh] items-center justify-center">
+          <div role="status" className="surface-card p-6 text-sm text-muted-foreground">جارٍ التحقق من الحساب والصلاحيات...</div>
+        </div>
+      ) : allowed ? (
         <Outlet />
       ) : (
         <div className="page-container flex min-h-[60vh] items-center justify-center">
@@ -55,13 +62,14 @@ function AuthenticatedLayout() {
             <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-destructive-soft text-destructive">
               <ShieldAlert className="size-6" />
             </span>
-            <h1 className="text-title">غير مصرح لك بالوصول</h1>
+            <h1 className="text-title">{isError || !staff ? "تعذر التحقق من الحساب" : "غير مصرح لك بالوصول"}</h1>
             <p className="text-caption text-muted-foreground">
-              حسابك الحالي لا يملك صلاحية فتح هذه الشاشة. يمكنك العودة إلى نقطة البيع أو لوحة
-              التحكم.
+              {isError || !staff
+                ? "لم يتم تحميل هوية موظف موثوقة؛ تم إيقاف عرض صفحات النظام حفاظًا على الصلاحيات."
+                : "حسابك الحالي لا يملك صلاحية فتح هذه الشاشة."}
             </p>
             <Button asChild>
-              <Link to={fallback}>العودة للشاشة المتاحة</Link>
+              <Link to={fallback}>العودة إلى شاشة الدخول أو الشاشة المتاحة</Link>
             </Button>
           </div>
         </div>

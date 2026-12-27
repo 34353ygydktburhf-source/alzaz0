@@ -2,8 +2,6 @@ import { shortUnit } from "@/lib/format";
 import { saveExportedFile } from "@/lib/desktop-bridge";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import {
   AlertTriangle,
   Boxes,
@@ -153,13 +151,6 @@ function ProductsPage() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [snapshotTick, setSnapshotTick] = useState(0);
-
-  useRegisterAiContext({
-    module: "products",
-    pageTitle: "المنتجات",
-    selectedProductId: editing && editing !== "new" ? editing.id : null,
-    filters: { search, category, statusFilter, viewMode },
-  });
 
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
 
@@ -643,7 +634,7 @@ function ProductsPage() {
                   <TableRow
                     key={p.id}
                     className={cn(!p.is_active && "opacity-60")}
-                    {...livEntityProps("product", p.id)}
+
                   >
                     <TableCell className="font-semibold">
                       <div className="flex items-center gap-2.5">

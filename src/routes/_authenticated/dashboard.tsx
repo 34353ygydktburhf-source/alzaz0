@@ -1,8 +1,6 @@
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -41,6 +39,7 @@ import {
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
 import { StatCard } from "@/components/app/stat-card";
+import { MetricInfo } from "@/components/app/metric-info";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -163,12 +162,6 @@ function DashboardPage() {
   });
   const [balanceExpanded, setBalanceExpanded] = useState(false);
 
-  useRegisterAiContext({
-    module: "dashboard",
-    pageTitle: "لوحة التحكم",
-    filters: { balanceExpanded, openShiftId: openShift?.id ?? null },
-  });
-
   const drawerCashSales = round2(
     shiftSales.filter((s) => s.payment_method === "cash").reduce((acc, s) => acc + s.total, 0),
   );
@@ -217,6 +210,15 @@ function DashboardPage() {
         }
       />
 
+      {canViewReports && todayReport && !todayReport.costHistoryComplete && (
+        <Card role="alert" className="border-warning/40 bg-warning/5 px-4 py-3">
+          <p className="text-sm font-bold text-warning">صافي الربح غير مكتمل</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            توجد {todayReport.uncostedCostLines} بنود بيع/مرتجع بلا تكلفة محفوظة وقت العملية، و{todayReport.unitemizedSales} فواتير قديمة بلا تفاصيل أصناف كاملة. لن نعرض الربح كرقم نهائي؛ راجع تفاصيل التنبيه في التقارير.
+          </p>
+        </Card>
+      )}
+
       {/* KPI Summary Cards — Balanced Hierarchy */}
       <div
         className={cn(
@@ -226,7 +228,7 @@ function DashboardPage() {
             : "lg:grid-cols-[minmax(0,1fr)_minmax(0,0.72fr)]",
         )}
       >
-        <div {...livEntityProps("statistic", "today-sales", "مبيعات اليوم")}>
+        <div>
           <StatCard
             label="مبيعات اليوم"
             value={<Money value={today?.total ?? 0} />}
@@ -235,17 +237,38 @@ function DashboardPage() {
             hint={
               today?.count ? `${formatNumber(today.count)} فاتورة اليوم` : "تظهر بعد أول عملية بيع"
             }
+            info={{
+              summary: "مجموع إجماليات فواتير البيع التي سُجلت من بداية اليوم حتى الآن.",
+              formula: "مبيعات اليوم = مجموع إجمالي الفواتير المسجلة اليوم.",
+              details: [
+                "يعتمد على قيمة الفاتورة بعد خصم خصم الفاتورة.",
+                "لا يطرح المرتجعات من هذا المؤشر؛ لذلك قد يختلف عن صافي المبيعات في التقارير.",
+                "تتحدد السجلات المعروضة بحسب صلاحيات المستخدم ومصدر البيانات.",
+              ],
+              example: "إذا سجل المحل 3 فواتير بقيم 100 و250 و150 جنيهًا، فمبيعات اليوم = 500 جنيه.",
+            }}
           />
         </div>
         {canViewReports && (
-          <div {...livEntityProps("statistic", "today-profit", "صافي ربح اليوم")}>
+          <div>
             <StatCard
               label="صافي ربح اليوم (تقديري)"
-              value={<Money value={todayReport?.netProfit ?? 0} />}
+              value={todayReport?.costHistoryComplete === false ? "غير مكتمل" : <Money value={todayReport?.netProfit ?? 0} />}
               icon={DollarSign}
               tone="success"
               loading={todayLoading}
-              hint={todayReport?.profitMargin ? `هامش ربح ${todayReport.profitMargin}%` : undefined}
+              hint={todayReport?.costHistoryComplete === false ? "تكلفة تاريخية ناقصة؛ راجع التقارير" : todayReport?.profitMargin ? `هامش ربح ${todayReport.profitMargin}%` : undefined}
+              info={{
+                summary: "تقدير لما تبقى من المبيعات بعد تكلفة البضاعة والمرتجعات والمصروفات والهالك، مع إضافة عمولات خدمات المحفظة والمكنة.",
+                formula: "صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسارة الهالك + عمولات الخدمات.",
+                details: [
+                  "المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.",
+                  "تُحتسب العمولة فقط كربح؛ قيمة خدمة الشحن نفسها ليست ربحًا.",
+                  "تُحفظ تكلفة الوحدة مع بند البيع. البنود القديمة التي لا تحتوي تكلفة تاريخية لا تُقدّر من تكلفة المنتج الحالية، ويظهر نقصها في تنبيه التقارير.",
+                ],
+                example: "مبيعات صافية 1,000 − تكلفة 650 + تكلفة مرتجع سليم 50 − مصروفات 100 = ربح تقديري 300 جنيه.",
+                note: "هذا تقدير تشغيلي وليس قائمة دخل محاسبية معتمدة؛ تتأثر دقته بتسجيل التكاليف والمصروفات والهالك بصورة صحيحة.",
+              }}
             />
           </div>
         )}
@@ -260,9 +283,18 @@ function DashboardPage() {
                   <p className="text-[11px] font-semibold text-muted-foreground truncate">
                     فواتير آخر 7 أيام
                   </p>
-                  <p className="text-lg font-black text-foreground num leading-tight">
-                    {weekReport ? formatNumber(weekReport.invoiceCount) : "—"}
-                  </p>
+                  <div className="flex items-center gap-1">
+                    <p className="text-lg font-black text-foreground num leading-tight">
+                      {weekReport ? formatNumber(weekReport.invoiceCount) : "—"}
+                    </p>
+                    <MetricInfo
+                      title="فواتير آخر 7 أيام"
+                      summary="عدد فواتير البيع المسجلة خلال اليوم الحالي والستة أيام السابقة."
+                      formula="عدد الفواتير = عدد سجلات البيع الواقعة داخل الفترة المحددة."
+                      details={["لا يمثل عدد العملاء؛ فقد يشتري العميل أكثر من مرة.", "لا تُحسب المرتجعات كفاتورة بيع جديدة."]}
+                      example="إذا سُجلت 25 فاتورة خلال آخر سبعة أيام، فالمؤشر يعرض 25 فاتورة."
+                    />
+                  </div>
                 </div>
               </div>
               <Link
@@ -309,10 +341,23 @@ function DashboardPage() {
             </span>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-muted-foreground">
-                  {openShift
-                    ? "الرصيد الفعلي في الدرج الآن (نقدي فقط)"
-                    : "النقدي المسجل اليوم (الدرج)"}
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-muted-foreground">
+                  <span>
+                    {openShift
+                      ? "الرصيد الفعلي في الدرج الآن (نقدي فقط)"
+                      : "النقدي المسجل اليوم (الدرج)"}
+                  </span>
+                  <MetricInfo
+                    title="رصيد الدرج النقدي"
+                    summary="المبلغ النقدي المتوقع وجوده فعليًا في درج المحل، وليس رصيد المحفظة أو المكنة."
+                    formula="رصيد الدرج = رصيد بداية الوردية + مبيعات الكاش + التحصيلات النقدية − المرتجعات والمصروفات والمدفوعات النقدية + أثر عمليات المحفظة والمكنة النقدي."
+                    details={[
+                      "المحفظة الإلكترونية ورصيد المكنة لا يدخلان ضمن هذا الرقم.",
+                      "حركات تحويل المحفظة والمكنة تؤثر فقط بالجزء النقدي الذي دخل الدرج أو خرج منه.",
+                      "عند عدم وجود وردية مفتوحة، يعرض المؤشر صافي مبيعات الكاش المسجل اليوم.",
+                    ]}
+                    note="هذا رصيد متوقع من الحركات المسجلة؛ المطابقة النهائية تتطلب عدّ النقد الفعلي عند إغلاق الوردية."
+                  />
                 </span>
                 {openShift && (
                   <Badge variant="success" className="text-[10px] px-2 py-0">
@@ -332,13 +377,23 @@ function DashboardPage() {
           <div className="flex flex-wrap items-center gap-3">
             <div
               className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 py-2.5 text-end"
-              {...livEntityProps("statistic", "today-net-profit")}
             >
-              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 block">
-                إجمالي ربح اليوم (كل القنوات)
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span>إجمالي ربح اليوم (كل القنوات)</span>
+                <MetricInfo
+                  title="إجمالي ربح اليوم"
+                  summary="صافي الربح التقديري من جميع قنوات الدفع خلال اليوم، وليس النقد الموجود في الدرج."
+                  formula="صافي المبيعات − تكلفة البضاعة + تكلفة المرتجعات السليمة المستردة − المصروفات − خسائر الهالك + عمولات المحفظة والمكنة."
+                  details={[
+                    "قيمة خدمة الشحن أو التحويل ليست ربحًا؛ العمولة فقط تُضاف للربح.",
+                    "المرتجع التالف لا يعيد تكلفة البضاعة إلى الربح.",
+                    "تختلف دقة التكلفة بين الوضع المحلي ومسار Supabase عند عدم وجود تكلفة تاريخية محفوظة.",
+                  ]}
+                  note="رقم تقديري يعتمد على تسجيل تكلفة الشراء والمصروفات والهالك بصورة صحيحة."
+                />
               </span>
               <span className="text-lg font-black text-emerald-700 dark:text-emerald-300 num">
-                <Money value={todayReport?.netProfit ?? 0} />
+                {todayReport?.costHistoryComplete === false ? "غير مكتمل" : <Money value={todayReport?.netProfit ?? 0} />}
               </span>
             </div>
             <Button
@@ -401,8 +456,20 @@ function DashboardPage() {
                           <Icon className="size-4" />
                         </span>
                         <div>
-                          <span className={cn("text-xs font-extrabold block", st.textClass)}>
-                            {ch.label}
+                          <span className="inline-flex items-center gap-1">
+                            <span className={cn("text-xs font-extrabold", st.textClass)}>
+                              {ch.label}
+                            </span>
+                            <MetricInfo
+                              title={`حساب قناة ${ch.label}`}
+                              summary="صافي قيمة المبيعات المحصلة من وسيلة الدفع هذه، والربح الإجمالي المقدر المرتبط بفواتيرها."
+                              formula="الدخل = فواتير هذه الوسيلة − مرتجعاتها. الربح = صافي الدخل − تكلفة بضاعة فواتيرها + تكلفة المرتجعات السليمة المستردة."
+                              details={[
+                                "هذا ربح إجمالي حسب قناة الدفع قبل توزيع المصروفات العامة وخسائر الهالك وعمولات الخدمات المنفصلة.",
+                                "عدد العمليات يعبر عن فواتير البيع، وليس عدد التحويلات البنكية أو حركات الخزينة.",
+                              ]}
+                              example="دخل صافٍ 1,000 جنيه − تكلفة 700 جنيه + تكلفة مرتجع سليم 50 جنيهًا = ربح قناة 350 جنيهًا."
+                            />
                           </span>
                           <span className="text-[10px] text-muted-foreground num">
                             {ch.count} عملية

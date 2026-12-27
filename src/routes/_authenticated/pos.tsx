@@ -8,7 +8,12 @@ import { getMockReturns } from "@/lib/mock-data";
 import { getMockExpenses } from "@/lib/mock-data";
 import { getMockCustomerPayments, getMockSupplierPayments } from "@/lib/mock-data";
 import { formatMoney } from "@/lib/format";
-import { MachineTransactionDialog, QuickTreasuryEntryDialog, WalletTransferDialog } from "@/components/pos/treasury-dialogs";
+import {
+  MachineTransactionDialog,
+  QuickTreasuryEntryDialog,
+  TreasuryHistoryDialog,
+  WalletTransferDialog,
+} from "@/components/pos/treasury-dialogs";
 import { computeShiftTreasurySummary } from "@/lib/treasury";
 import { getStoredCategoryIcon } from "@/lib/product-icons";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -34,6 +39,7 @@ import {
   RotateCcw,
   Scale,
   Banknote,
+  History,
   Wallet,
   Smartphone,
   Landmark,
@@ -52,6 +58,7 @@ import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
+import { MetricInfo } from "@/components/app/metric-info";
 import { PageHeader } from "@/components/app/page-header";
 import { ADD_TO_POS_CART_EVENT } from "@/components/layout/command-palette";
 import { CashDrawerDialog } from "@/components/pos/cash-drawer-dialog";
@@ -318,6 +325,7 @@ function Register({ shift }: { shift: Shift }) {
   const { data: sales = [] } = useQuery(shiftSalesQuery(shift.id));
   const { data: heldSales = [] } = useQuery(heldSalesQuery);
   const roles = staff?.roles ?? [];
+  const canManageExpenses = hasRolePermission(roles, "manage_expenses");
   const cartKey = `liv-pos-cart:${staff?.id ?? "anon"}`;
 
   const { state: sidebarState, toggleSidebar } = useSidebar();
@@ -327,6 +335,7 @@ function Register({ shift }: { shift: Shift }) {
   const [treasuryDialog, setTreasuryDialog] = useState<null | "wallet" | "machine" | "entry">(null);
   const [quickOpsTab, setQuickOpsTab] = useState<QuickOperationTab | null>(null);
   const [treasuryVersion, setTreasuryVersion] = useState(0);
+  const [treasuryHistoryOpen, setTreasuryHistoryOpen] = useState(false);
   const [pinnedCats, setPinnedCats] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -933,6 +942,16 @@ function Register({ shift }: { shift: Shift }) {
                 <span className="text-muted-foreground font-semibold">المحفظة</span>
                 <Money value={liveWallet} className="text-xs font-bold text-foreground" />
               </button>
+              <MetricInfo
+                title="رصيد المحفظة"
+                summary="الرصيد المسجل داخل المحفظة الإلكترونية خلال الوردية الحالية."
+                formula="رصيد المحفظة = رصيد بداية الوردية + تحصيلات المحفظة − التحويلات المرسلة للعميل + التحويلات المستلمة من العميل والعمولات."
+                details={[
+                  "استلام العميل على المحفظة يزيد رصيدها ويخصم ما تم دفعه له نقدًا من الدرج.",
+                  "إرسال مبلغ من المحفظة للعميل يخصم المبلغ من الرصيد ويزيد الكاش المحصل.",
+                  "يجب مطابقة هذا الرصيد مع الرصيد الفعلي في تطبيق المحفظة.",
+                ]}
+              />
               <button
                 type="button"
                 onClick={() => setTreasuryDialog("machine")}
@@ -943,6 +962,25 @@ function Register({ shift }: { shift: Shift }) {
                 <span className="text-muted-foreground font-semibold">المكنة</span>
                 <Money value={liveMachine} className="text-xs font-bold text-foreground" />
               </button>
+              <button
+                type="button"
+                onClick={() => setTreasuryHistoryOpen(true)}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-foreground transition-colors hover:bg-accent"
+                title="سجل حركات الخزينة والماكينة"
+              >
+                <History className="size-3.5" />
+                <span>السجل</span>
+              </button>
+              <MetricInfo
+                title="رصيد المكنة"
+                summary="الرصيد المتاح المسجل لخدمات الشحن ودفع الفواتير."
+                formula="رصيد المكنة = رصيد بداية الوردية + التغذية من الدرج أو الإيداع الخارجي − قيمة الخدمات المنفذة − المصروفات المسجلة على المكنة."
+                details={[
+                  "قيمة كل معاملة تخصم من رصيد المكنة، بينما المبلغ المحصل والعمولة يدخلان في درج الكاش حسب نوع الخدمة.",
+                  "العمولة فقط تُحسب ربحًا؛ مبلغ الخدمة الأساسي ليس ربحًا.",
+                  "يُطابق الرقم مع الرصيد الفعلي في حساب المكنة لدى مزود الخدمة.",
+                ]}
+              />
 
             </div>
           </div>
@@ -1008,14 +1046,31 @@ function Register({ shift }: { shift: Shift }) {
             <div className="flex items-center gap-2">
               <div className="flex items-center gap-2">
                 <div className="rounded-xl border border-border bg-surface-subtle px-3 py-1 text-xs">
-                  <span className="text-muted-foreground block text-[10px]">عهدة البداية</span>
+                  <span className="inline-flex items-center gap-1 text-muted-foreground text-[10px]">
+                    <span>عهدة البداية</span>
+                    <MetricInfo
+                      title="عهدة بداية الوردية"
+                      summary="النقد الذي استلمه الكاشير في الدرج عند بدء الوردية."
+                      formula="عهدة البداية = القيمة التي أدخلها المسؤول عند فتح الوردية."
+                      note="ليست مبيعات ولا ربحًا؛ إنها رصيد نقدي افتتاحي تتم مطابقته عند إغلاق الوردية."
+                    />
+                  </span>
                   <span className="font-bold text-foreground num">
                     <Money value={shift.opening_cash} />
                   </span>
                 </div>
                 <div className="rounded-xl border border-border bg-surface-subtle px-3 py-1 text-xs">
-                  <span className="text-muted-foreground block text-[10px]">
-                    مبيعات اليوم ({formatNumber(sales.length)} فاتورة)
+                  <span className="inline-flex items-center gap-1 text-muted-foreground text-[10px]">
+                    <span>مبيعات الوردية ({formatNumber(sales.length)} فاتورة)</span>
+                    <MetricInfo
+                      title="مبيعات الوردية"
+                      summary="قيمة فواتير البيع المسجلة على الوردية المفتوحة حاليًا."
+                      formula="مبيعات الوردية = مجموع إجمالي فواتير الوردية بعد خصم خصم الفاتورة وقبل طرح المرتجعات."
+                      details={[
+                        "لا تشمل حركات الخزينة مثل تغذية المكنة أو تحويل المحفظة.",
+                        "المرتجعات تُعرض وتُخصم بشكل مستقل عند حساب صافي المستحقات.",
+                      ]}
+                    />
                   </span>
                   <span className="font-bold text-primary num">
                     <Money value={shiftTotal} />
@@ -1676,6 +1731,13 @@ function Register({ shift }: { shift: Shift }) {
           onAdd={handleAddQuickItem}
         />
       )}
+      <TreasuryHistoryDialog
+        open={treasuryHistoryOpen}
+        onOpenChange={setTreasuryHistoryOpen}
+        canVoid={canManageExpenses}
+        actorName={staff?.fullName ?? "إدارة النظام"}
+        onSaved={refreshTreasury}
+      />
       <MachineTransactionDialog
         open={treasuryDialog === "machine"}
         onOpenChange={(o) => !o && setTreasuryDialog(null)}
@@ -1683,6 +1745,7 @@ function Register({ shift }: { shift: Shift }) {
         currentCash={liveCash}
         currentWallet={liveWallet}
         currentMachine={liveMachine}
+        cashierName={staff?.fullName ?? "الكاشير"}
         onSaved={refreshTreasury}
       />
       {dialog === "close" && (
@@ -1701,9 +1764,10 @@ function Register({ shift }: { shift: Shift }) {
         currentCash={liveCash}
         currentWallet={liveWallet}
         currentMachine={liveMachine}
+        cashierName={staff?.fullName ?? "الكاشير"}
         onAddQuickItem={handleAddQuickItem}
         onSaved={refreshTreasury}
-        canManageExpenses={hasRolePermission(staff?.roles ?? [], "manage_expenses")}
+        canManageExpenses={canManageExpenses}
       />
       <CashDrawerDialog
         open={drawerDetailsOpen}

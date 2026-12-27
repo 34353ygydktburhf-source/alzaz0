@@ -20,8 +20,6 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
-import { livEntityProps } from "@/lib/ai/lens";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Field } from "@/components/app/field";
@@ -127,44 +125,6 @@ interface InventorySnapshotData {
 function InventoryPage() {
   const qc = useQueryClient();
   const { data: products } = useSuspenseQuery(productsQuery);
-  useRegisterAiContext({ module: "inventory", pageTitle: "المخزون" });
-  const { data: movements } = useSuspenseQuery(movementsQuery);
-  const { data: staff } = useSuspenseQuery(currentStaffQuery);
-  const canEdit = canManageCatalog(staff?.roles ?? []);
-
-  const [search, setSearch] = useState("");
-  const [onlyAlerts, setOnlyAlerts] = useState(false);
-  const [moveSearch, setMoveSearch] = useState("");
-  const [moveTypeFilter, setMoveTypeFilter] = useState<"all" | MovementType>("all");
-  const [target, setTarget] = useState<Product | null>(null);
-  const [splitTarget, setSplitTarget] = useState<Product | null>(null);
-  const [, setSplitTick] = useState(0);
-
-  useEffect(() => {
-    const onUpdate = () => setSplitTick((t) => t + 1);
-    window.addEventListener(STOCK_LOCATIONS_EVENT, onUpdate);
-    return () => window.removeEventListener(STOCK_LOCATIONS_EVENT, onUpdate);
-  }, []);
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
-  const [snapshotTick, setSnapshotTick] = useState(0);
-
-  const names = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
-  const low = products.filter((p) => stockStatus(p.stock, p.min_stock) === "low").length;
-  const out = products.filter((p) => stockStatus(p.stock, p.min_stock) === "out").length;
-  const value = products.reduce((s, p) => s + Math.max(p.stock, 0) * p.cost, 0);
-
-  const savedSnapshot = useMemo(
-    () => getSectionSnapshot<InventorySnapshotData>("inventory"),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snapshotTick],
-  );
-
-  const rows = products.filter((p) => {
-    const q = search.trim().toLowerCase();
-    const m = !q || p.name.toLowerCase().includes(q) || (p.barcode ?? "").toLowerCase().includes(q);
-    return m && (!onlyAlerts || stockStatus(p.stock, p.min_stock) !== "ok");
-  });
-
   const filteredMovements = useMemo(() => {
     const q = moveSearch.trim().toLowerCase();
     return movements.filter((m) => {
@@ -522,7 +482,7 @@ function InventoryPage() {
                     const s = stockStatus(split.totalStock, p.min_stock);
                     const iconMeta = resolveProductIcon(p.name, p.id);
                     return (
-                      <TableRow key={p.id} {...livEntityProps("stock-quantity", p.id)}>
+                      <TableRow key={p.id}>
                         <TableCell className="font-semibold">
                           <div className="flex items-center gap-2.5">
                             <div

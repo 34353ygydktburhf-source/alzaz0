@@ -19,9 +19,7 @@ import {
 import { useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
 
-import { useRegisterAiContext } from "@/components/ai/liv-ai-context";
 import { EmptyState } from "@/components/app/empty-state";
-import { livEntityProps } from "@/lib/ai/lens";
 import { Field } from "@/components/app/field";
 import { Money } from "@/components/app/money";
 import { PageHeader } from "@/components/app/page-header";
@@ -111,13 +109,6 @@ function CustomersPage() {
   const [filter, setFilter] = useState("all");
   const [editing, setEditing] = useState<CustomerSummary | "new" | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
-
-  useRegisterAiContext({
-    module: "customers",
-    pageTitle: "العملاء",
-    selectedCustomerId: viewing,
-    filters: { search, filter },
-  });
 
   const q = search.trim().toLowerCase();
   const filtered = customers.filter(
@@ -238,7 +229,7 @@ function CustomersPage() {
                     key={c.id}
                     className="cursor-pointer"
                     onClick={() => setViewing(c.id)}
-                    {...livEntityProps("customer", c.id)}
+
                   >
                     <TableCell className="font-bold text-foreground">
                       <div className="flex items-center gap-2.5">
