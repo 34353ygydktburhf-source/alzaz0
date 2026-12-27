@@ -12,7 +12,8 @@ import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "@fontsource/ibm-plex-sans-arabic/700.css";
 import "./styles.css";
 
-import { hydrateFromDesktopDisk, initTauriDesktopBridge } from "./lib/desktop-bridge";
+import { hydrateFromDesktopDisk, initTauriDesktopBridge, notifyDesktopPendingExit } from "./lib/desktop-bridge";
+import { getStoredMockUser } from "./lib/mock-auth";
 import { initAppTheme } from "./lib/theme";
 import { routeTree } from "./routeTree.gen";
 
@@ -93,6 +94,18 @@ async function bootstrapDesktop() {
   try {
     await initTauriDesktopBridge();
     await hydrateFromDesktopDisk();
+
+    // The auth page does not mount AppShell. Initialise the native close guard
+    // before marking the desktop ready so an unauthenticated first-run screen
+    // can be closed normally, while an existing signed-in session stays guarded
+    // until AppShell finishes loading held-sale state.
+    let hasLocalSession = false;
+    try {
+      hasLocalSession = Boolean(getStoredMockUser());
+    } catch {
+      // A corrupt/unknown local session is not an active cashier session.
+    }
+    await notifyDesktopPendingExit(hasLocalSession ? null : 0);
     await window.livDesktop?.markDesktopReady();
   } catch (error) {
     try {

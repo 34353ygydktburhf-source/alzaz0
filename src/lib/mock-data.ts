@@ -9,6 +9,224 @@ import type { InvoiceDetails, ReturnResult, ReturnRow } from "./sales-data";
 
 const round3 = (value: number) => Math.round(value * 1000) / 1000;
 
+type StoredRecord = Record<string, unknown>;
+
+function asStoredRecord(value: unknown): StoredRecord | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as StoredRecord)
+    : null;
+}
+
+function firstStoredString(record: StoredRecord, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
+}
+
+function firstStoredNumber(record: StoredRecord, keys: string[]): number | undefined {
+  for (const key of keys) {
+    const value = record[key];
+    const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
+function storedPaymentMethod(value: unknown): PaymentMethod {
+  const candidate = String(value ?? "");
+  const aliases: Record<string, PaymentMethod> = {
+    cash: "cash",
+    card: "card",
+    wallet: "wallet",
+    instapay: "instapay",
+    transfer: "transfer",
+    credit: "credit",
+    deferred: "credit",
+    "آجل": "credit",
+    نقدي: "cash",
+    "نقداً": "cash",
+    "بطاقة": "card",
+    "محفظة": "wallet",
+    "انستا باي": "instapay",
+    "إنستا باي": "instapay",
+    تحويل: "transfer",
+  };
+  const method = aliases[candidate.toLowerCase()];
+  if (!method) {
+    throw new Error(`طريقة الدفع في إحدى الفواتير القديمة غير معروفة: ${candidate || "فارغة"}.`);
+  }
+  return method;
+}
+
+function normalizeStoredInvoice(value: unknown, index: number): { invoice: InvoiceDetails; migrated: boolean } {
+  const top = asStoredRecord(value);
+  if (!top) {
+    throw new Error(`سجل الفاتورة رقم ${index + 1} في النسخة الاحتياطية ليس كائن بيانات صالحًا.`);
+  }
+
+  const wrapped = asStoredRecord(top.invoice) ?? top;
+  const sale =
+    asStoredRecord(wrapped.sale) ??
+    asStoredRecord(wrapped.sale_data) ??
+    asStoredRecord(wrapped.saleData) ??
+    wrapped;
+
+  const invoiceNo = firstStoredNumber(sale, ["invoice_no", "invoiceNo", "number"]) ??
+    firstStoredNumber(wrapped, ["invoice_no", "invoiceNo", "number"]);
+  if (invoiceNo === undefined || invoiceNo <= 0) {
+    throw new Error(`تعذر تحديد رقم الفاتورة في السجل القديم رقم ${index + 1}. لم يتم حذف أو استبدال بيانات النسخة.`);
+  }
+
+  const id =
+    firstStoredString(sale, ["id", "sale_id", "saleId"]) ??
+    firstStoredString(wrapped, ["id", "sale_id", "saleId"]) ??
+    `legacy-invoice-${invoiceNo}`;
+  const createdAt =
+    firstStoredString(sale, ["created_at", "createdAt", "date"]) ??
+    firstStoredString(wrapped, ["created_at", "createdAt", "date"]);
+  if (!createdAt || !Number.isFinite(Date.parse(createdAt))) {
+    throw new Error(`تاريخ الفاتورة #${invoiceNo} غير صالح في النسخة الاحتياطية القديمة.`);
+  }
+
+  const itemsValue = wrapped.items ?? wrapped.sale_items ?? wrapped.saleItems ?? wrapped.invoice_items;
+  if (itemsValue !== undefined && !Array.isArray(itemsValue)) {
+    throw new Error(`تفاصيل أصناف الفاتورة #${invoiceNo} ليست قائمة صالحة.`);
+  }
+  const items = ((itemsValue as unknown[] | undefined) ?? []).map((rawItem, itemIndex) => {
+    const item = asStoredRecord(rawItem);
+    if (!item) {
+      throw new Error(`أحد أصناف الفاتورة #${invoiceNo} غير صالح.`);
+    }
+    const quantity = firstStoredNumber(item, ["quantity", "qty"]) ?? 0;
+    const unitPrice = firstStoredNumber(item, ["unit_price", "unitPrice", "price"]) ?? 0;
+    const lineTotal = firstStoredNumber(item, ["line_total", "lineTotal", "total"]) ?? unitPrice * quantity;
+    const unitCost = firstStoredNumber(item, ["unit_cost", "unitCost", "cost"]);
+    return {
+      ...item,
+      id: firstStoredString(item, ["id", "sale_item_id", "saleItemId"]) ?? `${id}-item-${itemIndex + 1}`,
+      product_id: firstStoredString(item, ["product_id", "productId"]) ?? null,
+      product_name: firstStoredString(item, ["product_name", "productName", "name"]) ?? "صنف من نسخة قديمة",
+      unit: firstStoredString(item, ["unit"]) ?? "قطعة",
+      unit_price: unitPrice,
+      ...(unitCost !== undefined ? { unit_cost: unitCost } : {}),
+      batch_id: firstStoredString(item, ["batch_id", "batchId"]) ?? null,
+      quantity,
+      line_total: lineTotal,
+      returned_quantity: firstStoredNumber(item, ["returned_quantity", "returnedQuantity"]) ?? 0,
+    };
+  });
+
+  const returnsValue = wrapped.returns ?? wrapped.sale_returns ?? wrapped.saleReturns;
+  if (returnsValue !== undefined && !Array.isArray(returnsValue)) {
+    throw new Error(`مرتجعات الفاتورة #${invoiceNo} ليست قائمة صالحة.`);
+  }
+  const returns = ((returnsValue as unknown[] | undefined) ?? []).map((rawReturn, returnIndex) => {
+    const entry = asStoredRecord(rawReturn);
+    if (!entry) throw new Error(`أحد المرتجعات المرتبطة بالفاتورة #${invoiceNo} غير صالح.`);
+    const returnItemsValue = entry.items ?? entry.return_items ?? [];
+    if (!Array.isArray(returnItemsValue)) {
+      throw new Error(`أصناف المرتجع رقم ${returnIndex + 1} للفاتورة #${invoiceNo} غير صالحة.`);
+    }
+    return {
+      ...entry,
+      id: firstStoredString(entry, ["id", "return_id", "returnId"]) ?? `${id}-return-${returnIndex + 1}`,
+      return_no: firstStoredNumber(entry, ["return_no", "returnNo"]) ?? returnIndex + 1,
+      created_at: firstStoredString(entry, ["created_at", "createdAt"]) ?? createdAt,
+      total: firstStoredNumber(entry, ["total", "amount"]) ?? 0,
+      refund_method: storedPaymentMethod(entry.refund_method ?? entry.refundMethod ?? sale.payment_method),
+      reason: firstStoredString(entry, ["reason"]) ?? "",
+      cashier_name: firstStoredString(entry, ["cashier_name", "cashierName"]) ?? "",
+      items: (returnItemsValue as unknown[]).map((rawLine) => {
+        const line = asStoredRecord(rawLine);
+        if (!line) throw new Error(`صنف مرتجع غير صالح في الفاتورة #${invoiceNo}.`);
+        return {
+          sale_item_id: firstStoredString(line, ["sale_item_id", "saleItemId"]),
+          product_name: firstStoredString(line, ["product_name", "productName", "name"]) ?? "صنف",
+          quantity: firstStoredNumber(line, ["quantity", "qty"]) ?? 0,
+          refund_amount: firstStoredNumber(line, ["refund_amount", "refundAmount", "amount"]) ?? 0,
+        };
+      }),
+    };
+  });
+
+  const total =
+    firstStoredNumber(sale, ["total", "grand_total", "grandTotal"]) ??
+    items.reduce((sum, item) => sum + item.line_total, 0);
+  const refunded = firstStoredNumber(wrapped, ["refunded", "refunded_total", "refundedTotal"]) ??
+    returns.reduce((sum, entry) => sum + entry.total, 0);
+  const invoice: InvoiceDetails = {
+    ...wrapped,
+    sale: {
+      ...sale,
+      id,
+      invoice_no: invoiceNo,
+      created_at: createdAt,
+      payment_method: storedPaymentMethod(sale.payment_method ?? sale.paymentMethod),
+      subtotal: firstStoredNumber(sale, ["subtotal", "sub_total", "subTotal"]) ?? total,
+      discount: firstStoredNumber(sale, ["discount", "discount_amount", "discountAmount"]) ?? 0,
+      total,
+      paid_amount: firstStoredNumber(sale, ["paid_amount", "paidAmount", "paid"]) ?? total,
+      change_amount: firstStoredNumber(sale, ["change_amount", "changeAmount", "change"]) ?? 0,
+      cashier_name: firstStoredString(sale, ["cashier_name", "cashierName"]) ?? "الكاشير",
+      customer_id: firstStoredString(sale, ["customer_id", "customerId"]) ?? null,
+      customer_name: firstStoredString(sale, ["customer_name", "customerName"]) ?? null,
+      customer_phone: firstStoredString(sale, ["customer_phone", "customerPhone"]) ?? null,
+    },
+    items,
+    returns,
+    refunded,
+  };
+
+  const canonical =
+    Boolean(asStoredRecord(top.sale)) &&
+    Array.isArray(top.items) &&
+    Array.isArray(top.returns) &&
+    typeof asStoredRecord(top.sale)?.id === "string" &&
+    typeof asStoredRecord(top.sale)?.invoice_no === "number" &&
+    typeof asStoredRecord(top.sale)?.created_at === "string";
+  return { invoice, migrated: !canonical };
+}
+
+
+/** Validates and converts supported legacy invoice snapshot formats without touching storage. */
+export function normalizeMockInvoiceBackupJson(raw: string): string {
+  const { invoices } = parseStoredInvoices(raw);
+  return JSON.stringify(invoices);
+}
+
+function parseStoredInvoices(raw: string): { invoices: InvoiceDetails[]; migrated: boolean } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new Error("بيانات الفواتير في النسخة الاحتياطية تالفة ولا يمكن قراءتها. احتفظ بالملف الأصلي قبل أي محاولة استعادة أخرى.", { cause: error });
+  }
+
+  let records: unknown[];
+  if (Array.isArray(parsed)) {
+    records = parsed;
+  } else {
+    const wrapper = asStoredRecord(parsed);
+    if (!wrapper) throw new Error("تنسيق سجل الفواتير في النسخة الاحتياطية غير مدعوم.");
+    const nested = wrapper.invoices ?? wrapper.records ?? wrapper.data;
+    if (Array.isArray(nested)) records = nested;
+    else if (wrapper.sale || wrapper.sale_data || wrapper.invoice_no || wrapper.invoiceNo) records = [wrapper];
+    else {
+      const values = Object.values(wrapper);
+      if (values.length > 0 && values.every((entry) => asStoredRecord(entry) !== null)) records = values;
+      else throw new Error("لم يتم العثور على قائمة فواتير معروفة داخل النسخة الاحتياطية.");
+    }
+  }
+
+  const normalized = records.map(normalizeStoredInvoice);
+  return {
+    invoices: normalized.map((entry) => entry.invoice),
+    migrated: !Array.isArray(parsed) || normalized.some((entry) => entry.migrated),
+  };
+}
+
 export const MOCK_CATEGORIES: Category[] = [
   { id: "cat-1", name: "ألبان وأجبان" },
   { id: "cat-2", name: "بقالة جافة" },
@@ -313,13 +531,44 @@ export function getAllMockSales(): ShiftSale[] {
   const all: ShiftSale[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (key?.startsWith(STORAGE_SALES_KEY)) {
-      try {
-        const items = JSON.parse(localStorage.getItem(key) || "[]");
-        if (Array.isArray(items)) all.push(...items);
-      } catch {
-        // ignore malformed shift sales JSON
+    if (!key || !(key === STORAGE_SALES_KEY || key.startsWith(`${STORAGE_SALES_KEY}:`))) {
+      continue;
+    }
+    const raw = localStorage.getItem(key);
+    if (raw === null) continue;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      throw new Error(`سجل مبيعات الوردية (${key}) تالف في النسخة المستعادة.`, { cause: error });
+    }
+    const records = Array.isArray(parsed)
+      ? parsed
+      : asStoredRecord(parsed) && Array.isArray((parsed as StoredRecord).sales)
+        ? ((parsed as StoredRecord).sales as unknown[])
+        : null;
+    if (!records) {
+      throw new Error(`تنسيق سجل مبيعات الوردية (${key}) غير مدعوم؛ لم يتم تجاهل البيانات.`);
+    }
+
+    for (const [index, value] of records.entries()) {
+      const record = asStoredRecord(value);
+      if (!record) throw new Error(`سجل بيع رقم ${index + 1} في الوردية (${key}) غير صالح.`);
+      const id = firstStoredString(record, ["id", "sale_id", "saleId"]);
+      const invoiceNo = firstStoredNumber(record, ["invoice_no", "invoiceNo"]);
+      const createdAt = firstStoredString(record, ["created_at", "createdAt"]);
+      const amount = firstStoredNumber(record, ["total", "amount", "grand_total"]);
+      if (!id || invoiceNo === undefined || !createdAt || !Number.isFinite(Date.parse(createdAt)) || amount === undefined) {
+        throw new Error(`بيانات الفاتورة رقم ${invoiceNo ?? index + 1} في سجل الوردية (${key}) ناقصة أو غير صالحة.`);
       }
+      all.push({
+        id,
+        invoice_no: invoiceNo,
+        created_at: createdAt,
+        payment_method: storedPaymentMethod(record.payment_method ?? record.paymentMethod),
+        total: amount,
+      });
     }
   }
   return all;
@@ -636,13 +885,19 @@ export function getMockCancelledInvoices(): MockCancelledInvoice[] {
 
 export function getMockInvoices(): InvoiceDetails[] {
   if (typeof window === "undefined") return [];
+  let raw: string | null;
   try {
-    const raw = localStorage.getItem(STORAGE_MOCK_INVOICES_KEY);
-    if (!raw) return [];
-    return JSON.parse(raw);
-  } catch {
-    return [];
+    raw = localStorage.getItem(STORAGE_MOCK_INVOICES_KEY);
+  } catch (error) {
+    throw new Error("تعذر قراءة سجل الفواتير المحلي.", { cause: error });
   }
+  if (raw === null) return [];
+
+  const { invoices, migrated } = parseStoredInvoices(raw);
+  if (migrated) {
+    safeWriteStorage(STORAGE_MOCK_INVOICES_KEY, JSON.stringify(invoices));
+  }
+  return invoices;
 }
 
 export function saveMockInvoices(list: InvoiceDetails[]): void {

@@ -92,6 +92,109 @@ function makeStockInvoice(productId: string, invoiceNo: number): InvoiceDetails 
   };
 }
 
+
+describe("legacy invoice backup compatibility", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("migrates flat invoice records from an older portable backup", () => {
+    const legacy = [{
+      id: "legacy-sale-4201",
+      invoice_no: "4201",
+      created_at: "2025-11-12T10:30:00.000Z",
+      payment_method: "cash",
+      subtotal: "250",
+      discount: "10",
+      total: "240",
+      paid_amount: "250",
+      change_amount: "10",
+      cashier_name: "الكاشير القديم",
+      customer_name: "عميل قديم",
+      items: [{
+        id: "legacy-item-1",
+        product_id: "prod-1",
+        product_name: "منتج محفوظ",
+        unit: "قطعة",
+        unit_price: "120",
+        quantity: "2",
+        line_total: "240",
+      }],
+    }];
+    localStorage.setItem("liv:mock-invoices", JSON.stringify(legacy));
+
+    const invoices = getMockInvoices();
+
+    expect(invoices).toHaveLength(1);
+    expect(invoices[0]).toMatchObject({
+      sale: {
+        id: "legacy-sale-4201",
+        invoice_no: 4201,
+        payment_method: "cash",
+        total: 240,
+        cashier_name: "الكاشير القديم",
+      },
+      items: [{
+        id: "legacy-item-1",
+        product_id: "prod-1",
+        product_name: "منتج محفوظ",
+        quantity: 2,
+        unit_price: 120,
+        line_total: 240,
+      }],
+    });
+    expect(JSON.parse(localStorage.getItem("liv:mock-invoices") ?? "[]")[0]).toHaveProperty("sale");
+  });
+
+  it("accepts legacy wrapper objects containing an invoice list", () => {
+    localStorage.setItem("liv:mock-invoices", JSON.stringify({
+      version: 1,
+      invoices: [{
+        invoiceNo: 4202,
+        id: "legacy-sale-4202",
+        createdAt: "2025-11-13T10:30:00.000Z",
+        paymentMethod: "wallet",
+        total: 75,
+      }],
+    }));
+
+    expect(getMockInvoices()[0]?.sale).toMatchObject({
+      id: "legacy-sale-4202",
+      invoice_no: 4202,
+      payment_method: "wallet",
+      total: 75,
+    });
+  });
+
+  it("reports a corrupted invoice backup without replacing it with an empty list", () => {
+    const original = "{broken invoice backup";
+    localStorage.setItem("liv:mock-invoices", original);
+
+    expect(() => getMockInvoices()).toThrow("بيانات الفواتير في النسخة الاحتياطية تالفة");
+    expect(localStorage.getItem("liv:mock-invoices")).toBe(original);
+  });
+
+  it("keeps older shift-sales records visible and rejects invalid records instead of skipping them", () => {
+    localStorage.setItem("liv:mock-sales:legacy-shift", JSON.stringify([{
+      id: "legacy-shift-sale",
+      invoice_no: 4203,
+      created_at: "2025-11-14T10:30:00.000Z",
+      payment_method: "cash",
+      total: 55,
+    }]));
+    expect(getAllMockSales()).toContainEqual({
+      id: "legacy-shift-sale",
+      invoice_no: 4203,
+      created_at: "2025-11-14T10:30:00.000Z",
+      payment_method: "cash",
+      total: 55,
+    });
+
+    localStorage.setItem("liv:mock-sales:corrupt-shift", JSON.stringify({ not: "an array" }));
+    expect(() => getAllMockSales()).toThrow("تنسيق سجل مبيعات الوردية");
+  });
+});
+
 describe("local invoice returns", () => {
   beforeEach(() => {
     localStorage.clear();

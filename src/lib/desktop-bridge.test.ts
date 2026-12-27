@@ -6,6 +6,7 @@ import {
   hydrateFromDesktopDisk,
   runLocalStoreTransaction,
   syncSnapshotToDesktopDisk,
+  notifyDesktopPendingExit,
   triggerDesktopBackup,
   type LivDesktopApi,
 } from "./desktop-bridge";
@@ -246,6 +247,18 @@ describe("desktop disk snapshot persistence", () => {
     await expect(transaction).resolves.toBe(true);
     await expect(ordinarySync).resolves.toBe(true);
     expect(saved).toHaveLength(1);
+  });
+
+  it("marks the native close guard clear when the app is on the unauthenticated screen", async () => {
+    const setPendingExitState = vi.fn().mockResolvedValue(undefined);
+    window.livDesktop = {
+      ...window.livDesktop!,
+      setPendingExitState,
+    };
+
+    await notifyDesktopPendingExit(0);
+
+    expect(setPendingExitState).toHaveBeenCalledWith(0);
   });
 
 });

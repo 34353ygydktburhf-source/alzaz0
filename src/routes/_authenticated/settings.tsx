@@ -53,6 +53,7 @@ import {
   updateLocalAccountPassword,
   type LocalAccountPublic,
 } from "@/lib/mock-auth";
+import { normalizeMockInvoiceBackupJson } from "@/lib/mock-data";
 import { storeSettingsQuery } from "@/lib/pos-data";
 import { APP_NAME, pageMeta } from "@/lib/seo";
 import { APP_VERSION } from "@/lib/app-version";
@@ -251,12 +252,18 @@ function SettingsPage() {
 
         if (isFullSnapshot) {
           if (isDesktopApp()) {
-            await triggerDesktopBackup("manual");
+            const safety = await triggerDesktopBackup("manual");
+            if (!safety.ok) {
+              throw new Error("تعذر حفظ نسخة أمان والتحقق منها قبل استيراد النسخة الاحتياطية. لم يتم تغيير بيانات النظام.");
+            }
           }
           const cleanSnap: Record<string, string> = {};
           for (const [k, v] of Object.entries(parsed.snapshot as Record<string, unknown>)) {
             if (typeof v === "string") cleanSnap[k] = v;
             else if (v !== null && v !== undefined) cleanSnap[k] = JSON.stringify(v);
+          }
+          if (cleanSnap["liv:mock-invoices"]) {
+            cleanSnap["liv:mock-invoices"] = normalizeMockInvoiceBackupJson(cleanSnap["liv:mock-invoices"]);
           }
           await runLocalStoreTransaction(() => applyLocalStoreSnapshot(cleanSnap));
           setProfile(getStoreProfileSettings());
@@ -295,11 +302,17 @@ function SettingsPage() {
 
         if (rawSnapshotKeys.length > 0) {
           if (isDesktopApp()) {
-            await triggerDesktopBackup("manual");
+            const safety = await triggerDesktopBackup("manual");
+            if (!safety.ok) {
+              throw new Error("تعذر حفظ نسخة أمان والتحقق منها قبل استيراد النسخة الاحتياطية. لم يتم تغيير بيانات النظام.");
+            }
           }
           const cleanSnap: Record<string, string> = {};
           for (const k of rawSnapshotKeys) {
             cleanSnap[k] = String(parsed[k]);
+          }
+          if (cleanSnap["liv:mock-invoices"]) {
+            cleanSnap["liv:mock-invoices"] = normalizeMockInvoiceBackupJson(cleanSnap["liv:mock-invoices"]);
           }
           await runLocalStoreTransaction(() => applyLocalStoreSnapshot(cleanSnap));
           setProfile(getStoreProfileSettings());
@@ -311,8 +324,8 @@ function SettingsPage() {
         }
 
         toast.error("ملف النسخة الاحتياطية غير مدعوم أو لا يحتوي على بيانات LIV Cashier");
-      } catch {
-        toast.error("تعذر قراءة ملف JSON — تأكد أنه ملف نسخة احتياطية صالح");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "تعذر قراءة ملف النسخة الاحتياطية.");
       }
     };
     reader.readAsText(file);
@@ -950,10 +963,21 @@ function SettingsPage() {
                       if (!restoreTarget || !window.livDesktop) return;
                       setRestoringBackup(true);
                       try {
-                        await triggerDesktopBackup("manual");
+                        const safety = await triggerDesktopBackup("manual");
+                        if (!safety.ok) {
+                          throw new Error("تعذر حفظ نسخة أمان والتحقق منها قبل الاستعادة. لم يتم تغيير بيانات النظام.");
+                        }
                         const snap = await window.livDesktop.restoreBackup(restoreTarget.filePath);
                         if (snap) {
-                          applyLocalStoreSnapshot(snap);
+                          const normalizedSnapshot = { ...snap };
+                          if (normalizedSnapshot["liv:mock-invoices"]) {
+                            normalizedSnapshot["liv:mock-invoices"] = normalizeMockInvoiceBackupJson(
+                              normalizedSnapshot["liv:mock-invoices"],
+                            );
+                          }
+                          await runLocalStoreTransaction(() =>
+                            applyLocalStoreSnapshot(normalizedSnapshot),
+                          );
                           void qc.invalidateQueries();
                           const list = await window.livDesktop.listBackups();
                           if (list) setDesktopBackups(list);
@@ -963,6 +987,11 @@ function SettingsPage() {
                         } else {
                           toast.error("تعذر قراءة ملف النسخة الاحتياطية");
                         }
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : "تعذر استعادة النسخة الاحتياطية.");
+                        // Rust has already written the imported snapshot. If frontend
+                        // validation fails, put the still-live local state back on disk.
+                        await syncSnapshotToDesktopDisk();
                       } finally {
                         setRestoringBackup(false);
                       }

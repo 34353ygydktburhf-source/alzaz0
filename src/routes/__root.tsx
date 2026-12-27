@@ -14,9 +14,9 @@ import appCss from "../styles.css?url";
 import { Toaster } from "@/components/ui/sonner";
 import { currentStaffQuery, getMockCurrentStaff } from "@/hooks/use-current-staff";
 import { supabase } from "@/integrations/supabase/client";
-import { isDesktopApp } from "@/lib/desktop-bridge";
+import { isDesktopApp, notifyDesktopPendingExit } from "@/lib/desktop-bridge";
 import { shouldUseSupabase } from "@/lib/runtime-mode";
-import { subscribeMockAuth } from "@/lib/mock-auth";
+import { getStoredMockUser, subscribeMockAuth } from "@/lib/mock-auth";
 
 function NotFoundComponent() {
   return (
@@ -159,6 +159,22 @@ function RootComponent() {
   const router = useRouter();
 
   useEffect(() => {
+    const syncDesktopCloseGuard = () => {
+      if (!isDesktopApp()) return;
+      let hasLocalSession = false;
+      try {
+        hasLocalSession = Boolean(getStoredMockUser());
+      } catch {
+        // No verified session means no active POS session can be closed from this screen.
+      }
+      void notifyDesktopPendingExit(hasLocalSession ? null : 0).catch(() => {
+        // The native guard remains fail-closed if the state update cannot be delivered.
+      });
+    };
+
+    // This runs on every route, including /auth where AppShell is not mounted.
+    syncDesktopCloseGuard();
+
     let unsubscribeSupabase: (() => void) | undefined;
     if (shouldUseSupabase()) {
       try {
@@ -173,6 +189,7 @@ function RootComponent() {
       }
     }
     const unsubscribeMock = subscribeMockAuth(() => {
+      syncDesktopCloseGuard();
       const nextStaff = getMockCurrentStaff();
       queryClient.setQueryData(currentStaffQuery.queryKey, nextStaff);
       void queryClient.invalidateQueries({ queryKey: ["pos-shift"] });
