@@ -17,6 +17,7 @@ export interface DamagedItemRecord {
   source: DamagedSource;
   reason: string;
   invoiceNo?: number;
+  returnId?: string;
   created_at: string;
 }
 
@@ -72,6 +73,7 @@ export function addDamagedGood(input: {
   source: DamagedSource;
   reason: string;
   invoiceNo?: number;
+  returnId?: string;
 }): DamagedItemRecord {
   const qty = Math.max(0, round3(Number(input.quantity) || 0));
   const unitCost = Math.max(0, round2(Number(input.unitCost) || 0));
@@ -89,6 +91,7 @@ export function addDamagedGood(input: {
     source: input.source,
     reason: input.reason.trim() || "عيب تصنيع / تالف",
     invoiceNo: input.invoiceNo,
+    returnId: input.returnId,
     created_at: new Date().toISOString(),
   };
 
@@ -98,6 +101,30 @@ export function addDamagedGood(input: {
 
 export function deleteDamagedGood(id: string): void {
   saveDamagedGoods(getDamagedGoods().filter((d) => d.id !== id));
+}
+
+/** Removes damage entries created by one specific return. */
+export function deleteDamagedGoodsForReturn(returnId: string): DamagedItemRecord[] {
+  const current = getDamagedGoods();
+  const removed = current.filter((d) => d.source === "return_defect" && d.returnId === returnId);
+  if (removed.length > 0) {
+    const removedIds = new Set(removed.map((d) => d.id));
+    saveDamagedGoods(current.filter((d) => !removedIds.has(d.id)));
+  }
+  return removed;
+}
+
+/** Removes all defect-return damage entries belonging to a deleted invoice. */
+export function deleteDamagedGoodsForInvoice(invoiceNo: number): DamagedItemRecord[] {
+  const current = getDamagedGoods();
+  const removed = current.filter(
+    (d) => d.source === "return_defect" && d.invoiceNo === invoiceNo,
+  );
+  if (removed.length > 0) {
+    const removedIds = new Set(removed.map((d) => d.id));
+    saveDamagedGoods(current.filter((d) => !removedIds.has(d.id)));
+  }
+  return removed;
 }
 
 export function computeDamagedTotals(list: DamagedItemRecord[] = getDamagedGoods()): {
