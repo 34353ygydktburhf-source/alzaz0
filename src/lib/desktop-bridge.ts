@@ -139,17 +139,17 @@ export function applyLocalStoreSnapshot(snapshot: Record<string, string>) {
   }
 }
 
-/** Hydrates localStorage from disk storage when running in Windows Desktop mode. */
+/** Hydrates localStorage from disk storage when running in Windows Desktop mode.
+ * Throws on a real disk/database read failure so the desktop bootstrap can block safely.
+ */
 export async function hydrateFromDesktopDisk(): Promise<boolean> {
   if (!isDesktopApp() || !window.livDesktop) return false;
-  try {
-    const diskData = await window.livDesktop.loadStoreData();
-    if (!diskData || Object.keys(diskData).length === 0) return false;
-    applyLocalStoreSnapshot(diskData);
-    return true;
-  } catch {
-    return false;
-  }
+
+  const diskData = await window.livDesktop.loadStoreData();
+  if (!diskData || Object.keys(diskData).length === 0) return false;
+
+  applyLocalStoreSnapshot(diskData);
+  return true;
 }
 
 let syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
