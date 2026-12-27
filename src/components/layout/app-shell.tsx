@@ -21,7 +21,6 @@ import { categoriesQuery, productsQuery } from "@/lib/catalog";
 import {
   isDesktopApp,
   notifyDesktopPendingExit,
-  syncSnapshotToDesktopDiskSync,
   collectLocalStoreSnapshot,
   triggerDesktopBackup,
 } from "@/lib/desktop-bridge";
@@ -90,13 +89,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       },
       35 * 60 * 1000,
     );
-    const onUnload = () => {
-      syncSnapshotToDesktopDiskSync();
-    };
-    window.addEventListener("beforeunload", onUnload);
     return () => {
       window.clearInterval(periodic);
-      window.removeEventListener("beforeunload", onUnload);
     };
   }, []);
 
