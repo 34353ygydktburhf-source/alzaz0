@@ -69,7 +69,8 @@ impl DesktopStorageManager {
         let db_file = data_dir.join("store.db");
         let legacy_store_file = data_dir.join("store-data.json");
         let config_file = app_data_dir.join("desktop-config.json");
-        fs::create_dir_all(&data_dir).map_err(|e| format!("تعذر إنشاء مجلد بيانات التطبيق: {e}"))?;
+        fs::create_dir_all(&data_dir)
+            .map_err(|e| format!("تعذر إنشاء مجلد بيانات التطبيق: {e}"))?;
 
         let manager = Self {
             data_dir,
@@ -101,7 +102,10 @@ impl DesktopStorageManager {
     /// Initializes SQLite schema and performs a one-time safe migration from legacy store-data.json
     /// if the database is empty and the JSON file exists.
     fn init_and_migrate_db(&self) -> Result<(), String> {
-        let _guard = self.io_lock.lock().map_err(|_| "IO lock poisoned".to_string())?;
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "IO lock poisoned".to_string())?;
         let mut conn = self.open_db().map_err(|e| e.to_string())?;
 
         let count: i64 = conn
@@ -205,7 +209,11 @@ impl DesktopStorageManager {
     }
 
     /// Windows-safe atomic JSON write (used for desktop-config.json and backup files).
-    fn atomic_write_json<T: Serialize>(&self, file_path: &Path, payload: &T) -> std::io::Result<()> {
+    fn atomic_write_json<T: Serialize>(
+        &self,
+        file_path: &Path,
+        payload: &T,
+    ) -> std::io::Result<()> {
         let serialized = serde_json::to_vec_pretty(payload)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         self.atomic_write_bytes(file_path, &serialized)
@@ -233,14 +241,18 @@ impl DesktopStorageManager {
     }
 
     pub fn set_backup_dir(&self, dir_path: String) -> Result<String, String> {
-        let _guard = self.io_lock.lock().map_err(|_| "تعذر قفل إعدادات النسخ الاحتياطي".to_string())?;
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "تعذر قفل إعدادات النسخ الاحتياطي".to_string())?;
         let requested = dir_path.trim();
         if requested.is_empty() {
             return Err("مسار مجلد النسخ الاحتياطي غير صالح.".to_string());
         }
 
         let base = PathBuf::from(requested);
-        fs::create_dir_all(&base).map_err(|error| format!("تعذر إنشاء مجلد النسخ الاحتياطي: {error}"))?;
+        fs::create_dir_all(&base)
+            .map_err(|error| format!("تعذر إنشاء مجلد النسخ الاحتياطي: {error}"))?;
         if !base.is_dir() {
             return Err("المسار المحدد ليس مجلدًا صالحًا.".to_string());
         }
@@ -270,8 +282,13 @@ impl DesktopStorageManager {
     }
 
     pub fn load_store_data(&self) -> Result<HashMap<String, String>, String> {
-        let _guard = self.io_lock.lock().map_err(|_| "تعذر قفل قاعدة البيانات للقراءة".to_string())?;
-        let conn = self.open_db().map_err(|e| format!("تعذر فتح قاعدة بيانات التطبيق: {e}"))?;
+        let _guard = self
+            .io_lock
+            .lock()
+            .map_err(|_| "تعذر قفل قاعدة البيانات للقراءة".to_string())?;
+        let conn = self
+            .open_db()
+            .map_err(|e| format!("تعذر فتح قاعدة بيانات التطبيق: {e}"))?;
         let mut stmt = conn
             .prepare("SELECT key, value FROM kv_store")
             .map_err(|e| format!("تعذر تجهيز قراءة بيانات التطبيق: {e}"))?;
@@ -285,7 +302,8 @@ impl DesktopStorageManager {
 
         let mut map = HashMap::new();
         for row in rows {
-            let (key, value) = row.map_err(|e| format!("بيانات قاعدة البيانات غير قابلة للقراءة: {e}"))?;
+            let (key, value) =
+                row.map_err(|e| format!("بيانات قاعدة البيانات غير قابلة للقراءة: {e}"))?;
             map.insert(key, value);
         }
         Ok(map)
@@ -344,7 +362,11 @@ impl DesktopStorageManager {
         SaveResult { ok: result.is_ok() }
     }
 
-    pub fn save_backup(&self, snapshot: HashMap<String, String>, reason: String) -> BackupSaveResult {
+    pub fn save_backup(
+        &self,
+        snapshot: HashMap<String, String>,
+        reason: String,
+    ) -> BackupSaveResult {
         let _guard = match self.io_lock.lock() {
             Ok(g) => g,
             Err(_) => {
@@ -582,9 +604,7 @@ impl DesktopStorageManager {
             },
         }
     }
-
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -596,7 +616,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        std::env::temp_dir().join(format!("liv-cashier-{label}-{}-{nonce}", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "liv-cashier-{label}-{}-{nonce}",
+            std::process::id()
+        ))
     }
 
     #[test]
@@ -607,7 +630,10 @@ mod tests {
         snapshot.insert("liv:test-key".to_string(), "{\"value\":7}".to_string());
 
         assert!(manager.save_store_data(snapshot.clone()).ok);
-        assert_eq!(manager.load_store_data().expect("read should succeed"), snapshot);
+        assert_eq!(
+            manager.load_store_data().expect("read should succeed"),
+            snapshot
+        );
 
         let _ = fs::remove_dir_all(dir);
     }
