@@ -33,6 +33,7 @@ interface CommonProps {
   currentCash: number;
   currentWallet: number;
   currentMachine: number;
+  cashierName?: string;
   onSaved: () => void;
 }
 
@@ -43,6 +44,7 @@ export function WalletTransferDialog({
   currentCash,
   currentWallet,
   currentMachine,
+  cashierName,
   onSaved,
 }: CommonProps) {
   const [mode, setMode] = useState<"withdraw" | "deposit">("withdraw");
@@ -112,6 +114,7 @@ export function WalletTransferDialog({
     const event = addTreasuryEvent({
       shiftId,
       ...eventDraft,
+      cashierName: cashierName ?? "الكاشير",
       note:
         note.trim() ||
         (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
@@ -325,6 +328,7 @@ export function MachineTransactionDialog({
     const event = addTreasuryEvent({
       shiftId,
       ...eventDraft,
+      cashierName: cashierName ?? "الكاشير",
       serviceType: serviceObj.id,
       note: note.trim() || serviceObj.label,
     });
@@ -507,6 +511,7 @@ export function QuickTreasuryEntryDialog({
     const event = addTreasuryEvent({
       shiftId,
       ...eventDraft,
+      cashierName: cashierName ?? "الكاشير",
       note: label,
     });
 
