@@ -319,8 +319,7 @@ function ReturnsPage() {
                           size="icon-sm"
                           variant="ghost"
                           className="text-destructive hover:bg-destructive/10"
-                          title={`حذف المرتجع #${r.return_no}`
-                          }
+                          title={`حذف المرتجع #${r.return_no}`}
                           aria-label={`حذف المرتجع #${r.return_no}`}
                           onClick={() => setDeletingReturn(r)}
                         >
