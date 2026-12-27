@@ -3,8 +3,6 @@ mod storage;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::thread;
-use std::time::Duration;
 use storage::{BackupEntry, BackupSaveResult, DesktopStorageManager, SaveResult};
 use tauri::{Manager, State, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -14,6 +12,7 @@ struct AppState {
     storage: Arc<DesktopStorageManager>,
     pending_exit_count: Arc<AtomicUsize>,
     allow_close_after_backup: Arc<AtomicBool>,
+    close_backup_in_progress: Arc<AtomicBool>,
 }
 
 #[tauri::command]
@@ -150,6 +149,27 @@ fn set_pending_exit_state(state: State<'_, AppState>, pending_count: usize) {
         .store(pending_count, Ordering::Relaxed);
 }
 
+/// Allows the window to close only after the frontend has flushed its latest snapshot
+/// and verified a final backup.
+#[tauri::command]
+fn complete_app_close(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state.allow_close_after_backup.store(true, Ordering::SeqCst);
+    window.close().map_err(|error| {
+        state.allow_close_after_backup.store(false, Ordering::SeqCst);
+        format!("تعذر إغلاق نافذة التطبيق بعد النسخ الاحتياطي: {error}")
+    })
+}
+
+/// Resets the close handshake when persistence or backup verification fails.
+#[tauri::command]
+fn cancel_app_close(state: State<'_, AppState>) {
+    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+    state.allow_close_after_backup.store(false, Ordering::SeqCst);
+}
+
 #[tauri::command]
 async fn open_external(
     app: tauri::AppHandle,
@@ -186,11 +206,13 @@ pub fn run() {
             );
             let pending_exit_count = Arc::new(AtomicUsize::new(0));
             let allow_close_after_backup = Arc::new(AtomicBool::new(false));
+            let close_backup_in_progress = Arc::new(AtomicBool::new(false));
 
             app.manage(AppState {
                 storage,
                 pending_exit_count,
                 allow_close_after_backup,
+                close_backup_in_progress,
             });
 
 
@@ -200,23 +222,25 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
 
-                // The second close request is allowed only after the final backup
-                // has been written and verified successfully.
+                // The second close request is allowed only after a frontend-confirmed
+                // SQLite save and a read-back-verified final backup.
                 if state.allow_close_after_backup.swap(false, Ordering::SeqCst) {
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
                     return;
                 }
 
                 let pending = state.pending_exit_count.load(Ordering::Relaxed);
                 if pending > 0 {
                     api.prevent_close();
-                    let msg = format!(
-                        "يوجد {} فاتورة معلقة أو إجراء غير مكتمل في نقطة البيع.\nيرجى استئناف الفواتير المعلقة أو حسمها وإغلاق الوردية قبل إغلاق التطبيق.",
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    let message = format!(
+                        "يوجد {} فاتورة معلقة أو إجراء غير مكتمل في نقطة البيع.\\nيرجى استئناف الفواتير المعلقة أو حسمها وإغلاق الوردية قبل إغلاق التطبيق.",
                         pending
                     );
                     window
                         .app_handle()
                         .dialog()
-                        .message(msg)
+                        .message(message)
                         .title("لا يمكن إغلاق النظام حالياً")
                         .kind(MessageDialogKind::Warning)
                         .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
@@ -224,55 +248,28 @@ pub fn run() {
                     return;
                 }
 
-                // Keep the window open until the current SQLite snapshot has been
-                // backed up and read-back verification has succeeded.
                 api.prevent_close();
-                let storage = Arc::clone(&state.storage);
-                let allow_close = Arc::clone(&state.allow_close_after_backup);
-                let closing_window = window.clone();
-                std::thread::spawn(move || {
-                    // Allow any debounced frontend-to-disk write already in flight to finish.
-                    thread::sleep(Duration::from_millis(750));
-                    let latest = match storage.load_store_data() {
-                        Ok(snapshot) => snapshot,
-                        Err(error) => {
-                            closing_window
-                                .app_handle()
-                                .dialog()
-                                .message(format!("تعذرت قراءة بيانات البرنامج؛ لم يتم إغلاقه أو إنشاء نسخة احتياطية فارغة. التفاصيل: {error}"))
-                                .title("تعذر حفظ بيانات التطبيق")
-                                .kind(MessageDialogKind::Error)
-                                .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
-                                .show(|_| {});
-                            return;
-                        }
-                    };
-                    let backup = storage.save_backup(latest, "manual".to_string());
+                if state.close_backup_in_progress.swap(true, Ordering::SeqCst) {
+                    return;
+                }
 
-                    if backup.ok {
-                        allow_close.store(true, Ordering::SeqCst);
-                        if closing_window.close().is_err() {
-                            allow_close.store(false, Ordering::SeqCst);
-                            closing_window
-                                .app_handle()
-                                .dialog()
-                                .message("تم حفظ النسخة الاحتياطية، لكن تعذر إغلاق نافذة التطبيق. يمكنك المحاولة مرة أخرى.")
-                                .title("تعذر إغلاق التطبيق")
-                                .kind(MessageDialogKind::Warning)
-                                .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
-                                .show(|_| {});
-                        }
-                    } else {
-                        closing_window
-                            .app_handle()
-                            .dialog()
-                            .message("تعذر إنشاء نسخة احتياطية مؤكدة. ظل التطبيق مفتوحاً حتى لا تفقد بياناتك. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.")
-                            .title("فشل النسخ الاحتياطي عند الإغلاق")
-                            .kind(MessageDialogKind::Error)
-                            .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
-                            .show(|_| {});
-                    }
-                });
+                // The frontend owns the freshest localStorage snapshot. Ask it to save
+                // that exact state and create the final backup before Rust closes.
+                if let Err(error) = window.eval(
+                    "window.dispatchEvent(new CustomEvent('liv:prepare-close'))",
+                ) {
+                    state.close_backup_in_progress.store(false, Ordering::SeqCst);
+                    window
+                        .app_handle()
+                        .dialog()
+                        .message(format!(
+                            "تعذر بدء حفظ بيانات التطبيق قبل الإغلاق: {error}"
+                        ))
+                        .title("تعذر إغلاق التطبيق")
+                        .kind(MessageDialogKind::Error)
+                        .buttons(MessageDialogButtons::OkCustom("العودة للنظام".to_string()))
+                        .show(|_| {});
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -287,6 +284,8 @@ pub fn run() {
             delete_backup,
             save_export_file,
             set_pending_exit_state,
+            complete_app_close,
+            cancel_app_close,
             open_external
         ])
         .run(tauri::generate_context!())
