@@ -22,6 +22,7 @@ import {
   getWalletTiers,
   MACHINE_SERVICES,
   TREASURY_ACCOUNT_LABEL,
+  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 
@@ -41,6 +42,7 @@ export function WalletTransferDialog({
   shiftId,
   currentCash,
   currentWallet,
+  currentMachine,
   onSaved,
 }: CommonProps) {
   const [mode, setMode] = useState<"withdraw" | "deposit">("withdraw");
@@ -92,20 +94,30 @@ export function WalletTransferDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: mode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-      source: "wallet",
+    const eventDraft = {
+      kind: mode === "withdraw" ? ("wallet_withdraw" as const) : ("wallet_deposit" as const),
+      source: "wallet" as const,
       amount,
       fee,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
+    });
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    const event = addTreasuryEvent({
+      shiftId,
+      ...eventDraft,
       note:
         note.trim() ||
         (mode === "withdraw" ? "سحب نقدي من المحفظة" : "تحويل / إيداع إلى محفظة عميل"),
     });
     toast.success(
-      mode === "withdraw"
-        ? `تم تسجيل سحب ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)})`
-        : `تم تسجيل تحويل ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)})`,
+      `${mode === "withdraw" ? "تم تسجيل سحب" : "تم تسجيل تحويل"} ${formatCurrency(amount)} (عمولة ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
     );
     onSaved();
     onOpenChange(false);
@@ -244,6 +256,7 @@ export function MachineTransactionDialog({
   onOpenChange,
   shiftId,
   currentCash,
+  currentWallet,
   currentMachine,
   onSaved,
 }: CommonProps) {
@@ -294,17 +307,29 @@ export function MachineTransactionDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: "machine_tx",
-      source: "machine",
+    const eventDraft = {
+      kind: "machine_tx" as const,
+      source: "machine" as const,
       amount,
       fee,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
+    });
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    const event = addTreasuryEvent({
+      shiftId,
+      ...eventDraft,
       serviceType: serviceObj.id,
       note: note.trim() || serviceObj.label,
     });
     toast.success(
-      `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)})`,
+      `تم تنفيذ ${serviceObj.label}: المطلوب من العميل ${formatCurrency(totalFromCustomer)} (ربح ${formatCurrency(fee)}) · إيصال ${event.receiptNo}`,
     );
     onSaved();
     onOpenChange(false);
@@ -429,6 +454,9 @@ export function QuickTreasuryEntryDialog({
   open,
   onOpenChange,
   shiftId,
+  currentCash,
+  currentWallet,
+  currentMachine,
   onSaved,
 }: CommonProps) {
   const [kind, setKind] = useState<"expense" | "deposit" | "fund_machine">("expense");
@@ -460,12 +488,25 @@ export function QuickTreasuryEntryDialog({
           ? "إيداع في الحساب"
           : "تغذية المكنة من الدرج");
 
-    addTreasuryEvent({
-      shiftId,
+    const eventDraft = {
       kind,
-      source: kind === "fund_machine" ? "cash" : source,
+      source: kind === "fund_machine" ? ("cash" as const) : source,
       amount,
       fee: 0,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
+    });
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+
+    const event = addTreasuryEvent({
+      shiftId,
+      ...eventDraft,
       note: label,
     });
 
@@ -484,7 +525,7 @@ export function QuickTreasuryEntryDialog({
       }
     }
 
-    toast.success("تم تسجيل الحركة وتحديث الأرصدة لحظياً");
+    toast.success(`تم تسجيل الحركة وإيصالها رقم ${event.receiptNo}`);
     onSaved();
     onOpenChange(false);
   };
