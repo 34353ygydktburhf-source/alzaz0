@@ -354,6 +354,7 @@ function ReturnsPage() {
                   <TableHead>سبب المرتجع</TableHead>
                   <TableHead>أُلغي بواسطة</TableHead>
                   <TableHead>تاريخ الإلغاء</TableHead>
+                  <TableHead>حالة الأرشفة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -374,6 +375,7 @@ function ReturnsPage() {
                       <TableCell className="text-xs text-muted-foreground">
                         {formatDateTime(entry.cancelledAt)}
                       </TableCell>
+                      <TableCell className="text-xs font-semibold">{entry.status === "cancelled" ? "مكتملة" : "تحتاج مراجعة"}</TableCell>
                     </TableRow>
                   );
                 })}
