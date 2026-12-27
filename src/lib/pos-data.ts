@@ -4,7 +4,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { supabase } from "@/integrations/supabase/client";
 import type { Json } from "@/integrations/supabase/types";
-import { syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
+import { isDesktopApp, syncSnapshotToDesktopDisk, triggerDesktopBackup } from "@/lib/desktop-bridge";
 import { getStoredMockUser } from "@/lib/mock-auth";
 import {
   addMockCustomer,
@@ -285,13 +285,15 @@ export async function closeShift(countedCash: number, notes: string): Promise<Cl
     );
     const shiftStorageKey = `liv:mock-shift-${mockUser.id}`;
     localStorage.removeItem(shiftStorageKey);
-    const backup = await triggerDesktopBackup("shift_close");
-    if (!backup.ok) {
-      if (stored !== null) localStorage.setItem(shiftStorageKey, stored);
-      void syncSnapshotToDesktopDisk();
-      throw new Error(
-        "تعذر تأكيد النسخة الاحتياطية؛ لم يتم إنهاء الوردية. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.",
-      );
+    if (isDesktopApp()) {
+      const backup = await triggerDesktopBackup("shift_close");
+      if (!backup.ok) {
+        if (stored !== null) localStorage.setItem(shiftStorageKey, stored);
+        void syncSnapshotToDesktopDisk();
+        throw new Error(
+          "تعذر تأكيد النسخة الاحتياطية؛ لم يتم إنهاء الوردية. تحقق من مجلد النسخ الاحتياطي ثم أعد المحاولة.",
+        );
+      }
     }
     return {
       opening_cash: round2(openingCash),
