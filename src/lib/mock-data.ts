@@ -1,5 +1,5 @@
 import { deductBatchesAfterSale, restoreBatchQuantity } from "@/lib/stock-batches";
-import { syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
+import { isDesktopApp, syncSnapshotToDesktopDisk } from "@/lib/desktop-bridge";
 import { addDamagedGood, clearDefectReturnDamage, deleteDamagedGoodsForInvoice, deleteDamagedGoodsForReturn, isDefectReason } from "@/lib/damaged-goods";
 import type { Category, Movement, Product } from "./catalog";
 import type { Customer, ShiftSale } from "./pos-data";
@@ -1073,6 +1073,8 @@ export interface ExpenseRecord {
   note: string;
   created_by: string;
   created_at: string;
+  /** Links a POS expense/deposit mirror to its auditable treasury event. */
+  treasury_event_id?: string;
 }
 
 const STORAGE_EXPENSES_KEY = "liv:mock-expenses";
@@ -1116,6 +1118,43 @@ export function addMockExpense(input: Omit<ExpenseRecord, "id" | "created_at">):
 
 export function deleteMockExpense(id: string): boolean {
   return saveMockExpenses(getMockExpenses().filter((e) => e.id !== id));
+}
+
+function restoreExpensesStorage(previous: string | null): void {
+  if (previous === null) localStorage.removeItem(STORAGE_EXPENSES_KEY);
+  else localStorage.setItem(STORAGE_EXPENSES_KEY, previous);
+}
+
+/** Adds a standalone expense only after Windows SQLite confirms the full snapshot. */
+export async function addMockExpenseDurable(
+  input: Omit<ExpenseRecord, "id" | "created_at">,
+): Promise<ExpenseRecord> {
+  const previous = localStorage.getItem(STORAGE_EXPENSES_KEY);
+  const item = addMockExpense(input);
+  if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return item;
+
+  restoreExpensesStorage(previous);
+  if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+    throw new Error("تعذر حفظ المصروف أو تأكيد استعادة البيانات السابقة على القرص.");
+  }
+  throw new Error("تعذر تأكيد حفظ المصروف على قاعدة البيانات المحلية؛ لم يتم اعتماد العملية.");
+}
+
+/** Deletes a standalone expense only after the deletion is durable on Windows. */
+export async function deleteMockExpenseDurable(id: string): Promise<boolean> {
+  const current = getMockExpenses();
+  if (!current.some((expense) => expense.id === id)) return false;
+  const previous = localStorage.getItem(STORAGE_EXPENSES_KEY);
+  if (!deleteMockExpense(id)) {
+    throw new Error("تعذر تحديث سجل المصروفات المحلي.");
+  }
+  if (!isDesktopApp() || (await syncSnapshotToDesktopDisk())) return true;
+
+  restoreExpensesStorage(previous);
+  if (isDesktopApp() && !(await syncSnapshotToDesktopDisk())) {
+    throw new Error("تعذر حذف المصروف أو تأكيد استعادة البيانات السابقة على القرص.");
+  }
+  throw new Error("تعذر تأكيد حذف المصروف على قاعدة البيانات المحلية؛ تمت استعادة السجل.");
 }
 
 /* ---------------------------------------------------------------- Mock Customer & Supplier Ledgers */
