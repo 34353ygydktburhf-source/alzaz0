@@ -542,25 +542,34 @@ impl DesktopStorageManager {
 
     fn prune_old_backups(&self, backup_dir: &Path) -> std::io::Result<()> {
         let entries = fs::read_dir(backup_dir)?;
-        let mut files: Vec<(PathBuf, SystemTime)> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let path = entry.path();
-                let name = path.file_name()?.to_str()?.to_string();
-                if !(name.starts_with("liv-backup-") && name.ends_with(".json")) {
-                    return None;
-                }
-                let metadata = entry.metadata().ok()?;
-                if !metadata.is_file() {
-                    return None;
-                }
-                let modified = metadata.modified().ok()?;
-                Some((path, modified))
-            })
-            .collect();
+        let mut files: Vec<(PathBuf, SystemTime, String)> = Vec::new();
 
-        files.sort_by(|left, right| right.1.cmp(&left.1));
-        for (old_path, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
+        for entry in entries {
+            let entry = entry?;
+            let path = entry.path();
+            let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !(file_name.starts_with("liv-backup-") && file_name.ends_with(".json")) {
+                continue;
+            }
+
+            let metadata = entry.metadata()?;
+            if !metadata.is_file() {
+                continue;
+            }
+            let modified = metadata.modified()?;
+            files.push((path, modified, file_name.to_string()));
+        }
+
+        // Break ties deterministically using the timestamped backup file name.
+        files.sort_by(|left, right| {
+            right
+                .1
+                .cmp(&left.1)
+                .then_with(|| right.2.cmp(&left.2))
+        });
+        for (old_path, _, _) in files.into_iter().skip(MAX_BACKUPS_TO_KEEP) {
             fs::remove_file(old_path)?;
         }
         Ok(())
@@ -780,6 +789,18 @@ mod tests {
                 .len(),
             MAX_BACKUPS_TO_KEEP
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backup_pruning_reports_a_directory_read_error() {
+        let dir = test_dir("backup-prune-error");
+        fs::create_dir_all(&dir).expect("test directory should be created");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+        let file_path = dir.join("not-a-directory");
+        fs::write(&file_path, "file").expect("blocking file should be created");
+
+        assert!(manager.prune_old_backups(&file_path).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
