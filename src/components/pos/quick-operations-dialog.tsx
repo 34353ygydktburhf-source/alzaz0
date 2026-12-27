@@ -19,6 +19,7 @@ import {
   calcTierFee,
   getWalletTiers,
   TREASURY_ACCOUNT_LABEL,
+  validateTreasuryEvent,
   type TreasuryAccount,
 } from "@/lib/treasury";
 import { cn } from "@/lib/utils";
@@ -159,20 +160,30 @@ export function QuickOperationsDialog({
       );
       return;
     }
-    addTreasuryEvent({
-      shiftId,
-      kind: walletMode === "withdraw" ? "wallet_withdraw" : "wallet_deposit",
-      source: "wallet",
+    const eventDraft = {
+      kind: walletMode === "withdraw" ? ("wallet_withdraw" as const) : ("wallet_deposit" as const),
+      source: "wallet" as const,
       amount: walletAmount,
       fee: walletFee,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
+    });
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    const event = addTreasuryEvent({
+      shiftId,
+      ...eventDraft,
       note:
         walletNote.trim() ||
         (walletMode === "withdraw" ? "استلام على المحفظة ودفع كاش للعميل" : "إرسال من المحفظة وتحصيل كاش من العميل"),
     });
     toast.success(
-      walletMode === "withdraw"
-        ? `تم تسجيل استلام على المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`
-        : `تم تسجيل إرسال من المحفظة ${formatMoney(walletAmount)} (عمولة ${formatMoney(walletFee)})`,
+      `${walletMode === "withdraw" ? "تم تسجيل استلام على المحفظة" : "تم تسجيل إرسال من المحفظة"} ${formatMoney(walletAmount)} · إيصال ${event.receiptNo}`,
     );
     onSaved();
     onOpenChange(false);
@@ -192,12 +203,24 @@ export function QuickOperationsDialog({
           ? "إيداع في الحساب"
           : "تغذية المكنة من الدرج");
 
-    addTreasuryEvent({
-      shiftId,
+    const eventDraft = {
       kind: entryKind,
-      source: entryKind === "fund_machine" ? "cash" : entrySource,
+      source: entryKind === "fund_machine" ? ("cash" as const) : entrySource,
       amount: entryAmount,
       fee: 0,
+    };
+    const validationError = validateTreasuryEvent(eventDraft, {
+      cash: currentCash,
+      wallet: currentWallet,
+      machine: currentMachine,
+    });
+    if (validationError) {
+      toast.error(validationError);
+      return;
+    }
+    const event = addTreasuryEvent({
+      shiftId,
+      ...eventDraft,
       note: label,
     });
 
@@ -216,7 +239,7 @@ export function QuickOperationsDialog({
       }
     }
 
-    toast.success("تم تسجيل الحركة وتحديث الأرصدة لحظياً");
+    toast.success(`تم تسجيل الحركة · إيصال ${event.receiptNo}`);
     onSaved();
     onOpenChange(false);
   };
