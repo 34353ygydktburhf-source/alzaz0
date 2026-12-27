@@ -53,7 +53,7 @@ async fn get_backup_dir(state: State<'_, AppState>) -> Result<String, String> {
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -61,7 +61,7 @@ async fn open_backup_dir(state: State<'_, AppState>) -> Result<SaveResult, Strin
     let storage = Arc::clone(&state.storage);
     let dir = tauri::async_runtime::spawn_blocking(move || storage.get_backup_dir())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())??;
 
     #[cfg(target_os = "windows")]
     {
@@ -107,7 +107,7 @@ async fn list_backups(state: State<'_, AppState>) -> Result<Vec<BackupEntry>, St
     let storage = Arc::clone(&state.storage);
     tauri::async_runtime::spawn_blocking(move || storage.list_backups())
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
