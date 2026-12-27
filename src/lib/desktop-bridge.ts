@@ -204,14 +204,16 @@ let syncWaiters: Array<(ok: boolean) => void> = [];
 // snapshot to reach disk instead of receiving a premature success from the first write.
 let syncQueue: Promise<boolean> = Promise.resolve(true);
 
-function runDiskSyncNow(): Promise<boolean> {
+function runDiskSyncNow(snapshot?: Record<string, string>): Promise<boolean> {
   const task = syncQueue
     .catch(() => false)
     .then(async () => {
       if (!isDesktopApp() || !window.livDesktop) return false;
       try {
-        const snapshot = collectLocalStoreSnapshot();
-        const result = await window.livDesktop.saveStoreData(snapshot);
+        // A backup supplies an immutable snapshot; ordinary debounced writes
+        // collect the freshest state only when their turn reaches the queue.
+        const snapshotToSave = snapshot ?? collectLocalStoreSnapshot();
+        const result = await window.livDesktop.saveStoreData(snapshotToSave);
         return result.ok;
       } catch {
         return false;
@@ -244,17 +246,20 @@ export function syncSnapshotToDesktopDisk(): Promise<boolean> {
 export async function triggerDesktopBackup(
   reason: BackupReason,
 ): Promise<{ ok: boolean; filePath?: string; backupDir?: string }> {
-  const snapshot = collectLocalStoreSnapshot();
-  if (isDesktopApp() && window.livDesktop) {
-    try {
-      const stored = await window.livDesktop.saveStoreData(snapshot);
-      if (!stored.ok) return { ok: false };
-      return await window.livDesktop.saveBackup(snapshot, reason);
-    } catch {
-      return { ok: false };
-    }
+  const desktop = typeof window === "undefined" ? undefined : window.livDesktop;
+  if (!isDesktopApp() || !desktop) return { ok: false };
+
+  try {
+    // Persist the exact snapshot through the same serialized queue used by
+    // routine writes. This prevents a queued older snapshot from overwriting
+    // the database after the backup's newer snapshot has been committed.
+    const snapshot = collectLocalStoreSnapshot();
+    const stored = await runDiskSyncNow(snapshot);
+    if (!stored) return { ok: false };
+    return await desktop.saveBackup(snapshot, reason);
+  } catch {
+    return { ok: false };
   }
-  return { ok: false };
 }
 
 /** Notifies the Rust window close guard about pending held invoices. */
