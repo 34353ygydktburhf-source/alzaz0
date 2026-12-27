@@ -651,6 +651,16 @@ impl DesktopStorageManager {
             }
             parsed.snapshot
         };
+
+        // Preserve the currently installed data as a verified safety backup before
+        // replacing SQLite. If that backup cannot be created and read back, do not
+        // restore over the current database.
+        let current_snapshot = self.load_store_data().ok()?;
+        let safety_backup = self.save_backup(current_snapshot, "manual".to_string());
+        if !safety_backup.ok {
+            return None;
+        }
+
         let saved = self.save_store_data(snapshot.clone());
         if saved.ok {
             Some(snapshot)
@@ -864,6 +874,50 @@ mod tests {
 
         assert!(manager.get_backup_dir().is_err());
         assert!(manager.list_backups().is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn restoring_a_backup_first_preserves_the_current_database() {
+        let dir = test_dir("restore-safety-backup");
+        let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
+
+        let mut current = HashMap::new();
+        current.insert("liv:test-key".to_string(), "current".to_string());
+        assert!(manager.save_store_data(current.clone()).ok);
+
+        let mut restore_snapshot = HashMap::new();
+        restore_snapshot.insert("liv:test-key".to_string(), "restored".to_string());
+        let backup = manager.save_backup(restore_snapshot.clone(), "manual".to_string());
+        assert!(backup.ok);
+        let backup_path = backup.file_path.expect("backup path should be returned");
+
+        assert_eq!(
+            manager.restore_backup(backup_path),
+            Some(restore_snapshot.clone())
+        );
+        assert_eq!(
+            manager.load_store_data().expect("restored database should load"),
+            restore_snapshot
+        );
+
+        let backups = manager.list_backups().expect("backup list should load");
+        assert_eq!(backups.len(), 2);
+        let safety_backup = backups
+            .iter()
+            .find(|entry| entry.file_name != Path::new(&backup.file_path.unwrap_or_default())
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default());
+        assert!(safety_backup.is_some(), "current data should have a safety backup");
+        let safety_content = fs::read_to_string(
+            safety_backup.expect("safety backup should be present").file_path.as_str(),
+        )
+        .expect("safety backup should be readable");
+        let safety_payload: BackupPayload =
+            serde_json::from_str(&safety_content).expect("safety backup should be valid");
+        assert_eq!(safety_payload.snapshot, current);
+
         let _ = fs::remove_dir_all(dir);
     }
 
