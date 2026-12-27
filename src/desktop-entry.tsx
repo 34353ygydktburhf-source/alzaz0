@@ -86,12 +86,12 @@ function DesktopStorageLoadFailure({ message }: { message: string }) {
 
 async function bootstrapDesktop() {
   initAppTheme();
-  initTauriDesktopBridge();
 
   const rootEl = document.getElementById("root");
   if (!rootEl) return;
 
   try {
+    await initTauriDesktopBridge();
     await hydrateFromDesktopDisk();
     await window.livDesktop?.markDesktopReady();
   } catch (error) {
