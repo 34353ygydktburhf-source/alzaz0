@@ -82,12 +82,7 @@ impl DesktopStorageManager {
 
         // Recover staged config/data/backup files before loading the database or
         // resolving the configured backup directory.
-        manager.recover_atomic_files(
-            manager
-                .data_dir
-                .parent()
-                .unwrap_or(&manager.data_dir),
-        )?;
+        manager.recover_atomic_files(manager.data_dir.parent().unwrap_or(&manager.data_dir))?;
         manager.recover_atomic_files(&manager.data_dir)?;
         manager.init_and_migrate_db()?;
         let backup_dir = PathBuf::from(manager.get_backup_dir());
@@ -112,7 +107,10 @@ impl DesktopStorageManager {
 
         for entry in entries {
             let entry = entry.map_err(|error| {
-                format!("تعذر قراءة أحد ملفات الاسترداد في {}: {error}", directory.display())
+                format!(
+                    "تعذر قراءة أحد ملفات الاسترداد في {}: {error}",
+                    directory.display()
+                )
             })?;
             let path = entry.path();
             let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
@@ -132,9 +130,9 @@ impl DesktopStorageManager {
             if target_name.is_empty() {
                 continue;
             }
-            let metadata = entry.metadata().map_err(|error| {
-                format!("تعذر فحص ملف الاسترداد {}: {error}", path.display())
-            })?;
+            let metadata = entry
+                .metadata()
+                .map_err(|error| format!("تعذر فحص ملف الاسترداد {}: {error}", path.display()))?;
             if !metadata.is_file() {
                 continue;
             }
@@ -738,8 +736,7 @@ mod tests {
         let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
         let target = dir.join("desktop-config.json");
         let rollback = dir.join("desktop-config.json.12345.rollback");
-        fs::write(&rollback, r#"{"backupDir":"previous"}"#)
-            .expect("rollback should be created");
+        fs::write(&rollback, r#"{"backupDir":"previous"}"#).expect("rollback should be created");
 
         manager
             .recover_atomic_files(&dir)
@@ -760,10 +757,8 @@ mod tests {
         let manager = DesktopStorageManager::new(dir.clone()).expect("storage should initialize");
         let target = dir.join("desktop-config.json");
         let rollback = dir.join("desktop-config.json.12345.rollback");
-        fs::write(&target, r#"{"backupDir":"current"}"#)
-            .expect("current target should be written");
-        fs::write(&rollback, r#"{"backupDir":"previous"}"#)
-            .expect("rollback should be created");
+        fs::write(&target, r#"{"backupDir":"current"}"#).expect("current target should be written");
+        fs::write(&rollback, r#"{"backupDir":"previous"}"#).expect("rollback should be created");
 
         manager
             .recover_atomic_files(&dir)
