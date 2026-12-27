@@ -705,6 +705,13 @@ function treasuryEventKindLabel(event: TreasuryEvent): string {
 }
 
 function treasuryEventCanBeVoided(event: TreasuryEvent): boolean {
+  if (
+    (event.kind === "expense" || event.kind === "deposit") &&
+    event.source === "machine"
+  ) {
+    // Machine-account entries have no separate ExpenseRecord mirror.
+    return true;
+  }
   return (
     event.kind === "machine_tx" ||
     event.kind === "wallet_withdraw" ||
@@ -845,7 +852,7 @@ export function TreasuryHistoryDialog({
                   )}
                   {!event.voided_at && !voidable && (
                     <p className="mt-2 text-[10px] text-muted-foreground">
-                      إلغاء هذا النوع يتم من سجل المصروفات المرتبط به لتجنب اختلاف الدفاتر.
+                      إلغاء هذا النوع يتم من سجل المصروفات المرتبط به حتى تُحدّث الدفاتر معًا.
                     </p>
                   )}
                 </div>
