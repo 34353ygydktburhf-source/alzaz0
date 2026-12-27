@@ -1683,6 +1683,7 @@ function Register({ shift }: { shift: Shift }) {
         currentCash={liveCash}
         currentWallet={liveWallet}
         currentMachine={liveMachine}
+        cashierName={staff?.fullName ?? "الكاشير"}
         onSaved={refreshTreasury}
       />
       {dialog === "close" && (
@@ -1701,6 +1702,7 @@ function Register({ shift }: { shift: Shift }) {
         currentCash={liveCash}
         currentWallet={liveWallet}
         currentMachine={liveMachine}
+        cashierName={staff?.fullName ?? "الكاشير"}
         onAddQuickItem={handleAddQuickItem}
         onSaved={refreshTreasury}
         canManageExpenses={hasRolePermission(staff?.roles ?? [], "manage_expenses")}
